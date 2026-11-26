@@ -236,7 +236,10 @@ describe("V2ItemInspector", () => {
     );
     using fetchOutput = vi
       .spyOn(window, "fetch")
-      .mockResolvedValue(new Response("Complete native spilled output", { status: 200 }));
+      // A fresh body per call: a second read of one shared Response finds its stream locked.
+      .mockImplementation(
+        async () => new Response("Complete native spilled output", { status: 200 }),
+      );
     await screen.getByRole("button", { name: "Open Full output" }).click();
     await expect.element(page.getByText("Complete native spilled output")).toBeVisible();
     expect(artifactAsset.requests).toContainEqual({
