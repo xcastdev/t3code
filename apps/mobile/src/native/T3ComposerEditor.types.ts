@@ -31,6 +31,8 @@ export interface ComposerEditorProps {
   readonly ref?: Ref<ComposerEditorHandle>;
   readonly value: string;
   readonly context?: OrchestrationMessageContext;
+  /** Context id to a status suffix, such as a failed upload, shown in that chip's error color. */
+  readonly contextErrors?: ReadonlyMap<string, string>;
   readonly clipboardFragment?: string;
   readonly onPasteContext?: (
     clipboard: ComposerTextPaste & {

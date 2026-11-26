@@ -32,6 +32,10 @@ import { mobilePreferencesAtom } from "../state/preferences";
 import { useOpenLinkedThread } from "../features/threads/useOpenLinkedThread";
 import { useLinkedEnvironments } from "../state/peerLinks";
 import { ComposerContextSheet } from "./ComposerContextSheet";
+import { useGT } from "gt-react-native";
+import { composerAttachmentUploadsAtom } from "../state/composer-attachment-uploads";
+import { composerContextFailedUploads } from "../lib/composerAttachmentUploadQueue";
+import { useAttachmentUploadOutcomeUnknownMessage } from "./useAttachmentUploadOutcomeUnknownMessage";
 import { AppText as Text } from "./ui/AppText";
 import {
   composerDocumentAttachment,
@@ -165,6 +169,15 @@ export function ComposerEditor({
           }),
         })
       : "";
+  const gt = useGT();
+  const outcomeUnknownMessage = useAttachmentUploadOutcomeUnknownMessage();
+  const uploadStates = useAtomValue(composerAttachmentUploadsAtom);
+  const failedUploads = composerContextFailedUploads({
+    environmentId: environmentId ?? draft.project?.environmentId,
+    records: draft.context?.records,
+    states: uploadStates,
+  });
+  const contextErrors = new Map([...failedUploads.keys()].map((id) => [id, gt("upload failed")]));
   const openLinkedThread = useOpenLinkedThread();
   const selectedReference = selected
     ? collectComposerContextReferences(selected.source)[0]
@@ -191,9 +204,22 @@ export function ComposerEditor({
         clipboardFragment={clipboardFragment ?? undefined}
         onPasteContext={(clipboard) => void pasteContext(clipboard)}
         context={draft.context}
+        contextErrors={contextErrors}
         onContextPress={(selection) => {
           if (chipsInert) {
             onInertChipPress?.();
+            return;
+          }
+          const unconfirmed = draft.context?.records.find(
+            (entry) =>
+              entry.contextId === collectComposerContextReferences(selection.source)[0]?.contextId,
+          );
+          if (
+            unconfirmed &&
+            "attachmentId" in unconfirmed &&
+            failedUploads.get(unconfirmed.contextId) === "outcome-unknown"
+          ) {
+            Dialog.alert(unconfirmed.name, outcomeUnknownMessage(unconfirmed.name));
             return;
           }
           const path = composerMentionPath(selection.source, draft.context);

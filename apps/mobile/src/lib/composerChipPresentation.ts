@@ -105,6 +105,9 @@ const PULL_REQUEST_CHIP_PRESENTATIONS = {
   closed: { accent: "#d55665", icon: "git-pull-request-closed" },
 } as const satisfies Record<string, ContextChipPresentation>;
 
+/** A chip whose attachment upload failed wears the same red as a closed pull request. */
+export const FAILED_CHIP_ACCENT = PULL_REQUEST_CHIP_PRESENTATIONS.closed.accent;
+
 export function contextChipPresentation(
   kind: string,
   record?: {

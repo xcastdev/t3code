@@ -1,4 +1,4 @@
-import { ApprovalRequestId, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { ApprovalRequestId, ComposerContextId, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import {
@@ -11,6 +11,7 @@ import {
   composerAttachmentUploadBlockReason,
   composerAttachmentsStillUploading,
   composerAttachmentUploadKey,
+  composerContextFailedUploads,
   composerDraftEnvironmentId,
   type ComposerAttachmentUploadRequest,
 } from "./composerAttachmentUploadQueue";
@@ -137,5 +138,46 @@ describe("draft upload scope and offline submission", () => {
       composerAttachmentsStillUploading({ ...input, states: { [key]: { status: "ready" } } }),
     ).toBe(false);
     expect(composerAttachmentsStillUploading({ ...input, serverConfig: null })).toBe(false);
+  });
+
+  it("marks the context chips of failed and unconfirmed uploads in this environment", () => {
+    const record = (id: string) => ({
+      version: 1 as const,
+      kind: "file" as const,
+      contextId: ComposerContextId.make(`ctx-${id}`),
+      label: `${id}.pdf`,
+      attachmentId: id,
+      name: `${id}.pdf`,
+      mimeType: "application/pdf",
+      sizeBytes: 42,
+    });
+    const other = EnvironmentId.make("environment-2");
+    const failed = composerContextFailedUploads({
+      environmentId,
+      records: [record("unknown"), record("failed"), record("ready"), record("elsewhere")],
+      states: {
+        [composerAttachmentUploadKey(environmentId, "unknown")]: {
+          status: "outcome-unknown",
+          reason: "Lost connection",
+        },
+        [composerAttachmentUploadKey(environmentId, "failed")]: {
+          status: "failed",
+          reason: "Offline",
+        },
+        [composerAttachmentUploadKey(environmentId, "ready")]: { status: "ready" },
+        [composerAttachmentUploadKey(other, "elsewhere")]: {
+          status: "outcome-unknown",
+          reason: "Lost connection",
+        },
+      },
+    });
+    expect([...failed]).toEqual([
+      ["ctx-unknown", "outcome-unknown"],
+      ["ctx-failed", "failed"],
+    ]);
+    expect(
+      composerContextFailedUploads({ environmentId: undefined, records: [record("x")], states: {} })
+        .size,
+    ).toBe(0);
   });
 });

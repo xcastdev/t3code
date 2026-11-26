@@ -1,4 +1,4 @@
-import { EnvironmentId, type ServerConfig } from "@t3tools/contracts";
+import { EnvironmentId, type ComposerContextRecord, type ServerConfig } from "@t3tools/contracts";
 import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
 import type { AttachmentUploadStatus } from "@t3tools/client-runtime/state/attachment-uploads";
 
@@ -113,4 +113,21 @@ export function composerAttachmentsStillUploading(input: {
       state?.status !== "ready" && state?.status !== "failed" && state?.status !== "outcome-unknown"
     );
   });
+}
+
+/** Context ids of attachment chips whose upload failed or ended without a confirmed outcome. */
+export function composerContextFailedUploads(input: {
+  readonly environmentId: EnvironmentId | undefined;
+  readonly records: ReadonlyArray<ComposerContextRecord> | undefined;
+  readonly states: Readonly<Record<string, ComposerAttachmentUploadState>>;
+}): ReadonlyMap<string, "failed" | "outcome-unknown"> {
+  const failed = new Map<string, "failed" | "outcome-unknown">();
+  if (input.environmentId === undefined) return failed;
+  for (const record of input.records ?? []) {
+    if (!("attachmentId" in record)) continue;
+    const status =
+      input.states[composerAttachmentUploadKey(input.environmentId, record.attachmentId)]?.status;
+    if (status === "failed" || status === "outcome-unknown") failed.set(record.contextId, status);
+  }
+  return failed;
 }

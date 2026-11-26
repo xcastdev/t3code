@@ -21,6 +21,7 @@ import {
   contextChipIcon,
   contextChipAccent,
   contextChipPresentation,
+  FAILED_CHIP_ACCENT,
   contextRecordFileName,
 } from "../lib/composerChipPresentation";
 import { contextChipIconUri, modelChipIcon, modelChipIconUri } from "../lib/contextChipIconSource";
@@ -140,6 +141,7 @@ export function ComposerEditor({
   ref,
   skills = EMPTY_SKILLS,
   models = EMPTY_MODELS,
+  contextErrors,
   selection,
   style,
   textStyle,
@@ -195,6 +197,7 @@ export function ComposerEditor({
           token.type === "context" ? token.kind : token.type,
           record,
         );
+        const error = token.type === "context" ? contextErrors?.get(token.contextId) : undefined;
         const icon = contextChipIcon(
           presentation,
           token.type === "mention" ? token.value : contextRecordFileName(record),
@@ -205,7 +208,7 @@ export function ComposerEditor({
           start: token.start,
           end: token.end,
           accent: contextChipAccent(
-            model ? modelChipIcon(model).accent : presentation.accent,
+            model ? modelChipIcon(model).accent : error ? FAILED_CHIP_ACCENT : presentation.accent,
             theme,
             chipTextColor,
           ),
@@ -215,7 +218,7 @@ export function ComposerEditor({
               : model
                 ? model.label
                 : token.type === "context"
-                  ? `${token.label}${props.context?.records.some((record) => record.contextId === token.contextId) ? "" : " · unavailable"}`
+                  ? `${token.label}${props.context?.records.some((record) => record.contextId === token.contextId) ? "" : " · unavailable"}${error ? ` · ${error}` : ""}`
                   : basename(token.value),
           detail: token.type === "context" ? composerChipSizeSuffix(record) : "",
           iconUri: model ? modelChipIconUri(model) : contextChipIconUri(icon),
@@ -227,6 +230,7 @@ export function ComposerEditor({
     props.value,
     tokens,
     props.context,
+    contextErrors,
     skillLabels,
     modelsBySource,
     modelTokens,
