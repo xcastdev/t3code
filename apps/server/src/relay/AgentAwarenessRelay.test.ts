@@ -43,6 +43,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as AgentAwarenessRelay from "./AgentAwarenessRelay.ts";
+import * as SelfHostedActivityPublisher from "./SelfHostedActivityPublisher.ts";
 
 const THREAD_ID = ThreadId.make("relay-thread");
 const SECOND_THREAD_ID = ThreadId.make("relay-thread-2");
@@ -172,6 +173,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
     readonly readShell?: (threadId: ThreadId) => Effect.Effect<OrchestrationV2ThreadShell | null>;
     readonly domainEvents?: Stream.Stream<OrchestrationV2DomainEvent>;
     readonly catchUpThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
+    readonly feed?: SelfHostedActivityPublisher.SelfHostedActivityFeedShape;
   } = {},
 ) {
   const values = new Map<string, Uint8Array>(
@@ -333,6 +335,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
     }),
     Effect.provideService(FetchHttpClient.Fetch, fetch),
     Effect.provide(NodeCrypto.layer),
+    Effect.provideService(SelfHostedActivityPublisher.SelfHostedActivityFeed, options.feed ?? null),
   );
   return { relay, secrets, secretReads, currentShell, shellReads, publications, catchUp };
 });
@@ -1208,3 +1211,78 @@ it.effect("catches up after startup without polling after success", () =>
     assert.equal(publications[1]?.state?.threadId, THREAD_ID);
   }),
 );
+
+// Records what the self-hosted relay publisher would read.
+const recordingFeed = () => {
+  const writes: Array<RelayAgentActivityState | null> = [];
+  // How many states were written when catch-up was marked done; null until then.
+  let writesAtCatchUp: number | null = null;
+  const feed: SelfHostedActivityPublisher.SelfHostedActivityFeedShape = {
+    setThread: (_threadId, state) => Effect.sync(() => void writes.push(state)),
+    offerOccurrence: () => Effect.void,
+    markCaughtUp: Effect.sync(() => {
+      writesAtCatchUp ??= writes.length;
+    }),
+  };
+  return { feed, writes, writesAtCatchUp: () => writesAtCatchUp };
+};
+
+describe("self-hosted activity feed", () => {
+  it.effect("derives and holds states for the feed when the hosted relay is unlinked", () =>
+    Effect.gen(function* () {
+      const { feed, writes, writesAtCatchUp } = recordingFeed();
+      const { relay, currentShell, publications } = yield* makeTestRelay({
+        linked: false,
+        feed,
+        catchUpThreads: [shell()],
+      });
+      yield* relay.start();
+      yield* TestClock.adjust("1 second");
+      yield* relay.drain;
+      assert.deepEqual(
+        writes.map((state) => state?.phase ?? null),
+        ["running"],
+      );
+      // The publisher's first snapshot waits for this, so it must follow the catch-up writes.
+      assert.equal(writesAtCatchUp(), 1);
+
+      // The completion hold and dedupe apply exactly as they do for hosted publishing.
+      yield* Ref.set(currentShell, shell({ status: "completed" }));
+      yield* relay.publishThread(THREAD_ID);
+      assert.equal(writes.length, 1);
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      yield* relay.publishThread(THREAD_ID);
+      assert.deepEqual(
+        writes.map((state) => state?.phase ?? null),
+        ["running", "completed"],
+      );
+
+      yield* Ref.set(currentShell, null);
+      yield* relay.publishThread(THREAD_ID);
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepEqual(
+        writes.map((state) => state?.phase ?? null),
+        ["running", "completed", null],
+      );
+      assert.equal(publications.length, 0);
+    }),
+  );
+
+  it.effect("sends the same resolved states to the feed and the hosted relay", () =>
+    Effect.gen(function* () {
+      const { feed, writes } = recordingFeed();
+      const { relay, currentShell, publications } = yield* makeTestRelay({ feed });
+      yield* relay.publishThread(THREAD_ID);
+      yield* Ref.set(currentShell, shell({ title: "Renamed thread" }));
+      yield* relay.publishThread(THREAD_ID);
+      yield* relay.publishThread(THREAD_ID);
+      assert.deepEqual(
+        writes,
+        publications.map((publication) => publication.state),
+      );
+      assert.equal(publications.length, 2);
+    }),
+  );
+});

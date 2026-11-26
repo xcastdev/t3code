@@ -29,6 +29,7 @@ import {
   notificationEnvironment,
   type NotificationSample,
 } from "./externalNotificationTestFixtures.ts";
+import { SelfHostedActivityFeed } from "../relay/SelfHostedActivityPublisher.ts";
 import * as Dispatcher from "./ExternalNotificationDispatcher.ts";
 
 const destination: ExternalNotificationDestination = {
@@ -434,3 +435,41 @@ it.effect("independent filters use the source name captured when work was queued
     ]);
   }),
 );
+
+it.effect("forwards each committed occurrence to the self-hosted relay feed", () => {
+  const forwarded: unknown[] = [];
+  return Effect.gen(function* () {
+    const dispatcher = yield* Dispatcher.ExternalNotificationDispatcher;
+    yield* dispatcher.notifyCommitted(fact("1"));
+    yield* dispatcher.notifyCommitted(attention(1));
+    expect(forwarded).toEqual([
+      {
+        eventType: "completion",
+        occurrenceId: JSON.stringify(["message", "thread", "1"]),
+        threadId: "thread",
+        timestamp,
+        title: "Done",
+        environmentId: "test-environment",
+        environmentName: "Test environment",
+      },
+      {
+        eventType: "work-attention",
+        occurrenceId: JSON.stringify(["work-attention", "project", "task", "blocked", 1]),
+        projectId: "project",
+        taskId: "task",
+        reason: "blocked",
+        timestamp,
+        title: "blocked",
+        environmentId: "test-environment",
+        environmentName: "Test environment",
+      },
+    ]);
+  }).pipe(
+    Effect.provide(setup(() => Effect.void, [])),
+    Effect.provideService(SelfHostedActivityFeed, {
+      setThread: () => Effect.void,
+      offerOccurrence: (event) => Effect.sync(() => void forwarded.push(event)),
+      markCaughtUp: Effect.void,
+    }),
+  );
+});

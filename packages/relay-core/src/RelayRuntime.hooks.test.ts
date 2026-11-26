@@ -11,6 +11,10 @@ import * as Effect from "effect/Effect";
 import * as RelayRuntime from "./RelayRuntime.ts";
 import * as RelayStore from "./RelayStore.ts";
 
+// Older schemas predate the v5 notification tables.
+const dropNotificationTables =
+  "DROP TABLE relay_external_destinations; DROP TABLE relay_notification_receipts; DROP TABLE relay_diagnostics;";
+
 it.effect(
   "persists scoped hook exposure and retires delivery leases on policy and authority changes",
   () =>
@@ -25,7 +29,9 @@ it.effect(
       yield* Effect.sync(() => {
         const writer = new NodeSqlite.DatabaseSync(NodePath.join(homeDirectory, "relay.sqlite"));
         try {
-          writer.exec("DROP TABLE relay_hook_policies; PRAGMA user_version = 2");
+          writer.exec(
+            `${dropNotificationTables} DROP TABLE relay_hook_policies; PRAGMA user_version = 2`,
+          );
         } finally {
           writer.close();
         }
@@ -110,7 +116,7 @@ it.effect(
         const writer = new NodeSqlite.DatabaseSync(NodePath.join(homeDirectory, "relay.sqlite"));
         try {
           writer.exec(
-            "ALTER TABLE relay_hook_policies DROP COLUMN revision; PRAGMA user_version = 3",
+            `${dropNotificationTables} ALTER TABLE relay_hook_policies DROP COLUMN revision; PRAGMA user_version = 3`,
           );
         } finally {
           writer.close();

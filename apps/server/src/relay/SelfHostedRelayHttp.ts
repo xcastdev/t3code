@@ -51,7 +51,7 @@ export const errorResponse = (status: number, error: string, responseHeaders = h
     },
   );
 
-const toResponse = (error: RouteError, responseHeaders: typeof headers) => {
+export const toResponse = (error: RouteError, responseHeaders: typeof headers) => {
   const respond = (status: number, code: string) => errorResponse(status, code, responseHeaders);
   if (error === invalid) return respond(400, invalid);
   switch (error._tag) {
@@ -72,7 +72,7 @@ const toResponse = (error: RouteError, responseHeaders: typeof headers) => {
   }
 };
 
-const readJson = Effect.fn("SelfHostedRelayHttp.readJson")(function* <A>(
+export const readJson = Effect.fn("SelfHostedRelayHttp.readJson")(function* <A>(
   schema: Schema.ConstraintDecoder<A>,
 ): Effect.fn.Return<A, typeof invalid, HttpServerRequest.HttpServerRequest> {
   const request = yield* HttpServerRequest.HttpServerRequest;
@@ -90,13 +90,13 @@ const readJson = Effect.fn("SelfHostedRelayHttp.readJson")(function* <A>(
   );
 });
 
-const readPath = <A>(schema: Schema.ConstraintDecoder<A>) =>
+export const readPath = <A>(schema: Schema.ConstraintDecoder<A>) =>
   HttpRouter.params.pipe(
     Effect.flatMap((params) => Schema.decodeEffect(schema, strict)({ version: 1, ...params })),
     Effect.mapError((): typeof invalid => invalid),
   );
 
-const json =
+export const json =
   <A>(schema: Schema.ConstraintCodec<A, unknown, unknown, never>) =>
   (value: A) =>
     HttpServerResponse.schemaJson(schema)(value, { headers });

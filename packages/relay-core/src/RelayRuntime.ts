@@ -104,6 +104,11 @@ export class RelayRuntime extends Context.Service<
     readonly authenticate: (
       credential: string,
     ) => Effect.Effect<SelfHostedRelayPrincipal, OperationError>;
+    /** The session's principal when its grant allows every listed operation. */
+    readonly authorize: (
+      credential: string,
+      operations: ReadonlyArray<RelayAccessOperation>,
+    ) => Effect.Effect<SelfHostedRelayPrincipal, OperationError>;
     readonly status: (
       credential: string,
       environmentId?: EnvironmentId,
@@ -126,6 +131,10 @@ export class RelayRuntime extends Context.Service<
     readonly discoverEnvironments: (
       credential: string,
       environmentId?: EnvironmentId,
+    ) => Effect.Effect<ReadonlyArray<SelfHostedRelayEnrolledEnvironment>, OperationError>;
+    /** Enrolled environments whose activity this device session may read, per its entitlement. */
+    readonly activityEnvironments: (
+      credential: string,
     ) => Effect.Effect<ReadonlyArray<SelfHostedRelayEnrolledEnvironment>, OperationError>;
     readonly enrollEnvironment: (
       credential: string,
@@ -1052,6 +1061,36 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
     );
   });
 
+  const activityEnvironments = Effect.fn("RelayRuntime.activityEnvironments")(function* (
+    credential: string,
+  ) {
+    return yield* transaction(
+      Effect.gen(function* () {
+        const principal = yield* principalFor(credential);
+        const { subject, scope } = principal.grant;
+        if (subject.kind !== "device" || !scope.permissions.includes("activity.read")) {
+          return yield* new RelayAccessDeniedError();
+        }
+        const [device] = yield* getDevice(subject.deviceId);
+        const entitlement = yield* readEntitlement(subject.deviceId, device);
+        if (!entitlement) return [];
+        const rows = yield* sql<EnvironmentRow>`
+          SELECT * FROM relay_environments ORDER BY environment_id
+        `;
+        return yield* Effect.forEach(
+          rows.filter((row) =>
+            allowsRelayAccess(relayId, principal, {
+              kind: "activity.read",
+              environmentId: row.environment_id,
+              entitlement,
+            }),
+          ),
+          readEnvironment,
+        );
+      }),
+    );
+  });
+
   const validateGrants = Effect.fn("RelayRuntime.validateGrants")(function* (current: number) {
     const rows = yield* sql<GrantRow>`SELECT * FROM relay_grants`;
     const entries = yield* Effect.forEach(rows, (row) =>
@@ -1172,6 +1211,15 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
     authenticate: Effect.fn("RelayRuntime.authenticate")((credential) =>
       transaction(principalFor(credential)),
     ),
+    authorize: Effect.fn("RelayRuntime.authorize")((credential, operations) =>
+      transaction(
+        Effect.gen(function* () {
+          const principal = yield* principalFor(credential);
+          for (const operation of operations) yield* requireAccess(principal, operation);
+          return principal;
+        }),
+      ),
+    ),
     status,
     issuePairing,
     redeemPairing,
@@ -1182,6 +1230,7 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
       revokeGrant(credential, sessionId, "session"),
     ),
     discoverEnvironments,
+    activityEnvironments,
     enrollEnvironment,
     revokeEnvironment,
     registerDevice,

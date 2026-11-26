@@ -5,10 +5,13 @@
   "type": "module",
   "exports": {
     "./RelayAccess": "./src/RelayAccess.ts",
+    "./RelayActivity": "./src/RelayActivity.ts",
+    "./RelayDiagnostics": "./src/RelayDiagnostics.ts",
     "./RelayDirectory": "./src/RelayDirectory.ts",
     "./RelayForwarding": "./src/RelayForwarding.ts",
     "./RelayHookIngress": "./src/RelayHookIngress.ts",
     "./RelayHookStore": "./src/RelayHookStore.ts",
+    "./RelayNotifications": "./src/RelayNotifications.ts",
     "./RelayRuntime": "./src/RelayRuntime.ts",
     "./RelayTunnelTransport": "./src/RelayTunnelTransport.ts"
   },
@@ -18,6 +21,7 @@
   },
   "dependencies": {
     "@t3tools/contracts": "workspace:*",
+    "@t3tools/external-notifications": "workspace:*",
     "@t3tools/shared": "workspace:*",
     "effect": "catalog:"
   },

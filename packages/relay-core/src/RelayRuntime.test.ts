@@ -6,7 +6,10 @@ import * as NodeSqlite from "node:sqlite";
 
 import { assert, it } from "@effect/vitest";
 import { EnvironmentId } from "@t3tools/contracts";
-import { SelfHostedRelayDeviceId } from "@t3tools/contracts/selfHostedRelay";
+import {
+  SelfHostedRelayDeviceId,
+  type SelfHostedRelayEnvironmentScope as RelayEntitlementScope,
+} from "@t3tools/contracts/selfHostedRelay";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -19,6 +22,10 @@ const makeHome = Effect.acquireRelease(
 
 const environmentA = EnvironmentId.make("environment-a");
 const environmentB = EnvironmentId.make("environment-b");
+
+// Older schemas predate the v5 notification tables.
+const dropNotificationTables =
+  "DROP TABLE relay_external_destinations; DROP TABLE relay_notification_receipts; DROP TABLE relay_diagnostics;";
 
 function writeRelayDb<A>(home: string, update: (db: NodeSqlite.DatabaseSync) => A): A {
   const writer = new NodeSqlite.DatabaseSync(NodePath.join(home, "relay.sqlite"));
@@ -60,10 +67,13 @@ it.effect("keeps an isolated FULL-sync writer and stable identity across scoped 
       const tables = reader.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all();
       assert.deepEqual(tables.map(({ name }) => name).sort(), [
         "relay_devices",
+        "relay_diagnostics",
         "relay_environments",
+        "relay_external_destinations",
         "relay_grants",
         "relay_hook_policies",
         "relay_identity",
+        "relay_notification_receipts",
       ]);
       const persisted = reader.prepare("SELECT session_hash FROM relay_grants").get();
       assert.match(String(persisted?.session_hash), /^[a-f0-9]{64}$/u);
@@ -109,6 +119,112 @@ it.effect("fails closed when an existing relay schema has an unsupported version
       ),
     );
     assert.equal(failure.reason, "unsupported-version");
+  }),
+);
+
+it.effect("adds v5 notification tables to a v4 relay without disturbing its authority", () =>
+  Effect.gen(function* () {
+    const homeDirectory = yield* makeHome;
+    const layer = RelayRuntime.relayRuntimeLayer({ homeDirectory });
+    const owner = yield* Effect.gen(function* () {
+      const relay = yield* RelayRuntime.RelayRuntime;
+      const owner = yield* relay.bootstrapOwner();
+      yield* relay.enrollEnvironment(owner.credential, {
+        version: 1,
+        environmentId: environmentA,
+        name: "A",
+      });
+      yield* relay.setHookPolicy(owner.credential, {
+        environmentId: environmentA,
+        hookId: "task",
+        enabled: true,
+        holdEnabled: false,
+      });
+      return owner;
+    }).pipe(Effect.provide(layer));
+    writeRelayDb(homeDirectory, (writer) =>
+      writer.exec(`${dropNotificationTables} PRAGMA user_version = 4`),
+    );
+
+    yield* Effect.gen(function* () {
+      const relay = yield* RelayRuntime.RelayRuntime;
+      assert.equal((yield* relay.localStatus()).schemaVersion, 5);
+      assert.deepEqual(
+        (yield* relay.status(owner.credential)).environments.map((e) => e.environmentId),
+        [environmentA],
+      );
+      assert.isTrue(
+        (yield* relay.getHookPolicy(owner.credential, {
+          environmentId: environmentA,
+          hookId: "task",
+        }))!.enabled,
+      );
+    }).pipe(Effect.provide(layer));
+    writeRelayDb(homeDirectory, (reader) => {
+      const names = reader
+        .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name LIKE 'relay_%'")
+        .all()
+        .map(({ name }) => String(name));
+      for (const table of [
+        "relay_external_destinations",
+        "relay_notification_receipts",
+        "relay_diagnostics",
+      ]) {
+        assert.include(names, table);
+      }
+      assert.equal(reader.prepare("PRAGMA user_version").get()?.user_version, 5);
+    });
+  }),
+);
+
+it.effect("authorizes every listed operation against the session grant", () =>
+  Effect.gen(function* () {
+    const homeDirectory = yield* makeHome;
+    yield* Effect.gen(function* () {
+      const relay = yield* RelayRuntime.RelayRuntime;
+      const owner = yield* relay.bootstrapOwner();
+      const pairing = yield* relay.issuePairing(owner.credential, {
+        version: 1,
+        subject: { kind: "operator" },
+        scope: {
+          permissions: ["settings.write"],
+          environments: { kind: "selected", environmentIds: [environmentA] },
+        },
+        expiresAt: "2099-01-01T00:00:00.000Z",
+      });
+      const scoped = yield* relay.redeemPairing(pairing.credential);
+      const writeA = { kind: "settings.write", environmentId: environmentA } as const;
+      const writeB = { kind: "settings.write", environmentId: environmentB } as const;
+
+      assert.equal(
+        (yield* relay.authorize(owner.credential, [writeA, writeB, { kind: "settings.write" }]))
+          .grant.grantId,
+        owner.sessionId,
+      );
+      assert.equal(
+        (yield* relay.authorize(scoped.credential, [writeA])).grant.grantId,
+        scoped.sessionId,
+      );
+      for (const operations of [
+        [writeA, writeB],
+        [{ kind: "settings.write" }],
+        [{ kind: "status.read", environmentId: environmentA }],
+      ] as const) {
+        assert.equal(
+          (yield* Effect.flip(relay.authorize(scoped.credential, operations)))._tag,
+          "RelayAccessDeniedError",
+        );
+      }
+      assert.equal(
+        (yield* Effect.flip(relay.authorize("invalid", [])))._tag,
+        "RelayAuthenticationError",
+      );
+      yield* relay.revokeSession(owner.credential, scoped.sessionId);
+      assert.equal(
+        (yield* Effect.flip(relay.authorize(scoped.credential, [writeA])))._tag,
+        "RelayAuthenticationError",
+      );
+    }).pipe(Effect.provide(RelayRuntime.relayRuntimeLayer({ homeDirectory })));
   }),
 );
 
@@ -433,6 +549,70 @@ it.effect("keeps device registration separate from administrator-controlled enti
   }),
 );
 
+it.effect("reads activity environments through device entitlement and grant scope", () =>
+  Effect.gen(function* () {
+    const homeDirectory = yield* makeHome;
+    yield* Effect.gen(function* () {
+      const relay = yield* RelayRuntime.RelayRuntime;
+      const owner = yield* relay.bootstrapOwner();
+      const environmentC = EnvironmentId.make("environment-c");
+      for (const environmentId of [environmentA, environmentB, environmentC]) {
+        yield* relay.enrollEnvironment(owner.credential, {
+          version: 1,
+          environmentId,
+          name: environmentId,
+        });
+      }
+      const deviceId = SelfHostedRelayDeviceId.make("device-activity");
+      const pair = Effect.fnUntraced(function* (
+        subject: { kind: "device"; deviceId: SelfHostedRelayDeviceId } | { kind: "client" },
+        permissions: ReadonlyArray<"activity.read" | "device.manageSelf">,
+      ) {
+        const pairing = yield* relay.issuePairing(owner.credential, {
+          version: 1,
+          expiresAt: "2099-01-01T00:00:00.000Z",
+          subject,
+          scope: {
+            permissions,
+            environments: { kind: "selected", environmentIds: [environmentA, environmentB] },
+          },
+        });
+        return yield* relay.redeemPairing(pairing.credential);
+      });
+      const device = yield* pair({ kind: "device", deviceId }, ["activity.read"]);
+      const ids = (credential: string) =>
+        relay
+          .activityEnvironments(credential)
+          .pipe(Effect.map((environments) => environments.map((e) => e.environmentId)));
+
+      assert.deepEqual(yield* ids(device.credential), []);
+      const entitle = (environments: RelayEntitlementScope) =>
+        relay.setDeviceEntitlement(owner.credential, { version: 1, deviceId, environments });
+      yield* entitle({ kind: "all" });
+      assert.deepEqual(yield* ids(device.credential), [environmentA, environmentB]);
+      yield* entitle({ kind: "selected", environmentIds: [environmentB, environmentC] });
+      assert.deepEqual(yield* ids(device.credential), [environmentB]);
+
+      const client = yield* pair({ kind: "client" }, ["activity.read"]);
+      const unprivileged = yield* pair(
+        { kind: "device", deviceId: SelfHostedRelayDeviceId.make("device-other") },
+        ["device.manageSelf"],
+      );
+      for (const credential of [client.credential, unprivileged.credential]) {
+        assert.equal(
+          (yield* Effect.flip(relay.activityEnvironments(credential)))._tag,
+          "RelayAccessDeniedError",
+        );
+      }
+      yield* relay.revokeDevice(owner.credential, deviceId);
+      assert.equal(
+        (yield* Effect.flip(relay.activityEnvironments(device.credential)))._tag,
+        "RelayAuthenticationError",
+      );
+    }).pipe(Effect.provide(RelayRuntime.relayRuntimeLayer({ homeDirectory })));
+  }),
+);
+
 it.effect("binds device registration to its issuing authority across pairing races", () =>
   Effect.gen(function* () {
     const homeDirectory = yield* makeHome;
@@ -597,7 +777,7 @@ it.effect(
 
       writeRelayDb(homeDirectory, (writer) =>
         writer.exec(
-          "DROP TABLE relay_hook_policies; ALTER TABLE relay_devices DROP COLUMN binding_grant_id; PRAGMA user_version = 1",
+          `${dropNotificationTables} DROP TABLE relay_hook_policies; ALTER TABLE relay_devices DROP COLUMN binding_grant_id; PRAGMA user_version = 1`,
         ),
       );
       const replacement = yield* Effect.gen(function* () {
@@ -795,7 +975,7 @@ it.effect("retires ambiguous legacy device grants without stranding unrelated au
         .run(deviceId, deviceId, otherId);
       writer.prepare("DELETE FROM relay_devices WHERE device_id = ?").run(otherId);
       writer.exec(
-        "DROP TABLE relay_hook_policies; ALTER TABLE relay_devices DROP COLUMN binding_grant_id; PRAGMA user_version = 1",
+        `${dropNotificationTables} DROP TABLE relay_hook_policies; ALTER TABLE relay_devices DROP COLUMN binding_grant_id; PRAGMA user_version = 1`,
       );
     });
     yield* Effect.gen(function* () {

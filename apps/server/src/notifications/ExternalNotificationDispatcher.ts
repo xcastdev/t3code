@@ -11,6 +11,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { SelfHostedActivityFeed } from "../relay/SelfHostedActivityPublisher.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Transport from "./ExternalNotificationTransport.ts";
 
@@ -51,6 +52,7 @@ const make = Effect.gen(function* () {
     Effect.map((label) => ({ environmentId, environmentName: label.trim() || environmentId })),
   );
   const { send } = yield* Transport.ExternalNotificationTransport;
+  const relayFeed = yield* SelfHostedActivityFeed;
   const dispatcher = makeExternalNotificationDispatcher({
     readDestinations: (sourceId) =>
       sourceId === environmentId
@@ -126,6 +128,8 @@ const make = Effect.gen(function* () {
       };
       yield* Queue.offer(generic, pending);
       yield* offerHomeAssistant(pending);
+      // Only newly committed facts reach this method, so the relay never sees catch-up alerts.
+      if (relayFeed !== null) yield* relayFeed.offerOccurrence(pending.event);
     }),
     test: Effect.fn("ExternalNotificationDispatcher.test")(
       function* (destinationId: string) {

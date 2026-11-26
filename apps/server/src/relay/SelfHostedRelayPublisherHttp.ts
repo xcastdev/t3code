@@ -9,10 +9,15 @@ import {
   SELF_HOSTED_RELAY_PUBLISHER_FINGERPRINT_HEADER,
   type SelfHostedRelayPublisherControlFrame,
 } from "@t3tools/contracts/selfHostedRelayForwarding";
+import { RelayActivity } from "@t3tools/relay-core/RelayActivity";
 import { RelayForwarding, type RelayForwardingBinding } from "@t3tools/relay-core/RelayForwarding";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as Effect from "effect/Effect";
+import { HttpServerRequest } from "effect/http";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import * as SelfHostedRelayActivityHttp from "./SelfHostedRelayActivityHttp.ts";
 import {
   SelfHostedRelayConfigError,
   type SelfHostedRelayForwardingConfig,
@@ -28,6 +33,7 @@ import {
 } from "./SelfHostedRelayIngress.ts";
 
 const publisherPath = /^\/api\/self-hosted-relay\/v1\/tunnel\/publisher\/([^/?]+)$/u;
+const activityPublisherPath = /^\/api\/self-hosted-relay\/v1\/activity\/publisher\/([^/?]+)$/u;
 const isEnvironmentId = Schema.is(SelfHostedRelayRevokeEnvironmentInput.fields.environmentId);
 
 function parseEnvironmentId(segment: string) {
@@ -76,31 +82,51 @@ export const start = Effect.fn("SelfHostedRelayPublisherHttp.start")(function* (
         cert: config.cert,
         key: config.key,
         minVersion: "TLSv1.3",
+        // Node's 5-minute default would cut activity streams; their relay lease ends idle ones.
+        requestTimeout: 0,
       }),
     catch: () => new SelfHostedRelayConfigError(),
   });
   const begin = oneExchange();
-  const handle = (request: NodeHttp.IncomingMessage, response: NodeHttp.ServerResponse) => {
-    const exchange = { kind: "http", request, response } as const;
-    if (!begin(exchange)) return;
-    const invalid = authorityStatus(request, origin);
-    if (invalid !== undefined) return sendStatus(exchange, invalid);
-
-    const segment = publisherPath.exec(request.url ?? "")?.[1];
-    if (segment === undefined) return sendStatus(exchange, 404);
-    if (request.method !== "POST") return sendStatus(exchange, 405, { allow: "POST" });
+  const activity = yield* Effect.serviceOption(RelayActivity);
+  // Checked publisher identity for the activity request, handed to its Effect handler.
+  const activityRequests = new WeakMap<
+    NodeHttp.IncomingMessage,
+    { readonly credential: string; readonly environmentId: string }
+  >();
+  const activityHandler = Option.isSome(activity)
+    ? yield* NodeHttpServer.makeHandler(
+        Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          const checked = activityRequests.get(request.source as NodeHttp.IncomingMessage);
+          if (checked === undefined) return yield* Effect.die("unchecked activity request");
+          return yield* SelfHostedRelayActivityHttp.controlPublisherApp(
+            checked.credential,
+            checked.environmentId,
+          );
+        }).pipe(Effect.provideService(RelayActivity, activity.value)),
+        { scope },
+      )
+    : undefined;
+  const checkPublisher = (
+    exchange: {
+      readonly kind: "http";
+      readonly request: NodeHttp.IncomingMessage;
+      readonly response: NodeHttp.ServerResponse;
+    },
+    segment: string,
+  ) => {
+    const { request } = exchange;
     const environmentId = parseEnvironmentId(segment);
-    if (
-      environmentId === undefined ||
-      request.headers["transfer-encoding"] !== undefined ||
-      request.headers.expect !== undefined ||
-      (request.headers["content-length"] ?? "0") !== "0" ||
-      request.headers["proxy-authorization"] !== undefined
-    ) {
-      return sendStatus(exchange, 400);
+    if (environmentId === undefined || request.headers["proxy-authorization"] !== undefined) {
+      sendStatus(exchange, 400);
+      return undefined;
     }
     const credential = bearerHeader(request, "authorization");
-    if (typeof credential === "number") return sendStatus(exchange, credential);
+    if (typeof credential === "number") {
+      sendStatus(exchange, credential);
+      return undefined;
+    }
     const binding = byEnvironment.get(environmentId);
     const pins = request.headersDistinct[SELF_HOSTED_RELAY_PUBLISHER_FINGERPRINT_HEADER];
     if (
@@ -109,8 +135,40 @@ export const start = Effect.fn("SelfHostedRelayPublisherHttp.start")(function* (
       !/^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/u.test(pins[0] ?? "") ||
       pins[0] !== binding.environmentFingerprint
     ) {
-      return sendStatus(exchange, 403);
+      sendStatus(exchange, 403);
+      return undefined;
     }
+    return { credential, environmentId, binding };
+  };
+  const handle = (request: NodeHttp.IncomingMessage, response: NodeHttp.ServerResponse) => {
+    const exchange = { kind: "http", request, response } as const;
+    if (!begin(exchange)) return;
+    const invalid = authorityStatus(request, origin);
+    if (invalid !== undefined) return sendStatus(exchange, invalid);
+
+    const activitySegment = activityPublisherPath.exec(request.url ?? "")?.[1];
+    if (activitySegment !== undefined && activityHandler !== undefined) {
+      if (request.method !== "POST") return sendStatus(exchange, 405, { allow: "POST" });
+      if (request.headers.expect !== undefined) return sendStatus(exchange, 400);
+      const checked = checkPublisher(exchange, activitySegment);
+      if (checked === undefined) return;
+      activityRequests.set(request, checked);
+      return activityHandler(request, response);
+    }
+
+    const segment = publisherPath.exec(request.url ?? "")?.[1];
+    if (segment === undefined) return sendStatus(exchange, 404);
+    if (request.method !== "POST") return sendStatus(exchange, 405, { allow: "POST" });
+    if (
+      request.headers["transfer-encoding"] !== undefined ||
+      request.headers.expect !== undefined ||
+      (request.headers["content-length"] ?? "0") !== "0"
+    ) {
+      return sendStatus(exchange, 400);
+    }
+    const checked = checkPublisher(exchange, segment);
+    if (checked === undefined) return;
+    const { credential, environmentId, binding } = checked;
 
     const closed = Effect.callback<void>((resume) => {
       const onClose = () => resume(Effect.void);

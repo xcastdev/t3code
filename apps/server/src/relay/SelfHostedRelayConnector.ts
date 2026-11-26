@@ -53,6 +53,33 @@ export class SelfHostedRelayConnectorError extends Schema.TaggedError<
   }
 }
 
+/** Pinned TLS to the relay control origin; every environment-to-relay control request uses it. */
+export function controlTransport(
+  config: Pick<SelfHostedRelayConnectorConfig, "controlCa" | "controlFingerprint">,
+) {
+  const pinError = new Error("Publisher control certificate fingerprint mismatch");
+  return {
+    options: {
+      agent: false,
+      ca: config.controlCa,
+      rejectUnauthorized: true,
+      minVersion: "TLSv1.3",
+      checkServerIdentity: (host, cert) =>
+        NodeTls.checkServerIdentity(host, cert) ??
+        (cert.fingerprint256 === config.controlFingerprint ? undefined : pinError),
+    } satisfies NodeHttps.RequestOptions,
+    isTlsFailure: (error: Error, request: NodeHttp.ClientRequest) => {
+      const socket = request.socket;
+      const code: unknown = Reflect.get(error, "code");
+      return (
+        error === pinError ||
+        (socket instanceof NodeTls.TLSSocket && socket.authorizationError != null) ||
+        (typeof code === "string" && /^(?:ERR_SSL_|ERR_TLS_)/u.test(code))
+      );
+    },
+  };
+}
+
 const connectPublisher = Effect.fn("SelfHostedRelayConnector.connectPublisher")(function* (
   config: SelfHostedRelayConnectorConfig,
   backend: NodeHttp.Server,
@@ -154,18 +181,12 @@ const connectPublisher = Effect.fn("SelfHostedRelayConnector.connectPublisher")(
       reply.on("data", read);
     };
 
-    const pinError = new Error("Publisher control certificate fingerprint mismatch");
+    const control = controlTransport(config);
     try {
       request = NodeHttps.request(
         new URL(config.controlOrigin),
         {
-          agent: false,
-          ca: config.controlCa,
-          rejectUnauthorized: true,
-          minVersion: "TLSv1.3",
-          checkServerIdentity: (host, cert) =>
-            NodeTls.checkServerIdentity(host, cert) ??
-            (cert.fingerprint256 === config.controlFingerprint ? undefined : pinError),
+          ...control.options,
           method: "POST",
           path: `/api/self-hosted-relay/v1/tunnel/publisher/${encodeURIComponent(config.environmentId)}`,
           headers: {
@@ -183,12 +204,8 @@ const connectPublisher = Effect.fn("SelfHostedRelayConnector.connectPublisher")(
         fail("control_status");
       });
       request.once("error", (error) => {
-        const socket = request?.socket;
-        const code: unknown = Reflect.get(error, "code");
         fail(
-          error === pinError ||
-            (socket instanceof NodeTls.TLSSocket && socket.authorizationError != null) ||
-            (typeof code === "string" && /^(?:ERR_SSL_|ERR_TLS_)/u.test(code))
+          request !== undefined && control.isTlsFailure(error, request)
             ? "control_tls"
             : "control_unavailable",
         );

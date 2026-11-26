@@ -30,7 +30,7 @@ export class RelayStorageError extends Schema.TaggedError<RelayStorageError>()(
 const isStorageError = Schema.is(RelayStorageError);
 
 const applicationId = 0x5433524c;
-const schemaVersion = 4;
+const schemaVersion = 5;
 
 const identityRow = Schema.Struct({
   relayId: SelfHostedRelayId,
@@ -112,6 +112,35 @@ const hookPolicyMigration = [
     hold_enabled INTEGER NOT NULL CHECK (hold_enabled IN (0, 1)),
     PRIMARY KEY (environment_id, hook_id)
   ) STRICT`,
+] as const;
+
+const notificationMigration = [
+  `CREATE TABLE relay_external_destinations (
+    destination_id TEXT PRIMARY KEY NOT NULL,
+    record_json TEXT NOT NULL,
+    webhook_url TEXT NOT NULL,
+    signing_key TEXT
+  ) STRICT`,
+  `CREATE TABLE relay_notification_receipts (
+    environment_id TEXT NOT NULL,
+    occurrence_id TEXT NOT NULL,
+    destination_id TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('delivered', 'failed', 'uncertain')),
+    claimed_at INTEGER NOT NULL,
+    PRIMARY KEY (environment_id, occurrence_id, destination_id)
+  ) STRICT`,
+  "CREATE INDEX relay_notification_receipts_by_age ON relay_notification_receipts (claimed_at)",
+  // Kinds are validated on read so new diagnostics kinds need no migration.
+  `CREATE TABLE relay_diagnostics (
+    id INTEGER PRIMARY KEY,
+    at INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    environment_id TEXT,
+    destination_id TEXT,
+    reason TEXT
+  ) STRICT`,
+  "CREATE INDEX relay_diagnostics_by_age ON relay_diagnostics (at)",
+  "CREATE INDEX relay_diagnostics_by_environment ON relay_diagnostics (environment_id, id)",
 ] as const;
 
 const writerSettings = {
@@ -228,6 +257,7 @@ const initialize = Effect.fn("RelayStore.initialize")(function* (created: boolea
         (version?.user_version !== 1 &&
           version?.user_version !== 2 &&
           version?.user_version !== 3 &&
+          version?.user_version !== 4 &&
           version?.user_version !== schemaVersion)
   ) {
     return yield* new RelayStorageError({ reason: "invalid-state" });
@@ -279,6 +309,9 @@ const initialize = Effect.fn("RelayStore.initialize")(function* (created: boolea
               WHERE environment_id = ${target.environment_id} AND hook_id = ${target.hook_id}`;
           }
         }
+      }
+      if (created || version!.user_version < 5) {
+        for (const statement of notificationMigration) yield* sql.unsafe(statement);
       }
       if (created || version!.user_version < schemaVersion) {
         yield* sql.unsafe(`PRAGMA user_version = ${schemaVersion}`);

@@ -48,7 +48,9 @@ import * as NonBlockingSpawner from "./process/NonBlockingSpawner.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
 import * as ServerConfig from "./config.ts";
 import { attachRelayProofEnvironment } from "./relay/RelayProofEnvironment.ts";
+import * as SelfHostedActivityPublisher from "./relay/SelfHostedActivityPublisher.ts";
 import * as SelfHostedRelayConnector from "./relay/SelfHostedRelayConnector.ts";
+import { resolveServerEnvironmentLabel } from "./environment/ServerEnvironmentLabel.ts";
 import { loadSelfHostedRelayConnectorConfig } from "./relay/SelfHostedRelayForwardingConfig.ts";
 import { redactWebhookRequestLogs, withRootRequestSpans, withUntracedRequests } from "./http.ts";
 import * as ServerHttp from "./http.ts";
@@ -182,6 +184,9 @@ import * as Observability from "./observability/Observability.ts";
 import * as HeapSnapshot from "./observability/HeapSnapshot.ts";
 import * as EventLoopMonitor from "./observability/EventLoopMonitor.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
 import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
 import * as AuthHttp from "./auth/http.ts";
@@ -411,6 +416,8 @@ export const layerApplicationHttpServer = Layer.unwrap(
     const connectorPath = yield* Config.String("T3CODE_RELAY_CONNECTOR_CONFIG").pipe(Config.option);
     let hookAuthority: typeof RelayDeliveryProof.SelfHostedRelayHookAuthority.Service = null;
     let selfHostedRelayHookBaseUrl: string | null = null;
+    let selfHostedActivityFeed: SelfHostedActivityPublisher.SelfHostedActivityFeedShape | null =
+      null;
     if (Option.isSome(connectorPath)) {
       const proofPath = yield* Config.String("T3CODE_STATIC_RELAY_PROOF_CONFIG").pipe(
         Config.option,
@@ -446,6 +453,20 @@ export const layerApplicationHttpServer = Layer.unwrap(
           );
       }
       yield* SelfHostedRelayConnector.start(server, connector, { host: bindHost, environmentId });
+      // The embedded relay host is reached the same way: its own control origin and credential.
+      const cwdBaseName = (yield* Path.Path).basename(config.cwd).trim();
+      const labelContext = yield* Effect.context<
+        ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
+      >();
+      selfHostedActivityFeed = yield* SelfHostedActivityPublisher.start(
+        connector,
+        resolveServerEnvironmentLabel({ cwdBaseName }).pipe(
+          Effect.map((label): string => label.trim() || environmentId),
+          Effect.provide(ProcessRunner.layer),
+          Effect.provideContext(labelContext),
+          Effect.orElseSucceed(() => environmentId),
+        ),
+      );
     } else {
       yield* attachRelayProofEnvironment(server, {
         host: bindHost,
@@ -469,6 +490,9 @@ export const layerApplicationHttpServer = Layer.unwrap(
           SelfHostedRelayConnector.SelfHostedRelayHookBaseUrl,
           selfHostedRelayHookBaseUrl,
         ),
+      ),
+      Layer.merge(
+        Layer.succeed(SelfHostedActivityPublisher.SelfHostedActivityFeed, selfHostedActivityFeed),
       ),
     );
   }),

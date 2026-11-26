@@ -2,16 +2,20 @@
 import * as NodeHttp from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import * as RelayActivity from "@t3tools/relay-core/RelayActivity";
+import * as RelayDiagnostics from "@t3tools/relay-core/RelayDiagnostics";
 import * as RelayDirectory from "@t3tools/relay-core/RelayDirectory";
 import * as RelayForwarding from "@t3tools/relay-core/RelayForwarding";
 import * as RelayHookIngress from "@t3tools/relay-core/RelayHookIngress";
 import * as RelayHookStore from "@t3tools/relay-core/RelayHookStore";
+import * as RelayNotifications from "@t3tools/relay-core/RelayNotifications";
 import {
   RelayRuntime,
   RelayStorageError,
   relayRuntimeLayer,
 } from "@t3tools/relay-core/RelayRuntime";
 import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
 import type * as Digest from "effect/crypto/Digest";
 import type * as Signature from "effect/crypto/Signature";
 import * as Effect from "effect/Effect";
@@ -21,10 +25,12 @@ import * as NetAddress from "effect/net/NetAddress";
 import * as Queue from "effect/Queue";
 
 import { openRelayHomeOriginRegistry } from "./RelayOriginRegistry.ts";
+import * as SelfHostedRelayActivityHttp from "./SelfHostedRelayActivityHttp.ts";
 import * as SelfHostedRelayBrowserAdmission from "./SelfHostedRelayBrowserAdmission.ts";
 import * as SelfHostedRelayHookDelivery from "./SelfHostedRelayHookDelivery.ts";
 import * as SelfHostedRelayHookIngress from "./SelfHostedRelayHookIngress.ts";
 import * as SelfHostedRelayIngress from "./SelfHostedRelayIngress.ts";
+import * as SelfHostedRelayNotificationsHttp from "./SelfHostedRelayNotificationsHttp.ts";
 import * as SelfHostedRelayPublisherHttp from "./SelfHostedRelayPublisherHttp.ts";
 import {
   loadSelfHostedRelayForwardingConfig,
@@ -38,7 +44,12 @@ const host = "127.0.0.1";
 
 const layerRoutes = (onHookPolicyChanged?: Effect.Effect<void>) =>
   HttpRouter.serve(
-    Layer.merge(SelfHostedRelayHttp.layer(onHookPolicyChanged), SelfHostedRelayDirectoryHttp.layer),
+    Layer.mergeAll(
+      SelfHostedRelayHttp.layer(onHookPolicyChanged),
+      SelfHostedRelayDirectoryHttp.layer,
+      SelfHostedRelayActivityHttp.layer,
+      SelfHostedRelayNotificationsHttp.layer,
+    ),
     {
       disableLogger: true,
       disableListenLog: true,
@@ -160,6 +171,24 @@ export const layer = (options: {
         }),
         (authority) => Effect.sync(() => authority?.[Symbol.dispose]()),
       );
+      const diagnostics = yield* Layer.build(RelayDiagnostics.layer).pipe(
+        Effect.provideContext(runtime),
+      );
+      const onDiagnostic = yield* RelayDiagnostics.makeActivitySink().pipe(
+        Effect.provideContext(diagnostics),
+      );
+      const activity = yield* Layer.build(RelayActivity.layerWith({ onDiagnostic })).pipe(
+        Effect.provideContext(runtime),
+      );
+      const notifications = yield* Layer.build(
+        RelayNotifications.layer.pipe(
+          Layer.provide(SelfHostedRelayNotificationsHttp.transportLayer),
+        ),
+      ).pipe(
+        Effect.provideContext(runtime),
+        Effect.provideContext(diagnostics),
+        Effect.provideContext(activity),
+      );
       let notifyHooks: Effect.Effect<void> | undefined;
       if (options.forwardingConfigPath !== undefined) {
         const config = yield* loadSelfHostedRelayForwardingConfig(options.forwardingConfigPath);
@@ -201,6 +230,7 @@ export const layer = (options: {
         }
         yield* SelfHostedRelayPublisherHttp.start(config.control, bindings, notifyHooks).pipe(
           Effect.provideContext(forwarding),
+          Effect.provideContext(activity),
         );
         const browserAdmission = yield* Layer.build(SelfHostedRelayBrowserAdmission.layer).pipe(
           Effect.provideContext(runtime),
@@ -211,7 +241,18 @@ export const layer = (options: {
         );
       }
       return managementLayer(options.port, notifyHooks).pipe(
-        Layer.provide(RelayDirectory.layer.pipe(Layer.provideMerge(Layer.succeedContext(runtime)))),
+        Layer.provide(
+          RelayDirectory.layer.pipe(
+            Layer.provideMerge(
+              Layer.succeedContext(
+                Context.merge(
+                  runtime,
+                  Context.merge(diagnostics, Context.merge(activity, notifications)),
+                ),
+              ),
+            ),
+          ),
+        ),
       );
     }),
   );

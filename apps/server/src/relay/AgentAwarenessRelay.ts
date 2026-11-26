@@ -54,6 +54,7 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { forkParked } from "../serverActivation.ts";
+import { SelfHostedActivityFeed } from "./SelfHostedActivityPublisher.ts";
 
 export class AgentAwarenessRelay extends Context.Service<
   AgentAwarenessRelay,
@@ -428,6 +429,8 @@ export const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const random = yield* SecureRandom.SecureRandom;
   const signingKey = yield* EnvironmentSigningKey;
+  // Resolved states also feed the self-hosted relay publisher when its connector is configured.
+  const localFeed = yield* SelfHostedActivityFeed;
   const scope = yield* Effect.scope;
   const startedAt = (yield* DateTime.now).epochMilliseconds;
   const catchUpRequests = yield* Queue.dropping<void>(1);
@@ -502,24 +505,22 @@ export const make = Effect.gen(function* () {
 
   const publishThreadUnsafe = Effect.fn("publishThreadUnsafe")(function* (threadId: ThreadId) {
     const publishAgentActivity = yield* readPublishAgentActivityEnabled;
-    if (!publishAgentActivity) {
-      yield* cancelPublishRetries;
-      yield* resetPublishedConnection;
-      yield* Effect.logDebug("agent activity publish skipped; publication disabled", {
-        threadId,
-      });
-      return;
-    }
-    const relayConfig = yield* readRelayConfig;
+    const relayConfig = publishAgentActivity ? yield* readRelayConfig : null;
     if (!relayConfig) {
-      yield* cancelPublishRetries;
-      yield* resetPublishedConnection;
-      yield* Effect.logDebug("agent activity publish skipped; relay link credentials unavailable", {
-        threadId,
-      });
-      return;
-    }
-    if (
+      if (localFeed === null || publishedRelayConfig !== undefined) {
+        yield* cancelPublishRetries;
+        yield* resetPublishedConnection;
+      }
+      if (localFeed === null) {
+        yield* Effect.logDebug(
+          publishAgentActivity
+            ? "agent activity publish skipped; relay link credentials unavailable"
+            : "agent activity publish skipped; publication disabled",
+          { threadId },
+        );
+        return;
+      }
+    } else if (
       publishedRelayConfig?.url !== relayConfig.url ||
       publishedRelayConfig.issuer !== relayConfig.issuer ||
       publishedRelayConfig.environmentCredential !== relayConfig.environmentCredential
@@ -529,17 +530,20 @@ export const make = Effect.gen(function* () {
     }
     const environmentId = yield* serverEnvironment.getEnvironmentId;
 
-    const publishState = Effect.fn("relay.agent_activity.publish")(function* (input: {
-      readonly projectId: string | null;
-      readonly state: RelayAgentActivityState | null;
-      readonly reason: string;
-    }) {
+    const publishHostedState = Effect.fn("relay.agent_activity.publish")(function* (
+      hosted: NonNullable<Effect.Success<typeof readRelayConfig>>,
+      input: {
+        readonly projectId: string | null;
+        readonly state: RelayAgentActivityState | null;
+        readonly reason: string;
+      },
+    ) {
       if (cachedRelayClient === undefined) {
-        cachedRelayClient = yield* makeRelayClient(relayConfig);
+        cachedRelayClient = yield* makeRelayClient(hosted);
       }
       const relayClient = cachedRelayClient;
       const proof = yield* makePublishProof({
-        relayIssuer: relayConfig.issuer,
+        relayIssuer: hosted.issuer,
         environmentId,
         threadId,
         state: input.state,
@@ -575,6 +579,17 @@ export const make = Effect.gen(function* () {
         deliveries: deliveryStats(response.deliveries),
       });
     });
+    const publishState = (input: {
+      readonly projectId: string | null;
+      readonly state: RelayAgentActivityState | null;
+      readonly reason: string;
+    }) =>
+      Effect.andThen(
+        localFeed === null ? Effect.void : localFeed.setThread(threadId, input.state),
+        relayConfig === null
+          ? Effect.void
+          : publishHostedState(relayConfig, input).pipe(withRelayClientTracing),
+      );
 
     // Read only this thread; full shell reads would make each activity event scale with all threads.
     const threadShell = yield* readAwarenessThread(threadId);
@@ -674,7 +689,7 @@ export const make = Effect.gen(function* () {
           projectId: unsettled.projectId,
           state: completion,
           reason: unsettled.reason,
-        }).pipe(withRelayClientTracing);
+        });
         heldCompletions.delete(threadId);
         publishConfirmDeadlines.set(threadId, nowMs + 5_000);
         yield* Ref.update(publishedStateByThreadRef, (publishedStates) =>
@@ -713,7 +728,7 @@ export const make = Effect.gen(function* () {
       projectId: snapshot.projectId,
       state,
       reason: snapshot.reason,
-    }).pipe(withRelayClientTracing);
+    });
     if (state !== null && childRequestId !== undefined) {
       childAlertByThread.set(threadId, { requestId: childRequestId, updatedAt: state.updatedAt });
     }
@@ -868,6 +883,11 @@ export const make = Effect.gen(function* () {
       yield* Effect.logDebug("agent activity snapshot skipped; relay link credentials unavailable");
       return "unlinked" as const;
     }
+    yield* enqueueActiveThreads;
+    return "published" as const;
+  });
+
+  const enqueueActiveThreads = Effect.gen(function* () {
     const environmentId = yield* serverEnvironment.getEnvironmentId;
     const projectSnapshot = yield* projects.snapshot;
     const activitySnapshot = yield* threads.getAgentAwarenessSnapshot();
@@ -886,14 +906,13 @@ export const make = Effect.gen(function* () {
     });
     if (activeThreadIds.length === 0) {
       yield* Effect.logDebug("agent activity snapshot has no publishable threads");
-      return "published" as const;
+      return;
     }
     yield* Effect.logInfo("publishing active agent activity snapshot", {
       count: activeThreadIds.length,
     });
     yield* Effect.forEach(activeThreadIds, enqueueThreadPublish, { discard: true });
     yield* worker.drain;
-    return "published" as const;
   });
 
   // Many environments never link, so while unlinked the retry backs off from 5
@@ -972,6 +991,21 @@ export const make = Effect.gen(function* () {
           Effect.andThen(publishActiveThreadsWhenConfigured(startupState !== "enabled")),
         ),
       );
+      if (localFeed !== null) {
+        yield* Effect.logInfo("agent activity publishing to the self-hosted relay enabled");
+        // The hosted loop above may wait for a link; the self-hosted feed needs its own catch-up.
+        yield* forkParked(
+          Effect.sleep("1 second").pipe(
+            Effect.andThen(enqueueActiveThreads),
+            Effect.catchCause((cause) =>
+              Effect.logWarning("self-hosted agent activity catch-up failed", {
+                cause: Cause.pretty(cause),
+              }),
+            ),
+            Effect.ensuring(localFeed.markCaughtUp),
+          ),
+        );
+      }
       yield* forkParked(
         Stream.runForEach(threads.streamDomainEvents, (event) => {
           const threadId = eventThreadId(event);
