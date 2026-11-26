@@ -3829,8 +3829,12 @@ const make = Effect.gen(function* () {
             undefined,
             { navigation: input.asset, signal },
           ),
-        catch: () =>
-          new ServerBrowserLaunchError({ cause: new Error("Active asset preview failed to load") }),
+        catch: (cause) =>
+          new ServerBrowserLaunchError({
+            cause: isHostSetupError(cause)
+              ? cause
+              : new Error("Active asset preview failed to load"),
+          }),
       }),
       (tab) =>
         Effect.promise(async () => {

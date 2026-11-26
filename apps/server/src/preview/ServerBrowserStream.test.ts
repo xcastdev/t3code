@@ -409,6 +409,7 @@ it.effect.each([
       setupCommand: "sudo t3 browser setup",
     }),
     need: "sandbox",
+    command: "sudo t3 browser setup",
   },
   {
     error: new PreviewBrowserHost.PreviewBrowserLibrariesError({
@@ -416,8 +417,14 @@ it.effect.each([
       libraries: ["libnss3.so"],
     }),
     need: "libraries",
+    command: "sudo t3 browser setup",
   },
-])("tells viewers the command that sets up the host ($need)", ({ error, need }) =>
+  {
+    error: new PreviewBrowserHost.PreviewBrowserRootError(),
+    need: "root",
+    command: "T3CODE_SERVER_BROWSER_SANDBOX=0 t3 serve",
+  },
+])("tells viewers the command that sets up the host ($need)", ({ error, need, command }) =>
   Effect.gen(function* () {
     const browser = ServerBrowser.ServerBrowser.of({
       attachAssetViewer: () => Effect.die("unused"),
@@ -456,9 +463,6 @@ it.effect.each([
     );
     const { code, reason } = yield* Effect.promise(() => closed.promise);
     expect(code).toBe(PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE);
-    expect(yield* decodeHostSetup(reason)).toEqual({
-      need,
-      command: "sudo t3 browser setup",
-    });
+    expect(yield* decodeHostSetup(reason)).toEqual({ need, command });
   }),
 );

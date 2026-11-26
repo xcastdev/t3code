@@ -1,7 +1,14 @@
-import { PREVIEW_ASSET_WIDGET_MAX_MESSAGE_BYTES } from "@t3tools/contracts";
+import {
+  PREVIEW_ASSET_WIDGET_MAX_MESSAGE_BYTES,
+  PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
+} from "@t3tools/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { createPreviewStreamClient, type PreviewStreamControl } from "./serverBrowserStream.ts";
+import {
+  createPreviewStreamClient,
+  previewStreamHostSetupMessage,
+  type PreviewStreamControl,
+} from "./serverBrowserStream.ts";
 
 class FakeSocket extends EventTarget {
   static readonly OPEN = 1;
@@ -289,6 +296,32 @@ describe("preview stream control", () => {
     );
     restarted.stop();
     expect(onFileChooser).toHaveBeenLastCalledWith(null);
+  });
+});
+
+describe("preview stream host setup", () => {
+  beforeEach(() => vi.stubGlobal("WebSocket", FakeSocket));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("reports the server's root diagnosis and its remedy instead of a sandbox setup", () => {
+    const onHostSetup = vi.fn();
+    const client = createPreviewStreamClient(target, {
+      onFrame: vi.fn(),
+      onViewport: vi.fn(),
+      onConnectedChange: vi.fn(),
+      onUnauthorized: vi.fn(),
+      onHostSetup,
+    });
+    const setup = { need: "root", command: "T3CODE_SERVER_BROWSER_SANDBOX=0 t3 serve" } as const;
+    FakeSocket.current.dispatchEvent(
+      Object.assign(new Event("close"), {
+        code: PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
+        reason: JSON.stringify(setup),
+      }),
+    );
+    client.stop();
+    expect(onHostSetup).toHaveBeenCalledWith(setup);
+    expect(previewStreamHostSetupMessage(setup)).toMatch(/as root.*non-root/);
   });
 });
 

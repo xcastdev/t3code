@@ -584,7 +584,7 @@ const decodeHostSetup = (reason: string): PreviewStreamHostSetup => {
   try {
     const value = JSON.parse(reason) as Partial<PreviewStreamHostSetup>;
     if (
-      (value.need === "sandbox" || value.need === "libraries") &&
+      (value.need === "sandbox" || value.need === "libraries" || value.need === "root") &&
       typeof value.command === "string"
     ) {
       return { need: value.need, command: value.command };
@@ -593,7 +593,13 @@ const decodeHostSetup = (reason: string): PreviewStreamHostSetup => {
   return { need: "sandbox", command: "sudo npx t3 browser setup" };
 };
 
-export const previewStreamHostSetupMessage = (setup: PreviewStreamHostSetup) =>
-  setup.need === "sandbox"
-    ? "This server's host blocks the sandbox its browser runs in. Run this once on the host, then try again:"
-    : "This server's host is missing libraries its browser needs. Run this once on the host, then try again:";
+export const previewStreamHostSetupMessage = (setup: PreviewStreamHostSetup) => {
+  switch (setup.need) {
+    case "sandbox":
+      return "This server's host blocks the sandbox its browser runs in. Run this once on the host, then try again:";
+    case "libraries":
+      return "This server's host is missing libraries its browser needs. Run this once on the host, then try again:";
+    case "root":
+      return "This server runs as root, so its browser's sandbox can't start. Run the server as a non-root user, or start it with T3CODE_SERVER_BROWSER_SANDBOX=0 to disable the sandbox:";
+  }
+};
