@@ -79,6 +79,7 @@ export interface DecodeResult {
   error?: string;
 }
 
+// @effect-diagnostics-next-line extendsNativeError:off - this plugin backend loads no Effect runtime.
 class StepError extends Error {}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

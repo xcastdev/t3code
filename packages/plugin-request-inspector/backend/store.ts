@@ -36,6 +36,7 @@ export const STORE_LIMITS = {
 export type InspectorRefusalKind = "not-found" | "invalid-input" | "storage-full" | "conflict";
 
 /** An expected refusal. Its message is safe to show to the user and the agent. */
+// @effect-diagnostics-next-line extendsNativeError:off - this plugin backend loads no Effect runtime.
 export class InspectorRefusal extends Error {
   readonly kind: InspectorRefusalKind;
   constructor(kind: InspectorRefusalKind, message: string) {

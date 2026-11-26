@@ -14,6 +14,7 @@ import {
   type PluginContextRef,
 } from "./backend.ts";
 
+// @effect-diagnostics-next-line extendsNativeError:off - plugin authors catch this outside any Effect runtime.
 export class WorkerRequestError extends Error {
   readonly code: number;
   readonly reason: string | undefined;

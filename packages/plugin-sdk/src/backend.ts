@@ -115,6 +115,7 @@ type WorkerErrorReason = Extract<
   "unknown-operation" | "operation-failed" | "too-large"
 >;
 
+// @effect-diagnostics-next-line extendsNativeError:off - plugin backends catch this outside any Effect runtime.
 class WorkerError extends Error {
   readonly code: number;
   readonly reason: WorkerErrorReason | undefined;

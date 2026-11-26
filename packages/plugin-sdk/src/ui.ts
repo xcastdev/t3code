@@ -92,6 +92,7 @@ export interface T3PluginClient {
   readonly listChatTargets: (query?: string) => Promise<PluginChatTargets>;
 }
 
+// @effect-diagnostics-next-line extendsNativeError:off - plugin UI code catches this outside any Effect runtime.
 export class T3PluginError extends Error {
   readonly code: number;
   /** Set when the host refused with a PluginRequestError. */

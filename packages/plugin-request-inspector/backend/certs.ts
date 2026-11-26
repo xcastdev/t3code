@@ -251,6 +251,7 @@ export function discoverNssDbs(home: string, fs: CertFs = nodeCertFs): ReadonlyA
 
 export type NssFailure = "nss-unsupported" | "certutil-missing";
 
+// @effect-diagnostics-next-line extendsNativeError:off - this plugin backend loads no Effect runtime.
 export class NssError extends Error {
   readonly reason: NssFailure;
   constructor(reason: NssFailure, message: string) {

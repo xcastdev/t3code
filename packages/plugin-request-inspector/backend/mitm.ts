@@ -42,6 +42,7 @@ const ADDRESS_IN_USE = /address already in use/i;
 
 export type MitmStartFailure = "missing-prerequisite" | "port-in-use" | "not-started";
 
+// @effect-diagnostics-next-line extendsNativeError:off - this plugin backend loads no Effect runtime.
 export class MitmStartError extends Error {
   readonly reason: MitmStartFailure;
   constructor(reason: MitmStartFailure, message: string) {
