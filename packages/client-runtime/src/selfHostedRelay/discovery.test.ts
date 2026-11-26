@@ -1,6 +1,10 @@
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId } from "@t3tools/contracts";
-import { SelfHostedRelayGrantId, SelfHostedRelayId } from "@t3tools/contracts/selfHostedRelay";
+import {
+  SelfHostedRelayDeviceId,
+  SelfHostedRelayGrantId,
+  SelfHostedRelayId,
+} from "@t3tools/contracts/selfHostedRelay";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -172,6 +176,58 @@ it.effect(
         expect(headers.has("traceparent")).toBe(false);
       }
     }),
+);
+
+it.effect("keeps a device pairing's subject across restarts so the device can register", () =>
+  Effect.gen(function* () {
+    const test = yield* fixture(async () => json(snapshot));
+    const deviceId = SelfHostedRelayDeviceId.make("phone-1");
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const directory = yield* test.open;
+        yield* directory.start;
+        yield* directory.configure({ ...account, session: { ...account.session, deviceId } });
+        expect((yield* directory.account)?.deviceId).toBe(deviceId);
+      }),
+    );
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const directory = yield* test.open;
+        yield* directory.start;
+        expect((yield* directory.account)?.deviceId).toBe(deviceId);
+      }),
+    );
+  }),
+);
+
+it.effect("tells the relay to stop pushing before a device account is withdrawn", () =>
+  Effect.gen(function* () {
+    const calls: Array<{ url: string; method: string | undefined; auth: string | null }> = [];
+    const test = yield* fixture(async (url, options) => {
+      calls.push({
+        url: String(url),
+        method: options?.method,
+        auth: new Headers(options?.headers).get("authorization"),
+      });
+      return json(String(url).endsWith("/devices") ? {} : snapshot);
+    });
+    const deviceId = SelfHostedRelayDeviceId.make("phone-1");
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const directory = yield* test.open;
+        yield* directory.start;
+        yield* directory.configure({ ...account, session: { ...account.session, deviceId } });
+        yield* directory.clear;
+      }),
+    );
+    expect(calls.filter((call) => call.method === "POST")).toEqual([
+      {
+        url: "https://management.example.test/api/self-hosted-relay/v1/devices",
+        method: "POST",
+        auth: "Bearer private-session-token",
+      },
+    ]);
+  }),
 );
 
 it.effect("rejects corrupt storage and invalid origins without making a request", () =>

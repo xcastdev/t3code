@@ -39,6 +39,7 @@ import {
   refreshAgentAwarenessRegistration,
   subscribeAgentAwarenessRegistrationStatus,
 } from "../agent-awareness/remoteRegistration";
+import { selfHostedRelayRegistration } from "../agent-awareness/selfHostedRegistrationEntry";
 import { refreshManagedRelayEnvironments } from "../cloud/managedRelayState";
 import { hasCloudPublicConfig, resolveRelayClerkTokenOptions } from "../cloud/publicConfig";
 import { makePermissionStatusAtom } from "../../lib/permissionStatusAtom";
@@ -47,6 +48,7 @@ import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "../../state/
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
 import { SettingsRow } from "./components/SettingsRow";
 import { ExternalNotificationsSection } from "./ExternalNotificationsSection";
+import { SelfHostedRelayNotificationsSection } from "./SelfHostedRelayNotificationsSection";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SettingsScreen } from "./components/SettingsScreen";
@@ -118,17 +120,31 @@ function useNotificationsReady(): boolean {
   );
 }
 
+function useSelfHostedRelayActive(): boolean {
+  return (
+    useSyncExternalStore(
+      selfHostedRelayRegistration.subscribe,
+      selfHostedRelayRegistration.getState,
+    ).status !== "inactive"
+  );
+}
+
 export function SettingsNotificationsRouteScreen() {
+  const selfHostedRelayActive = useSelfHostedRelayActive();
   if (!hasCloudPublicConfig()) {
     return (
       <SettingsScreen title="Notifications">
         <ScrollView
           contentInsetAdjustmentBehavior="automatic"
-          contentContainerClassName="px-5 pt-4"
+          contentContainerClassName="gap-6 px-5 pt-4"
         >
-          <Text className="text-base text-foreground-muted">
-            Notifications require T3 Connect in this app build.
-          </Text>
+          {selfHostedRelayActive ? (
+            <SelfHostedRelayNotificationsSection />
+          ) : (
+            <Text className="text-base text-foreground-muted">
+              Notifications require T3 Connect in this app build.
+            </Text>
+          )}
           {/* Server-side webhooks don't depend on T3 Connect. */}
           <ExternalNotificationsSection />
         </ScrollView>
@@ -136,10 +152,14 @@ export function SettingsNotificationsRouteScreen() {
     );
   }
 
-  return <ConfiguredSettingsNotificationsRouteScreen />;
+  return (
+    <ConfiguredSettingsNotificationsRouteScreen selfHostedRelayActive={selfHostedRelayActive} />
+  );
 }
 
-function ConfiguredSettingsNotificationsRouteScreen() {
+function ConfiguredSettingsNotificationsRouteScreen(props: {
+  readonly selfHostedRelayActive: boolean;
+}) {
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomSet(updateMobilePreferencesAtom);
   const agentAwarenessPushAvailable = supportsAgentAwarenessPush();
@@ -433,68 +453,74 @@ function ConfiguredSettingsNotificationsRouteScreen() {
           paddingBottom: Math.max(insets.bottom, 18) + 18,
         }}
       >
-        <SettingsSection title="Agent activity">
-          <SettingsSwitchRow
-            icon="bell.badge"
-            label="Device Notifications"
-            disabled={
-              !agentAwarenessPlatform.supported ||
-              !agentAwarenessPushAvailable ||
-              notificationStatus === "checking" ||
-              notificationStatus === "unsupported"
-            }
-            subtitle={agentAwarenessSubtitle}
-            value={
-              agentAwarenessPushAvailable && notificationStatus === "enabled" && notificationsReady
-            }
-            onValueChange={handleDeviceNotificationsChange}
-          />
-          <SettingsSwitchRow
-            disabled={
-              !agentAwarenessPlatform.supported ||
-              !agentAwarenessPushAvailable ||
-              !isLoaded ||
-              liveActivityStatus === "checking" ||
-              liveActivityStatus === "linking"
-            }
-            icon="bolt.circle"
-            label={
-              Platform.OS === "android"
-                ? supportsAndroidLiveUpdateSettings()
-                  ? "Agent Live Updates"
-                  : "Ongoing Agent Activity"
-                : "Live Activity Updates"
-            }
-            subtitle={agentAwarenessSubtitle}
-            value={
-              agentAwarenessPushAvailable &&
-              (liveActivityStatus === "enabled" || liveActivityStatus === "linking") &&
-              deviceRegistered
-            }
-            onValueChange={(enabled) => void handleLiveActivitiesChange(enabled)}
-          />
-          {liveActivityStatus === "signed-out" && canClearLiveActivitiesPreference ? (
-            <SettingsRow
-              icon="bolt.circle"
-              label="Turn off Live Activity preference"
-              onPress={() => void handleLiveActivitiesChange(false)}
+        {/* A self-hosted relay account owns push, so the T3 Connect controls would do nothing. */}
+        {props.selfHostedRelayActive ? <SelfHostedRelayNotificationsSection /> : null}
+        {props.selfHostedRelayActive ? null : (
+          <SettingsSection title="Agent activity">
+            <SettingsSwitchRow
+              icon="bell.badge"
+              label="Device Notifications"
+              disabled={
+                !agentAwarenessPlatform.supported ||
+                !agentAwarenessPushAvailable ||
+                notificationStatus === "checking" ||
+                notificationStatus === "unsupported"
+              }
+              subtitle={agentAwarenessSubtitle}
+              value={
+                agentAwarenessPushAvailable &&
+                notificationStatus === "enabled" &&
+                notificationsReady
+              }
+              onValueChange={handleDeviceNotificationsChange}
             />
-          ) : null}
-          {supportsAndroidLiveUpdateSettings() ? (
-            <SettingsRow
+            <SettingsSwitchRow
+              disabled={
+                !agentAwarenessPlatform.supported ||
+                !agentAwarenessPushAvailable ||
+                !isLoaded ||
+                liveActivityStatus === "checking" ||
+                liveActivityStatus === "linking"
+              }
               icon="bolt.circle"
-              label="Live Update Settings"
-              onPress={() => {
-                void openAndroidLiveUpdateSettings().catch(() => {
-                  Dialog.alert(
-                    "Couldn't open Settings",
-                    "Open Android Settings, select T3 Code, then enable Live Updates in Notifications.",
-                  );
-                });
-              }}
+              label={
+                Platform.OS === "android"
+                  ? supportsAndroidLiveUpdateSettings()
+                    ? "Agent Live Updates"
+                    : "Ongoing Agent Activity"
+                  : "Live Activity Updates"
+              }
+              subtitle={agentAwarenessSubtitle}
+              value={
+                agentAwarenessPushAvailable &&
+                (liveActivityStatus === "enabled" || liveActivityStatus === "linking") &&
+                deviceRegistered
+              }
+              onValueChange={(enabled) => void handleLiveActivitiesChange(enabled)}
             />
-          ) : null}
-        </SettingsSection>
+            {liveActivityStatus === "signed-out" && canClearLiveActivitiesPreference ? (
+              <SettingsRow
+                icon="bolt.circle"
+                label="Turn off Live Activity preference"
+                onPress={() => void handleLiveActivitiesChange(false)}
+              />
+            ) : null}
+            {supportsAndroidLiveUpdateSettings() ? (
+              <SettingsRow
+                icon="bolt.circle"
+                label="Live Update Settings"
+                onPress={() => {
+                  void openAndroidLiveUpdateSettings().catch(() => {
+                    Dialog.alert(
+                      "Couldn't open Settings",
+                      "Open Android Settings, select T3 Code, then enable Live Updates in Notifications.",
+                    );
+                  });
+                }}
+              />
+            ) : null}
+          </SettingsSection>
+        )}
         <ExternalNotificationsSection />
       </ScrollView>
     </SettingsScreen>

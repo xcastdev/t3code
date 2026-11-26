@@ -117,7 +117,15 @@ describe("threadRouteOpensDraft", () => {
     expect(
       threadRouteOpensDraft({ connectionState: "reconnecting", detailStatus: "deleted" }),
     ).toBe(true);
-    expect(threadRouteOpensDraft({ connectionState: "offline", detailStatus: "empty" })).toBe(true);
+    expect(threadRouteOpensDraft({ connectionState: "connected", detailStatus: "empty" })).toBe(
+      true,
+    );
+  });
+
+  it("keeps a tapped thread's route while its environment is unreachable", () => {
+    for (const connectionState of ["offline", "available", "error", "unsupported"] as const) {
+      expect(threadRouteOpensDraft({ connectionState, detailStatus: "empty" })).toBe(false);
+    }
   });
 });
 

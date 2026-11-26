@@ -18,12 +18,14 @@ import {
   accountError,
   prepareAccount,
   SelfHostedRelayAccountStore,
+  SelfHostedRelayManagementFetch,
   type SelfHostedRelayAccountRecord,
   type ConfigureSelfHostedRelayAccount,
   type SelfHostedRelayAccount,
   type SelfHostedRelayAccountError,
   type StoredSelfHostedRelayAccount,
 } from "./account.ts";
+import { withdrawDevice } from "./devices.ts";
 
 const DIRECTORY_PATH = "/api/self-hosted-relay/v1/directory";
 export const MAX_DIRECTORY_BYTES = 1024 * 1024;
@@ -35,10 +37,7 @@ const sourceFor = (relayId: SelfHostedRelayId) => ({
   key: "self-hosted-relay-account",
 });
 
-export class SelfHostedRelayManagementFetch extends Context.Reference<typeof fetch | undefined>(
-  "@t3tools/client-runtime/selfHostedRelay/discovery/SelfHostedRelayManagementFetch",
-  { defaultValue: () => undefined },
-) {}
+export { SelfHostedRelayManagementFetch } from "./account.ts";
 
 const decodeDirectory = Schema.decodeEffect(
   Schema.fromJsonString(SelfHostedRelayDirectoryDiscovery),
@@ -339,7 +338,15 @@ export const makeDirectory = Effect.fn("SelfHostedRelayDirectory.make")(function
   const change = Effect.fn("SelfHostedRelayDirectory.change")(
     function* (next: StoredSelfHostedRelayAccount | null) {
       if (closed()) return yield* accountError("storage-unavailable");
-      yield* read;
+      const previous = yield* read;
+      const outgoing = previous === corrupt ? null : previous?.account;
+      if (
+        outgoing?.metadata.deviceId !== undefined &&
+        (outgoing.metadata.relayId !== next?.metadata.relayId ||
+          outgoing.metadata.deviceId !== next.metadata.deviceId)
+      ) {
+        yield* Effect.interruptible(withdrawDevice(outgoing, managementFetch));
+      }
       const record = {
         version: 2 as const,
         revision: yield* store.newRevision,

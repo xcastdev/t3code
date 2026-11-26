@@ -12,6 +12,11 @@
     "./RelayHookIngress": "./src/RelayHookIngress.ts",
     "./RelayHookStore": "./src/RelayHookStore.ts",
     "./RelayNotifications": "./src/RelayNotifications.ts",
+    "./RelayPush": "./src/RelayPush.ts",
+    "./RelayPushAlerts": "./src/RelayPushAlerts.ts",
+    "./RelayPushApns": "./src/RelayPushApns.ts",
+    "./RelayPushFcm": "./src/RelayPushFcm.ts",
+    "./RelayPushPayloads": "./src/RelayPushPayloads.ts",
     "./RelayRuntime": "./src/RelayRuntime.ts",
     "./RelayTunnelTransport": "./src/RelayTunnelTransport.ts"
   },

@@ -10,18 +10,17 @@ import type * as NodeStream from "node:stream";
 
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import { expect, it } from "@effect/vitest";
+import type { RelayPushRequest } from "@t3tools/relay-core/RelayPush";
+import * as RelayPushApns from "@t3tools/relay-core/RelayPushApns";
+import * as RelayPushFcm from "@t3tools/relay-core/RelayPushFcm";
+import { fcmMessageBody, jsonBytes } from "@t3tools/relay-core/RelayPushPayloads";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import * as Redacted from "effect/Redacted";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
-
-import * as RelayConfiguration from "../../../../infra/relay/src/Config.ts";
-import * as WebCrypto from "../../../../infra/relay/src/WebCrypto.ts";
-import * as ApnsClient from "../../../../infra/relay/src/agentActivity/ApnsClient.ts";
-import * as ApnsProviderTokens from "../../../../infra/relay/src/agentActivity/ApnsProviderTokens.ts";
-import * as FcmAssertionSigner from "../../../../infra/relay/src/agentActivity/FcmAssertionSigner.ts";
-import * as FcmClient from "../../../../infra/relay/src/agentActivity/FcmClient.ts";
+import * as TestClock from "effect/testing/TestClock";
 
 async function listenOnLoopback(server: NodeHttp.Server | NodeHttp2.Http2SecureServer) {
   await new Promise<void>((resolve, reject) => {
@@ -53,7 +52,7 @@ function readBody(request: NodeStream.Readable, onBody: (body: string) => void) 
 
 function loopbackHttpLayer(
   loopbackOrigin: string,
-  providerUrls: ReadonlyArray<string>,
+  providerOrigin: string,
   tlsCertificate?: Buffer,
 ) {
   return Layer.effect(
@@ -61,7 +60,7 @@ function loopbackHttpLayer(
     HttpClient.HttpClient.useSync(
       HttpClient.mapRequestEffect((request) => {
         const url = new URL(request.url);
-        if (!providerUrls.includes(url.href)) {
+        if (url.origin !== providerOrigin && url.href !== "https://oauth2.googleapis.com/token") {
           return Effect.die(new Error(`Unexpected provider URL: ${url.href}`));
         }
         return Effect.succeed(
@@ -78,111 +77,98 @@ function loopbackHttpLayer(
   );
 }
 
+interface ApnsReceived {
+  readonly alpn: string | undefined;
+  readonly headers: NodeHttp2.IncomingHttpHeaders;
+  readonly body: string;
+}
+
+type ApnsResponder = (
+  stream: NodeHttp2.ServerHttp2Stream,
+  headers: NodeHttp2.IncomingHttpHeaders,
+  received: ReadonlyArray<ApnsReceived>,
+) => void;
+
+/** A TLS HTTP/2 APNs receiver on loopback and an APNs client that reaches it. */
+const apnsFixture = Effect.fn("RelayPushTransportTest.apnsFixture")(function* (
+  respond: ApnsResponder,
+) {
+  const cert = NodeFS.readFileSync(new URL("./fixtures/relay-push-apns-cert.pem", import.meta.url));
+  const key = NodeFS.readFileSync(new URL("./fixtures/relay-push-apns-key.pem", import.meta.url));
+  const received: Array<ApnsReceived> = [];
+  const receiver = yield* Effect.acquireDisposable(
+    Effect.sync(() => NodeHttp2.createSecureServer({ cert, key, allowHTTP1: false })),
+  );
+  receiver.on("stream", (stream, headers) => {
+    readBody(stream, (body) => {
+      received.push({ alpn: stream.session?.alpnProtocol, headers, body });
+      respond(stream, headers, received);
+    });
+  });
+  const origin = `https://${yield* Effect.promise(() => listenOnLoopback(receiver))}`;
+  const { privateKey } = NodeCrypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const apns = yield* RelayPushApns.make({
+    teamId: "TEAM123456",
+    keyId: "KEY1234567",
+    key: privateKey,
+  }).pipe(
+    // Built in the test's scope so the HTTP/2 client outlives construction.
+    Effect.provideContext(
+      yield* Layer.build(loopbackHttpLayer(origin, "https://api.sandbox.push.apple.com", cert)),
+    ),
+  );
+  return { apns, received };
+});
+
+const apnsRequest = (
+  token: string,
+  overrides: Partial<Extract<RelayPushRequest, { provider: "apns" }>> = {},
+) =>
+  ({
+    provider: "apns",
+    token,
+    topic: "com.t3tools.test",
+    pushType: "alert",
+    priority: 10,
+    body: jsonBytes({ aps: { alert: { title: "Thread", body: "Input: Project" } } }),
+    environment: "sandbox",
+    ...overrides,
+  }) satisfies RelayPushRequest;
+
+const authorization = expect.stringMatching(/^bearer [\w-]+\.[\w-]+\.[\w-]+$/);
+
 it.live("sends APNs alert and Live Activity requests over TLS HTTP/2", () =>
   Effect.gen(function* () {
-    const cert = NodeFS.readFileSync(
-      new URL("./fixtures/relay-push-apns-cert.pem", import.meta.url),
-    );
-    const key = NodeFS.readFileSync(new URL("./fixtures/relay-push-apns-key.pem", import.meta.url));
-    const requests: Array<{
-      alpn: string | undefined;
-      headers: NodeHttp2.IncomingHttpHeaders;
-      body: string;
-    }> = [];
-    const receiver = yield* Effect.acquireDisposable(
-      Effect.sync(() => NodeHttp2.createSecureServer({ cert, key, allowHTTP1: false })),
-    );
-    receiver.on("stream", (stream, headers) => {
-      readBody(stream, (body) => {
-        requests.push({ alpn: stream.session?.alpnProtocol, headers, body });
-        if (headers[":path"] === "/3/device/expired-token") {
-          stream.respond({
-            ":status": 410,
-            "apns-id": "expired-id",
-            "content-type": "application/json",
-          });
-          stream.end('{"reason":"Unregistered"}');
-          return;
-        }
-        stream.respond({ ":status": 200, "apns-id": "activity-id" });
-        stream.end();
-      });
+    const { apns, received } = yield* apnsFixture((stream, headers) => {
+      if (headers[":path"] === "/3/device/expired-token") {
+        stream.respond({ ":status": 410, "apns-id": "expired-id" });
+        stream.end('{"reason":"Unregistered"}');
+        return;
+      }
+      stream.respond({ ":status": 200, "apns-id": "activity-id" });
+      stream.end();
     });
-    const origin = `https://${yield* Effect.promise(() => listenOnLoopback(receiver))}`;
-    const { privateKey } = NodeCrypto.generateKeyPairSync("ec", {
-      namedCurve: "prime256v1",
-      publicKeyEncoding: { type: "spki", format: "pem" },
-      privateKeyEncoding: { type: "pkcs8", format: "pem" },
-    });
-    const credentials = {
-      environment: "sandbox",
-      teamId: "test-team",
-      keyId: "test-key",
-      bundleId: "com.t3tools.test",
-      privateKey: Redacted.make(privateKey),
-    } satisfies RelayConfiguration.ApnsCredentials;
-    const nowIso = "1970-01-01T00:00:00.000Z";
+    const update = { aps: { event: "update", timestamp: 0, "content-state": {} } };
 
-    const results = yield* Effect.gen(function* () {
-      const client = yield* ApnsClient.ApnsClient;
-      const update = yield* client.sendLiveActivityRequest({
-        credentials,
-        issuedAtUnixSeconds: 0,
-        request: client.makeLiveActivityRequest({
-          event: "update",
-          token: "activity-token",
-          nowEpochSeconds: 0,
-          nowIso,
-          state: {
-            title: "T3 Code",
-            subtitle: "Working",
-            activeCount: 0,
-            updatedAt: nowIso,
-            activities: [],
-          },
+    expect(
+      yield* apns.send(
+        apnsRequest("activity-token", {
+          topic: "com.t3tools.test.push-type.liveactivity",
+          pushType: "liveactivity",
+          priority: 5,
+          expiration: 600,
+          body: jsonBytes(update),
         }),
-      });
-      const alert = yield* client.sendPushNotificationRequest({
-        credentials,
-        issuedAtUnixSeconds: 0,
-        request: client.makePushNotificationRequest({
-          token: "expired-token",
-          notification: {
-            title: "Thread",
-            body: "Input: Project",
-            environmentId: "env",
-            threadId: "thread",
-            deepLink: "/threads/env/thread",
-          },
-        }),
-      });
-      return { update, alert };
-    }).pipe(
-      Effect.provide(
-        ApnsClient.layer.pipe(
-          Layer.provide(ApnsProviderTokens.layer),
-          Layer.provide(
-            loopbackHttpLayer(
-              origin,
-              [
-                "https://api.sandbox.push.apple.com/3/device/activity-token",
-                "https://api.sandbox.push.apple.com/3/device/expired-token",
-              ],
-              cert,
-            ),
-          ),
-        ),
       ),
-    );
-
-    expect(results).toEqual({
-      update: { ok: true, status: 200, apnsId: "activity-id" },
-      alert: { ok: false, status: 410, reason: "Unregistered", apnsId: "expired-id" },
+    ).toEqual({ status: "accepted", apnsId: "activity-id" });
+    expect(yield* apns.send(apnsRequest("expired-token"))).toEqual({
+      status: "failed",
+      reason: "unregistered",
+      apnsId: "expired-id",
     });
-    expect(requests).toHaveLength(2);
-    const [update, alert] = requests;
-    const authorization = expect.stringMatching(/^bearer [\w-]+\.[\w-]+\.[\w-]+$/);
-    expect(update).toMatchObject({
+
+    const [activity, alert] = received;
+    expect(activity).toMatchObject({
       alpn: "h2",
       headers: {
         ":method": "POST",
@@ -191,44 +177,69 @@ it.live("sends APNs alert and Live Activity requests over TLS HTTP/2", () =>
         "apns-priority": "5",
         "apns-push-type": "liveactivity",
         "apns-topic": "com.t3tools.test.push-type.liveactivity",
+        "apns-expiration": "600",
+        "content-type": "application/json",
       },
     });
-    expect(JSON.parse(update!.body)).toEqual({
-      aps: {
-        event: "update",
-        timestamp: 0,
-        "stale-date": 600,
-        "content-state": {
-          name: "AgentActivity",
-          props: JSON.stringify({
-            title: "T3 Code",
-            subtitle: "Working",
-            activeCount: 0,
-            updatedAt: "1970-01-01T00:00:00.000Z",
-            activities: [],
-          }),
-        },
-      },
-    });
+    expect(JSON.parse(activity!.body)).toEqual(update);
     expect(alert).toMatchObject({
       alpn: "h2",
       headers: {
-        ":method": "POST",
         ":path": "/3/device/expired-token",
-        authorization,
+        authorization: activity!.headers.authorization,
         "apns-priority": "10",
         "apns-push-type": "alert",
         "apns-topic": "com.t3tools.test",
       },
     });
-    expect(JSON.parse(alert!.body)).toEqual({
-      aps: {
-        alert: { title: "Thread", body: "Input: Project" },
-        sound: "default",
-        "thread-id": "env/thread",
-      },
-      body: { environmentId: "env", threadId: "thread", deepLink: "/threads/env/thread" },
+    expect(alert!.headers["apns-expiration"]).toBeUndefined();
+  }),
+);
+
+it.live("refreshes an expired provider token once and resends", () =>
+  Effect.gen(function* () {
+    const { apns, received } = yield* apnsFixture((stream, headers, seen) => {
+      const firstAttempt = seen.filter((r) => r.headers[":path"] === headers[":path"]).length === 1;
+      if (headers[":path"] === "/3/device/always-expired" || firstAttempt) {
+        stream.respond({ ":status": 403 });
+        stream.end('{"reason":"ExpiredProviderToken"}');
+        return;
+      }
+      stream.respond({ ":status": 200 });
+      stream.end();
     });
+
+    expect(yield* apns.send(apnsRequest("recovers"))).toEqual({ status: "accepted" });
+    expect(yield* apns.send(apnsRequest("always-expired"))).toEqual({
+      status: "failed",
+      reason: "auth",
+    });
+
+    expect(received.map(({ headers }) => headers[":path"])).toEqual([
+      "/3/device/recovers",
+      "/3/device/recovers",
+      "/3/device/always-expired",
+      "/3/device/always-expired",
+    ]);
+    const tokens = received.map(({ headers }) => headers.authorization);
+    expect(tokens[1]).not.toBe(tokens[0]);
+    // The refreshed token serves the next send; its rejection refreshes once more, then stops.
+    expect(tokens[2]).toBe(tokens[1]);
+    expect(tokens[3]).not.toBe(tokens[2]);
+  }),
+);
+
+it.effect("reports a stalled APNs send as uncertain after 10 seconds and never resends it", () =>
+  Effect.gen(function* () {
+    const arrived = yield* Deferred.make<void>();
+    const { apns, received } = yield* apnsFixture(() => {
+      Deferred.doneUnsafe(arrived, Effect.void);
+    });
+    const send = yield* Effect.forkChild(apns.send(apnsRequest("stalled")));
+    yield* Deferred.await(arrived);
+    yield* TestClock.adjust("10 seconds");
+    expect(yield* Fiber.join(send)).toEqual({ status: "uncertain", reason: "timeout" });
+    expect(received).toHaveLength(1);
   }),
 );
 
@@ -254,7 +265,7 @@ it.live("sends a data-only Android message through the FCM provider seam", () =>
             });
             response.setHeader("content-type", "application/json");
             if (request.url === "/token") {
-              response.end('{"access_token":"stub-access-token"}');
+              response.end('{"access_token":"stub-access-token","expires_in":3600}');
             } else if (request.url === "/v1/projects/test-project/messages:send") {
               response.end('{"name":"projects/test-project/messages/test-message"}');
             } else {
@@ -266,74 +277,41 @@ it.live("sends a data-only Android message through the FCM provider seam", () =>
       ),
     );
     const origin = `http://${yield* Effect.promise(() => listenOnLoopback(endpoint))}`;
-    const { privateKey } = NodeCrypto.generateKeyPairSync("rsa", {
-      modulusLength: 2048,
-      publicKeyEncoding: { type: "spki", format: "pem" },
-      privateKeyEncoding: { type: "pkcs8", format: "pem" },
-    });
-    const unused = Redacted.make("unused");
-    const config = RelayConfiguration.layer({
-      relayIssuer: "https://relay.test",
-      apns: null,
-      fcmServiceAccount: Redacted.make(
-        JSON.stringify({
-          project_id: "test-project",
-          client_email: "push@test-project.iam.gserviceaccount.com",
-          private_key: privateKey,
-        }),
-      ),
-      clerkSecretKey: unused,
-      clerkPublishableKey: "unused",
-      clerkJwtAudience: "unused",
-      apnsDeliveryJobSigningSecret: unused,
-      cloudMintPrivateKey: unused,
-      cloudMintPublicKey: "unused",
-      managedEndpointBaseDomain: undefined,
-      managedEndpointNamespace: undefined,
+    const { privateKey } = NodeCrypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const message = fcmMessageBody({
+      token: "device-token",
+      appId: "com.t3tools.t3code.dev",
+      data: { t3_kind: "agent_activity", active: "true", environmentId: "env" },
+      alert: false,
     });
 
     const result = yield* Effect.gen(function* () {
-      const client = yield* FcmClient.FcmClient;
-      return yield* client.send({
-        token: "device-token",
-        packageName: "com.t3tools.t3code.dev",
-        data: { t3_kind: "agent_activity", active: "true", environmentId: "env" },
-        alert: false,
+      const fcm = yield* RelayPushFcm.make({
+        projectId: "test-project",
+        clientEmail: "push@test-project.iam.gserviceaccount.com",
+        key: privateKey,
       });
-    }).pipe(
-      Effect.provide(
-        FcmClient.layer.pipe(
-          Layer.provide(config),
-          Layer.provide(
-            FcmAssertionSigner.layer.pipe(
-              Layer.provide(
-                Layer.succeed(WebCrypto.WebCrypto, { subtle: globalThis.crypto.subtle }),
-              ),
-            ),
-          ),
-          Layer.provide(
-            loopbackHttpLayer(origin, [
-              "https://oauth2.googleapis.com/token",
-              "https://fcm.googleapis.com/v1/projects/test-project/messages:send",
-            ]),
-          ),
-        ),
-      ),
-    );
+      return yield* fcm.send({
+        provider: "fcm",
+        appId: "com.t3tools.t3code.dev",
+        token: "device-token",
+        body: jsonBytes(message),
+      });
+    }).pipe(Effect.provide(loopbackHttpLayer(origin, "https://fcm.googleapis.com")));
 
-    expect(result).toEqual({ unregistered: false });
+    expect(result).toEqual({ status: "accepted" });
     expect(requests.map(({ method, path }) => [method, path])).toEqual([
       ["POST", "/token"],
       ["POST", "/v1/projects/test-project/messages:send"],
     ]);
-    const [token, message] = requests;
+    const [token, sent] = requests;
     expect(token!.contentType).toMatch(/^application\/x-www-form-urlencoded(?:;|$)/);
-    expect(message!.contentType).toMatch(/^application\/json(?:;|$)/);
+    expect(sent!.contentType).toMatch(/^application\/json(?:;|$)/);
     const grant = new URLSearchParams(token!.body);
     expect(grant.get("grant_type")).toBe("urn:ietf:params:oauth:grant-type:jwt-bearer");
     expect(grant.get("assertion")).toMatch(/^[\w-]+\.[\w-]+\.[\w-]+$/);
-    expect(message!.authorization).toBe("Bearer stub-access-token");
-    expect(JSON.parse(message!.body)).toEqual({
+    expect(sent!.authorization).toBe("Bearer stub-access-token");
+    expect(JSON.parse(sent!.body)).toEqual({
       message: {
         token: "device-token",
         data: { t3_kind: "agent_activity", active: "true", environmentId: "env" },

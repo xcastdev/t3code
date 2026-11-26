@@ -52,15 +52,18 @@ describe("consumeLastAgentNotificationResponse", () => {
 });
 
 describe("extractAgentNotificationDeepLink", () => {
-  it("uses explicit deep links from APNs payload data", () => {
+  it("prefers the source environment and thread over the payload deep link", () => {
     expect(
       extractAgentNotificationDeepLink(
         responseWithData({
-          deepLink: "/threads/env/thread",
-          environmentId: "ignored",
-          threadId: "ignored",
+          deepLink: "/threads/other/thread",
+          environmentId: "env",
+          threadId: "thread",
         }),
       ),
+    ).toBe("/threads/env/thread");
+    expect(
+      extractAgentNotificationDeepLink(responseWithData({ deepLink: "/threads/env/thread" })),
     ).toBe("/threads/env/thread");
   });
 

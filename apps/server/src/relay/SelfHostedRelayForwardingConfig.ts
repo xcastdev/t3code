@@ -46,7 +46,7 @@ const dnsOrigin = httpsOrigin.check(
 );
 const port = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 }));
 const pin = Schema.String.check(Schema.isPattern(/^(?:[a-fA-F0-9]{2}:){31}[a-fA-F0-9]{2}$/u));
-const filePath = Schema.NonEmptyString.check(
+export const filePath = Schema.NonEmptyString.check(
   Schema.isMaxLength(4096),
   Schema.makeFilter((value) => value.trim() === value && !/[\p{Cc}\p{Cs}]/u.test(value)),
 );
@@ -197,7 +197,7 @@ export function parseRelayJson(bytes: Buffer): unknown {
   return document;
 }
 
-const readBounded = Effect.fn("SelfHostedRelayForwardingConfig.readBounded")(
+export const readBounded = Effect.fn("SelfHostedRelayForwardingConfig.readBounded")(
   function* (path: string, maxBytes: number, access?: "private" | "owner" | "trusted-public") {
     const files = yield* FileSystem.FileSystem;
     const initial = yield* files.stat(path);

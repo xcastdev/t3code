@@ -1,3 +1,7 @@
+// @effect-diagnostics nodeBuiltinImport:off - Expo evaluates app config before any Effect runtime exists.
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+
 import type { ExpoConfig } from "expo/config";
 
 import { BRAND_ASSET_PATHS } from "../../scripts/lib/brand-assets.ts";
@@ -36,6 +40,63 @@ if (
   throw new Error(
     "T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID must be a reverse-DNS identifier such as com.example.t3code when T3CODE_IOS_PERSONAL_TEAM=1.",
   );
+}
+
+// Owner identity for a private build signed by a push-enabled Apple team and its own Firebase project.
+const ownerIdentity = {
+  iosTeamId: repoEnv.T3CODE_IOS_TEAM_ID?.trim() || undefined,
+  iosBundleIdentifier: repoEnv.T3CODE_IOS_BUNDLE_ID?.trim() || undefined,
+  apsEnvironment: repoEnv.T3CODE_IOS_APS_ENVIRONMENT?.trim() || undefined,
+  androidPackage: repoEnv.T3CODE_ANDROID_APPLICATION_ID?.trim() || undefined,
+  firebaseProjectId: repoEnv.T3CODE_ANDROID_FIREBASE_PROJECT_ID?.trim() || undefined,
+  updatesUrl: repoEnv.T3CODE_MOBILE_UPDATES_URL?.trim() || undefined,
+};
+const androidGoogleServicesFile = repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE?.trim() || undefined;
+// Private artifacts never point at the maintainers' update channel.
+const isPrivateBuild =
+  isIosPersonalTeamBuild ||
+  Boolean(
+    ownerIdentity.iosTeamId || ownerIdentity.iosBundleIdentifier || ownerIdentity.androidPackage,
+  );
+
+if (
+  isIosPersonalTeamBuild &&
+  (ownerIdentity.iosTeamId || ownerIdentity.iosBundleIdentifier || ownerIdentity.apsEnvironment)
+) {
+  throw new Error(
+    "T3CODE_IOS_TEAM_ID, T3CODE_IOS_BUNDLE_ID and T3CODE_IOS_APS_ENVIRONMENT need a push-enabled team; unset them when T3CODE_IOS_PERSONAL_TEAM=1.",
+  );
+}
+if (ownerIdentity.iosTeamId && !/^[A-Z0-9]{10}$/.test(ownerIdentity.iosTeamId)) {
+  throw new Error("T3CODE_IOS_TEAM_ID must be a 10-character Apple team ID such as ABCDE12345.");
+}
+if (
+  ownerIdentity.iosBundleIdentifier &&
+  !IOS_BUNDLE_IDENTIFIER_PATTERN.test(ownerIdentity.iosBundleIdentifier)
+) {
+  throw new Error(
+    "T3CODE_IOS_BUNDLE_ID must be a reverse-DNS identifier such as com.example.t3code.",
+  );
+}
+if (
+  ownerIdentity.apsEnvironment &&
+  ownerIdentity.apsEnvironment !== "development" &&
+  ownerIdentity.apsEnvironment !== "production"
+) {
+  throw new Error("T3CODE_IOS_APS_ENVIRONMENT must be development or production.");
+}
+const apnsEntitlement =
+  ownerIdentity.apsEnvironment ?? (APP_VARIANT === "development" ? "development" : "production");
+if (
+  ownerIdentity.androidPackage &&
+  !/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/.test(ownerIdentity.androidPackage)
+) {
+  throw new Error(
+    "T3CODE_ANDROID_APPLICATION_ID must be a Java package name such as com.example.t3code.",
+  );
+}
+if (ownerIdentity.updatesUrl && !ownerIdentity.updatesUrl.startsWith("https://")) {
+  throw new Error("T3CODE_MOBILE_UPDATES_URL must be an https:// URL.");
 }
 
 const DEVELOPMENT_ASSETS = {
@@ -122,7 +183,47 @@ const variant = VARIANT_CONFIG[APP_VARIANT];
 const HOSTED_APP_HOST = "app.t3.codes";
 const iosBundleIdentifier = isIosPersonalTeamBuild
   ? personalTeamBundleIdentifier!
-  : variant.iosBundleIdentifier;
+  : (ownerIdentity.iosBundleIdentifier ?? variant.iosBundleIdentifier);
+const androidPackage = ownerIdentity.androidPackage ?? variant.androidPackage;
+const UPSTREAM_UPDATES_URL = "https://u.expo.dev/d763fcb8-d37c-41ea-a773-b54a0ab4a454";
+const updatesUrl = ownerIdentity.updatesUrl ?? (isPrivateBuild ? undefined : UPSTREAM_UPDATES_URL);
+
+if (ownerIdentity.firebaseProjectId) {
+  assertGoogleServicesFile(
+    androidGoogleServicesFile,
+    ownerIdentity.firebaseProjectId,
+    androidPackage,
+  );
+}
+
+// Fails the build before prebuild when the Firebase file belongs to another project or app.
+function assertGoogleServicesFile(
+  file: string | undefined,
+  projectId: string,
+  packageName: string,
+): void {
+  if (!file) {
+    throw new Error(
+      "T3CODE_ANDROID_FIREBASE_PROJECT_ID needs T3CODE_ANDROID_GOOGLE_SERVICES_FILE.",
+    );
+  }
+  const services = JSON.parse(NodeFS.readFileSync(NodePath.resolve(file), "utf8")) as {
+    project_info?: { project_id?: string };
+    client?: Array<{ client_info?: { android_client_info?: { package_name?: string } } }>;
+  };
+  if (services.project_info?.project_id !== projectId) {
+    throw new Error(
+      `${file} belongs to Firebase project ${services.project_info?.project_id ?? "(none)"}, not ${projectId}.`,
+    );
+  }
+  if (
+    !services.client?.some(
+      (client) => client.client_info?.android_client_info?.package_name === packageName,
+    )
+  ) {
+    throw new Error(`${file} has no Android app registered for ${packageName}.`);
+  }
+}
 
 const dmSansFonts = {
   regular: "@expo-google-fonts/dm-sans/400Regular/DMSans_400Regular.ttf",
@@ -245,19 +346,21 @@ const config: ExpoConfig = {
   orientation: "portrait",
   icon: variant.assets.appIcon,
   userInterfaceStyle: "automatic",
-  updates: {
-    enabled: repoEnv.T3CODE_MOBILE_UPDATES_ENABLED !== "0",
-    url: "https://u.expo.dev/d763fcb8-d37c-41ea-a773-b54a0ab4a454",
-    checkAutomatically: "ON_LOAD",
-    fallbackToCacheTimeout: 0,
-  },
+  updates: updatesUrl
+    ? {
+        enabled: repoEnv.T3CODE_MOBILE_UPDATES_ENABLED !== "0",
+        url: updatesUrl,
+        checkAutomatically: "ON_LOAD",
+        fallbackToCacheTimeout: 0,
+      }
+    : { enabled: false },
   ios: {
     icon: variant.assets.iosIcon,
     supportsTablet: true,
     requireFullScreen: process.env.T3_SHOWCASE_CAPTURE_BUILD === "1",
     bundleIdentifier: iosBundleIdentifier,
     // Avoid Personal Team fallback: it cannot sign App Groups, Apple sign-in or push entitlements.
-    appleTeamId: "ARK85ZXQ4Z",
+    appleTeamId: ownerIdentity.iosTeamId ?? "ARK85ZXQ4Z",
     associatedDomains: [
       `applinks:${variant.relyingParty}`,
       `webcredentials:${variant.relyingParty}`,
@@ -296,10 +399,8 @@ const config: ExpoConfig = {
   },
   android: {
     icon: variant.assets.appIcon,
-    package: variant.androidPackage,
-    ...(repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE
-      ? { googleServicesFile: repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE }
-      : {}),
+    package: androidPackage,
+    ...(androidGoogleServicesFile ? { googleServicesFile: androidGoogleServicesFile } : {}),
     adaptiveIcon: {
       backgroundColor: variant.assets.androidAdaptiveBackgroundColor,
       ...(variant.assets.androidAdaptiveBackgroundImage
@@ -360,7 +461,7 @@ const config: ExpoConfig = {
       {
         icon: variant.assets.androidNotificationIcon,
         color: variant.assets.androidNotificationColor,
-        mode: APP_VARIANT === "development" ? "development" : "production",
+        mode: apnsEntitlement,
       },
     ],
     // Gate Clerk here: withoutIosPersonalTeamCapabilities runs too early to strip its entitlement.
@@ -464,6 +565,8 @@ const config: ExpoConfig = {
   ],
   extra: {
     appVariant: APP_VARIANT,
+    // The relay sends to the APNs host matching the signed entitlement, which owners can override.
+    apsEnvironment: apnsEntitlement === "development" ? "sandbox" : "production",
     secretsFeatureEnabled: ["1", "true"].includes(
       process.env.T3CODE_FEATURE_SECRETS?.trim().toLowerCase() ?? "",
     ),

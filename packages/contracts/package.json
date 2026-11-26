@@ -31,6 +31,10 @@
       "types": "./src/selfHostedRelayNotifications.ts",
       "import": "./src/selfHostedRelayNotifications.ts"
     },
+    "./selfHostedRelayPush": {
+      "types": "./src/selfHostedRelayPush.ts",
+      "import": "./src/selfHostedRelayPush.ts"
+    },
     "./selfHostedRelayDirectory": {
       "types": "./src/selfHostedRelayDirectory.ts",
       "import": "./src/selfHostedRelayDirectory.ts"

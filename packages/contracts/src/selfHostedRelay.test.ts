@@ -149,15 +149,28 @@ describe("self-hosted relay v1 contracts", () => {
       preferences: { notificationsEnabled: true, liveActivitiesEnabled: false },
     };
     const decode = Schema.decodeUnknownSync(SelfHostedRelayDeviceRegistration);
+    // Stored P3 registrations decode with every alert on and no narrowing preference.
+    const defaults = {
+      alerts: { approval: true, input: true, completion: true, failure: true },
+      environments: { kind: "all" },
+    };
+    expect(decode(registration)).toEqual({
+      ...registration,
+      preferences: { ...registration.preferences, ...defaults },
+    });
+    // A device's environment preference only narrows its pushes; the entitlement stays separate.
     expect(
       decode({
         ...registration,
         preferences: { ...registration.preferences, environments: scope },
-      }),
-    ).toEqual(registration);
+      }).preferences.environments,
+    ).toEqual(scope);
     const decodeInput = Schema.decodeUnknownSync(SelfHostedRelayRegisterDeviceInput);
     const { relayId: _relayId, ...input } = registration;
-    expect(decodeInput({ ...registration, environments: scope })).toEqual(input);
+    expect(decodeInput({ ...registration, environments: scope })).toEqual({
+      ...input,
+      preferences: { ...input.preferences, ...defaults },
+    });
   });
 
   it("keeps accepted identifiers representable in management paths", () => {

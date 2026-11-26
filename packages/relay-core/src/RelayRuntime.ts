@@ -5,6 +5,8 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import {
   SelfHostedRelayDeviceEntitlement,
   type SelfHostedRelayDeviceId,
+  SelfHostedRelayDevicePush,
+  type SelfHostedRelayDevicePushView,
   SelfHostedRelayDeviceRegistration,
   SelfHostedRelayEnrolledEnvironment,
   SelfHostedRelayEnrollEnvironmentInput,
@@ -22,6 +24,10 @@ import {
   SelfHostedRelaySetDeviceEntitlementInput,
 } from "@t3tools/contracts/selfHostedRelay";
 import {
+  SelfHostedRelayRegisterLiveActivityInput,
+  type SelfHostedRelayRegisterLiveActivityResult,
+} from "@t3tools/contracts/selfHostedRelayPush";
+import {
   SelfHostedRelayHookTarget as RelayHookTarget,
   SelfHostedRelayHookPolicy as RelayHookPolicy,
 } from "@t3tools/contracts/selfHostedRelayHooks";
@@ -31,9 +37,11 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
 import { isSqlError, type SqlError } from "effect/sql/SqlError";
 import type { Fragment } from "effect/sql/Statement";
 
@@ -92,6 +100,20 @@ type LocalStatus = Pick<SelfHostedRelayRuntimeStatus, "version" | "relayId" | "s
   readonly storage: Store.RelayStore["Service"]["writerSettings"];
 };
 
+/** A registered device as push delivery sees it, read in the same transaction as the epoch. */
+export interface RelayPushTarget {
+  readonly deviceId: SelfHostedRelayDeviceId;
+  readonly registration: SelfHostedRelayDeviceRegistration;
+  /** Entitlement ∩ the device's live grant scopes ∩ enrolled environments ∩ its preference. */
+  readonly environmentIds: ReadonlyArray<EnvironmentId>;
+  readonly push: SelfHostedRelayDevicePush | null;
+}
+
+export interface RelayPushTargets {
+  readonly epoch: number;
+  readonly targets: ReadonlyArray<RelayPushTarget>;
+}
+
 const isHookPolicy = Schema.is(RelayHookPolicy);
 const isHookTarget = Schema.is(RelayHookTarget);
 
@@ -144,10 +166,28 @@ export class RelayRuntime extends Context.Service<
       credential: string,
       environmentId: EnvironmentId,
     ) => Effect.Effect<void, OperationError>;
+    /** Also stores the device's push identity; a token another device held moves to this one. */
     readonly registerDevice: (
       credential: string,
-      input: SelfHostedRelayRegisterDeviceInput,
+      input: typeof SelfHostedRelayRegisterDeviceInput.Encoded,
     ) => Effect.Effect<SelfHostedRelayDeviceRegistration, OperationError>;
+    /** Stores an ActivityKit update token on its own generation, or says to end that activity. */
+    readonly registerLiveActivity: (
+      credential: string,
+      input: SelfHostedRelayRegisterLiveActivityInput,
+    ) => Effect.Effect<SelfHostedRelayRegisterLiveActivityResult, OperationError>;
+    /** Every registered device with its effective push environments and the current access epoch. */
+    readonly pushTargets: () => Effect.Effect<RelayPushTargets, OperationError>;
+    /**
+     * Runs `start` (which must only fork the provider send) under the access gate if no access
+     * change committed since `epoch`; `Option.none()` means the caller must recompute.
+     */
+    readonly pushHandoff: <A, E, R>(
+      epoch: number,
+      start: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<Option.Option<A>, E | RelayRuntimeStateError, R>;
+    /** Emits the new epoch after each committed access, registration or token change. */
+    readonly accessChanges: Stream.Stream<number>;
     readonly getDeviceRegistration: (
       credential: string,
       deviceId: SelfHostedRelayDeviceId,
@@ -220,7 +260,13 @@ const decodedDeviceEntitlement = Schema.decodeUnknownEffect(
 );
 const isPairingInput = Schema.is(SelfHostedRelayIssuePairingInput);
 const isEnrollmentInput = Schema.is(SelfHostedRelayEnrollEnvironmentInput);
-const isRegistrationInput = Schema.is(SelfHostedRelayRegisterDeviceInput);
+const decodeRegistrationInput = Schema.decodeUnknownEffect(SelfHostedRelayRegisterDeviceInput);
+const decodeLiveActivityInput = Schema.decodeUnknownEffect(
+  SelfHostedRelayRegisterLiveActivityInput,
+);
+const decodedDevicePush = Schema.decodeUnknownEffect(SelfHostedRelayDevicePush);
+const decodedPushDetails = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+const encodePushDetails = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const isEntitlementInput = Schema.is(SelfHostedRelaySetDeviceEntitlementInput);
 
 const emptyEnvironmentScope = { kind: "selected", environmentIds: [] } as const;
@@ -255,6 +301,53 @@ interface DeviceRow {
   readonly entitlement_json: string | null;
 }
 
+interface DevicePushRow {
+  readonly device_id: SelfHostedRelayDeviceId;
+  readonly details_json: string;
+  readonly alert_token: string | null;
+  readonly push_to_start_token: string | null;
+  readonly fcm_token: string | null;
+}
+
+interface PushActivityRow {
+  readonly generation_id: string;
+  readonly device_id: string;
+  readonly status: "starting" | "active" | "retiring";
+  readonly retire_until: number | null;
+}
+
+const splitPush = (push: SelfHostedRelayDevicePush) => {
+  if (push.platform === "ios") {
+    const { alertToken, pushToStartToken, ...details } = push;
+    return {
+      details,
+      tokens: {
+        alert_token: alertToken ?? null,
+        push_to_start_token: pushToStartToken ?? null,
+        fcm_token: null,
+      },
+    };
+  }
+  const { fcmToken, ...details } = push;
+  return {
+    details,
+    tokens: { alert_token: null, push_to_start_token: null, fcm_token: fcmToken ?? null },
+  };
+};
+
+const pushView = (push: SelfHostedRelayDevicePush): SelfHostedRelayDevicePushView => {
+  if (push.platform === "ios") {
+    const { alertToken, pushToStartToken, ...details } = push;
+    return {
+      ...details,
+      hasAlertToken: alertToken !== undefined,
+      hasPushToStartToken: pushToStartToken !== undefined,
+    };
+  }
+  const { fcmToken, ...details } = push;
+  return { ...details, hasFcmToken: fcmToken !== undefined };
+};
+
 const subjectId = (subject: SelfHostedRelayGrant["subject"]) => {
   switch (subject.kind) {
     case "device":
@@ -280,6 +373,14 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
 }: RelayRuntimeOptions) {
   const { sql, relayId, schemaVersion, writerSettings } = yield* Store.RelayStore;
   const gate = yield* Semaphore.make(1);
+  // In memory: a restart starts a new epoch space, and push throttle state restarts with it.
+  let accessEpoch = 0;
+  const accessPubSub = yield* PubSub.sliding<number>(1);
+  yield* Effect.addFinalizer(() => PubSub.shutdown(accessPubSub));
+  const bumpAccess = () => {
+    accessEpoch += 1;
+    PubSub.publishUnsafe(accessPubSub, accessEpoch);
+  };
   const streams = new Map<AbortController, LiveStream>();
   const hookStreams = new Map<AbortController, RelayHookTarget>();
   const abortHooks = (matches: (target: RelayHookTarget) => boolean) => {
@@ -466,6 +567,7 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
       () => {
         abortStreams(() => true);
         abortHooks(() => true);
+        bumpAccess();
       },
     );
   });
@@ -582,8 +684,10 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
           relayId,
           sessionId: grant.grantId,
           credential: session,
+          ...(grant.subject.kind === "device" ? { deviceId: grant.subject.deviceId } : {}),
         } satisfies SelfHostedRelaySessionCredential;
       }),
+      bumpAccess,
     );
   });
 
@@ -602,6 +706,7 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
   const abortGrants = (rows: ReadonlyArray<{ readonly grant_id: SelfHostedRelayGrantId }>) => {
     const revoked = new Set(rows.map((row) => row.grant_id));
     abortStreams((stream) => revoked.has(stream.grantId));
+    bumpAccess();
   };
 
   const revokeGrant = Effect.fn("RelayRuntime.revokeGrant")(function* (
@@ -691,6 +796,7 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
       `;
         return record;
       }),
+      bumpAccess,
     );
   });
 
@@ -730,32 +836,135 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
     return entitlement;
   });
 
+  const readPush = Effect.fn("RelayRuntime.readPush")(function* (row: DevicePushRow | undefined) {
+    if (!row) return null;
+    const details = yield* decodedPushDetails(row.details_json);
+    const tokens = {
+      ...(row.alert_token === null ? {} : { alertToken: row.alert_token }),
+      ...(row.push_to_start_token === null ? {} : { pushToStartToken: row.push_to_start_token }),
+      ...(row.fcm_token === null ? {} : { fcmToken: row.fcm_token }),
+    };
+    return yield* decodedDevicePush(
+      typeof details === "object" && details !== null ? { ...details, ...tokens } : details,
+    );
+  }, Effect.mapError(invalidState));
+
+  const getPush = (deviceId: SelfHostedRelayDeviceId) =>
+    sql<DevicePushRow>`SELECT * FROM relay_device_push WHERE device_id = ${deviceId}`.pipe(
+      Effect.flatMap(([row]) => readPush(row)),
+    );
+
+  const withPushView = (
+    record: SelfHostedRelayDeviceRegistration,
+    push: SelfHostedRelayDevicePush | null,
+  ): SelfHostedRelayDeviceRegistration => {
+    const { push: _stored, ...rest } = record;
+    return push ? { ...rest, push: pushView(push) } : rest;
+  };
+
   const registerDevice = Effect.fn("RelayRuntime.registerDevice")(function* (
     credential: string,
-    input: SelfHostedRelayRegisterDeviceInput,
+    rawInput: typeof SelfHostedRelayRegisterDeviceInput.Encoded,
   ) {
     return yield* transaction(
       Effect.gen(function* () {
         const principal = yield* principalFor(credential);
-        if (!isRegistrationInput(input)) return yield* new RelayInputError();
+        const input = yield* decodeRegistrationInput(rawInput).pipe(
+          Effect.mapError(() => new RelayInputError()),
+        );
         yield* requireAccess(principal, { kind: "device.manageSelf", deviceId: input.deviceId });
+        const { deviceId } = input;
         const record = {
           version: 1,
           relayId,
-          deviceId: input.deviceId,
+          deviceId,
           label: input.label,
           preferences: {
             liveActivitiesEnabled: input.preferences.liveActivitiesEnabled,
             notificationsEnabled: input.preferences.notificationsEnabled,
+            alerts: input.preferences.alerts,
+            environments:
+              input.preferences.environments.kind === "all"
+                ? { kind: "all" }
+                : {
+                    kind: "selected",
+                    environmentIds: [...new Set(input.preferences.environments.environmentIds)],
+                  },
           },
         } satisfies SelfHostedRelayDeviceRegistration;
         yield* sql`
         INSERT INTO relay_devices (device_id, registration_json)
-        VALUES (${record.deviceId}, ${yield* encodeDeviceRegistration(record).pipe(Effect.mapError(invalidState))})
+        VALUES (${deviceId}, ${yield* encodeDeviceRegistration(record).pipe(Effect.mapError(invalidState))})
         ON CONFLICT(device_id) DO UPDATE SET registration_json = excluded.registration_json
       `;
-        return record;
+        if (input.push !== undefined) {
+          const { details, tokens } = splitPush(input.push);
+          // A reinstall or second registration of one token must not deliver to both devices.
+          yield* sql`UPDATE relay_device_push SET alert_token = NULL
+            WHERE alert_token = ${tokens.alert_token} AND device_id <> ${deviceId}`;
+          yield* sql`UPDATE relay_device_push SET push_to_start_token = NULL
+            WHERE push_to_start_token = ${tokens.push_to_start_token} AND device_id <> ${deviceId}`;
+          yield* sql`UPDATE relay_device_push SET fcm_token = NULL
+            WHERE fcm_token = ${tokens.fcm_token} AND device_id <> ${deviceId}`;
+          const ios = input.push.platform === "ios" ? input.push : undefined;
+          yield* sql`
+          INSERT INTO relay_device_push (
+            device_id, platform, bundle_id, aps_environment, app_id, details_json,
+            alert_token, push_to_start_token, fcm_token, updated_at
+          ) VALUES (
+            ${deviceId}, ${input.push.platform}, ${ios?.bundleId ?? null},
+            ${ios?.apsEnvironment ?? null},
+            ${input.push.platform === "android" ? input.push.appId : null},
+            ${yield* encodePushDetails(details).pipe(Effect.mapError(invalidState))}, ${tokens.alert_token}, ${tokens.push_to_start_token},
+            ${tokens.fcm_token}, ${yield* Clock.currentTimeMillis}
+          ) ON CONFLICT(device_id) DO UPDATE SET platform = excluded.platform,
+            bundle_id = excluded.bundle_id, aps_environment = excluded.aps_environment,
+            app_id = excluded.app_id, details_json = excluded.details_json,
+            alert_token = excluded.alert_token, push_to_start_token = excluded.push_to_start_token,
+            fcm_token = excluded.fcm_token, updated_at = excluded.updated_at
+        `;
+        }
+        return withPushView(record, yield* getPush(deviceId));
       }),
+      bumpAccess,
+    );
+  });
+
+  const registerLiveActivity = Effect.fn("RelayRuntime.registerLiveActivity")(function* (
+    credential: string,
+    rawInput: SelfHostedRelayRegisterLiveActivityInput,
+  ) {
+    return yield* transaction(
+      Effect.gen(function* () {
+        const principal = yield* principalFor(credential);
+        const input = yield* decodeLiveActivityInput(rawInput).pipe(
+          Effect.mapError(() => new RelayInputError()),
+        );
+        yield* requireAccess(principal, { kind: "device.manageSelf", deviceId: input.deviceId });
+        const end = { version: 1, action: "end" } as const;
+        const [row] = yield* sql<PushActivityRow>`
+          SELECT generation_id, device_id, status, retire_until FROM relay_push_activities
+          WHERE generation_id = ${input.generation} AND device_id = ${input.deviceId}
+        `;
+        if (!row) return end;
+        const now = yield* Clock.currentTimeMillis;
+        if (row.status === "retiring") {
+          if ((row.retire_until ?? 0) < now) {
+            yield* sql`DELETE FROM relay_push_activities WHERE generation_id = ${row.generation_id}`;
+            return end;
+          }
+          // Push delivery sends this token its contentless end; the token never serves a newer one.
+          yield* sql`UPDATE relay_push_activities
+            SET update_token = ${input.updateToken}, activity_id = ${input.activityId}
+            WHERE generation_id = ${row.generation_id}`;
+          return end;
+        }
+        yield* sql`UPDATE relay_push_activities
+          SET update_token = ${input.updateToken}, activity_id = ${input.activityId}, status = 'active'
+          WHERE generation_id = ${row.generation_id}`;
+        return { version: 1, action: "keep" } as const;
+      }),
+      bumpAccess,
     );
   });
 
@@ -779,7 +988,7 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
         const [row] = yield* getDevice(deviceId);
         if (!row?.registration_json)
           return yield* new RelayRuntimeStateError({ reason: "unavailable" });
-        return yield* readRegistration(row);
+        return withPushView(yield* readRegistration(row), yield* getPush(deviceId));
       }),
     );
   });
@@ -823,6 +1032,7 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
       `;
         return record;
       }),
+      bumpAccess,
     );
   });
 
@@ -855,6 +1065,8 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
             environments: grant.scope.environments,
           });
         }
+        // Live Activity generations stay so push delivery can still end them contentlessly.
+        yield* sql`DELETE FROM relay_device_push WHERE device_id = ${deviceId}`;
         yield* sql`DELETE FROM relay_devices WHERE device_id = ${deviceId}`;
         return yield* revokeTree(sql`
           SELECT grant_id FROM relay_grants WHERE subject_kind = 'device' AND subject_id = ${deviceId}
@@ -1015,6 +1227,78 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
     );
     return controller.signal;
   });
+
+  const pushTargets = Effect.fn("RelayRuntime.pushTargets")(function* () {
+    return yield* transaction(
+      Effect.gen(function* () {
+        const current = yield* generation;
+        const environments = yield* sql<{ environment_id: EnvironmentId }>`
+          SELECT environment_id FROM relay_environments ORDER BY environment_id
+        `;
+        const grants = new Map<string, Array<SelfHostedRelayGrant>>();
+        for (const row of yield* sql<GrantRow>`
+          SELECT * FROM relay_grants WHERE subject_kind = 'device' AND revoked = 0
+            AND session_hash IS NOT NULL AND generation = ${current}
+        `) {
+          const grant = yield* decodeGrant(row);
+          const list = grants.get(row.subject_id ?? "") ?? [];
+          list.push(grant);
+          grants.set(row.subject_id ?? "", list);
+        }
+        const pushRows = new Map(
+          (yield* sql<DevicePushRow>`SELECT * FROM relay_device_push`).map((row) => [
+            row.device_id,
+            row,
+          ]),
+        );
+        const targets: Array<RelayPushTarget> = [];
+        for (const row of yield* sql<DeviceRow>`
+          SELECT * FROM relay_devices WHERE registration_json IS NOT NULL ORDER BY device_id
+        `) {
+          const registration = yield* readRegistration(row);
+          const entitlement = yield* readEntitlement(row.device_id, row);
+          const preference = registration.preferences.environments;
+          const deviceGrants = grants.get(row.device_id) ?? [];
+          const environmentIds = entitlement
+            ? environments
+                .map(({ environment_id }) => environment_id)
+                .filter(
+                  (environmentId) =>
+                    (preference.kind === "all" ||
+                      preference.environmentIds.includes(environmentId)) &&
+                    deviceGrants.some((grant) =>
+                      allowsRelayAccess(
+                        relayId,
+                        { kind: "relay", grant },
+                        { kind: "activity.read", environmentId, entitlement },
+                      ),
+                    ),
+                )
+            : [];
+          targets.push({
+            deviceId: row.device_id,
+            registration,
+            environmentIds,
+            push: yield* readPush(pushRows.get(row.device_id)),
+          });
+        }
+        return { epoch: accessEpoch, targets } satisfies RelayPushTargets;
+      }),
+    );
+  });
+
+  const pushHandoff = <A, E, R>(epoch: number, start: Effect.Effect<A, E, R>) =>
+    gate.withPermits(1)(
+      Effect.uninterruptible(
+        Effect.suspend((): Effect.Effect<Option.Option<A>, E | RelayRuntimeStateError, R> =>
+          closed
+            ? Effect.fail(new RelayRuntimeStateError({ reason: "unavailable" }))
+            : epoch !== accessEpoch
+              ? Effect.succeedNone
+              : Effect.asSome(start),
+        ),
+      ),
+    );
 
   const localStatus = Effect.fn("RelayRuntime.localStatus")(function* () {
     return yield* transaction(
@@ -1234,6 +1518,10 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
     enrollEnvironment,
     revokeEnvironment,
     registerDevice,
+    registerLiveActivity,
+    pushTargets,
+    pushHandoff,
+    accessChanges: Stream.fromPubSub(accessPubSub),
     getDeviceRegistration,
     setDeviceEntitlement,
     revokeDevice,

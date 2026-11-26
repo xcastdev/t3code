@@ -153,6 +153,20 @@ it.live("dispatches relay serve with leading global flags without importing the 
     assert.notEqual(Number(forwarding.exitCode), 0);
     assert.notInclude(forwarding.stderr, "Full CLI imported");
     assert.include(forwarding.stderr, "Invalid self-hosted relay configuration.");
+    const push = yield* run(
+      environmentHome,
+      [
+        "relay",
+        "serve",
+        "--home-dir",
+        path.join(root, "relay"),
+        "--push-config",
+        path.join(root, "missing.json"),
+      ],
+      failFullCliImport,
+    );
+    assert.notEqual(Number(push.exitCode), 0);
+    assert.include(push.stderr, "Invalid self-hosted relay configuration.");
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
@@ -289,6 +303,7 @@ it.live("serves scoped management, shuts down, and recovers in a relay-only home
       const redeemed = await request("/pairings/redeem", pairing.credential, "POST");
       assert.equal(redeemed.status, 200);
       const device = decodeSession(await redeemed.json());
+      assert.equal(device.deviceId, deviceId);
       assert.equal((await request("/pairings/redeem", pairing.credential, "POST")).status, 401);
 
       const denied = await request("/environments", device.credential, "POST", {

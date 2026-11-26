@@ -66,8 +66,11 @@ const harness = Effect.fn("RelayNotificationsTest.harness")(function* () {
     openPublisher: () => Effect.die("unused"),
     view: () => Effect.die("unused"),
     changes: Stream.never,
+    subscribeChanges: Effect.die("unused"),
     occurrences: Stream.fromQueue(occurrences),
     isCurrent: (environmentId, generation) => !revoked.has(`${environmentId}/${generation}`),
+    rows: () => [],
+    hasSnapshot: () => false,
   });
   const layer = RelayNotifications.layer.pipe(
     Layer.provideMerge(RelayDiagnostics.layer),

@@ -113,6 +113,7 @@ export class ServerConfig extends Context.Service<
       readonly homeDirectory: string;
       readonly port: number;
       readonly forwardingConfigPath?: string;
+      readonly pushConfigPath?: string;
     };
   }
 >()("t3/config/ServerConfig") {

@@ -44,9 +44,9 @@ export function threadRouteIsHydrating(input: {
 }
 
 /**
- * Replacing the route with a draft can't be undone, so a thread that may still arrive keeps its
- * route: a reconnecting environment often delivers it moments later, and Reconnect starts a
- * fresh connecting attempt.
+ * Replacing the route with a draft can't be undone, so only a connected environment that lacks
+ * the thread opens one. An unreachable environment keeps the route, such as a notification tap,
+ * so Reconnect can still deliver the thread.
  */
 export function threadRouteOpensDraft(input: {
   readonly connectionState: EnvironmentConnectionPhase;
@@ -55,7 +55,7 @@ export function threadRouteOpensDraft(input: {
   if (input.detailStatus === "deleted") {
     return true;
   }
-  return input.connectionState !== "reconnecting" && input.connectionState !== "connecting";
+  return input.connectionState === "connected";
 }
 
 /**

@@ -5,7 +5,8 @@ import {
   ExternalNotificationFailureReason,
 } from "./externalNotifications.ts";
 import { ExternalNotificationDestination } from "./settings.ts";
-import { SelfHostedRelayEnrolledEnvironment } from "./selfHostedRelay.ts";
+import { SelfHostedRelayDeviceId, SelfHostedRelayEnrolledEnvironment } from "./selfHostedRelay.ts";
+import { SelfHostedRelayPushEvent } from "./selfHostedRelayPush.ts";
 
 export const SELF_HOSTED_RELAY_MAX_EXTERNAL_DESTINATIONS = 16;
 export const SELF_HOSTED_RELAY_DIAGNOSTICS_RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
@@ -79,6 +80,13 @@ export const SelfHostedRelayDiagnosticKind = Schema.Literals([
   "external.uncertain",
   "external.test.delivered",
   "external.test.failed",
+  "push.accepted",
+  "push.uncertain",
+  "push.failed",
+  "push.dropped_stale_access",
+  "push.token_invalidated",
+  // The relay's push config does not cover the device's app; written once per registration.
+  "push.unsupported",
 ]);
 export type SelfHostedRelayDiagnosticKind = typeof SelfHostedRelayDiagnosticKind.Type;
 
@@ -87,6 +95,13 @@ export const SelfHostedRelayDiagnosticReason = Schema.Literals([
   "stale",
   "generation",
   "overflow",
+  // Push reasons; `timeout` is already listed.
+  "unregistered",
+  "bad_token",
+  "payload_too_large",
+  "auth",
+  "rate_limited",
+  "provider_error",
 ]);
 export type SelfHostedRelayDiagnosticReason = typeof SelfHostedRelayDiagnosticReason.Type;
 
@@ -98,6 +113,8 @@ export const SelfHostedRelayDiagnosticEntry = Schema.Struct({
   environmentId: Schema.optionalKey(environmentId),
   destinationId: Schema.optionalKey(ExternalNotificationDestinationId),
   reason: Schema.optionalKey(SelfHostedRelayDiagnosticReason),
+  deviceId: Schema.optionalKey(SelfHostedRelayDeviceId),
+  pushEvent: Schema.optionalKey(SelfHostedRelayPushEvent),
 });
 export type SelfHostedRelayDiagnosticEntry = typeof SelfHostedRelayDiagnosticEntry.Type;
 

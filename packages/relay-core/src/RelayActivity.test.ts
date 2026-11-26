@@ -201,7 +201,18 @@ it.effect("replaces rows on snapshot and clears them with an empty snapshot", ()
       [replaced.cause, replaced.generation, replaced.removes],
       ["snapshot", 2, [ThreadId.make("t1")]],
     );
+    assert.deepEqual(
+      replaced.previous.map((previous) => [previous.threadId, previous.phase]),
+      [
+        ["t1", "running"],
+        ["t2", "running"],
+      ],
+    );
     assert.deepEqual(yield* viewRows(), ["environment-a/t2"]);
+    assert.deepEqual(
+      activity.rows([environmentA, environmentB]).map((current) => current.phase),
+      ["waiting_for_input"],
+    );
 
     yield* activity.openPublisher(session.credential, snapshot(environmentA, []));
     const cleared = yield* Queue.take(changes);

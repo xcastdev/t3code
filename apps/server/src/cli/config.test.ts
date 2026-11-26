@@ -835,11 +835,20 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
           .selfHostedRelay,
       ).toEqual({ homeDirectory: path.join(baseDir, "relay"), port: 4132 });
       const forwardingConfigPath = path.join(baseDir, "forwarding.json");
-      const forwarding = { T3CODE_RELAY_FORWARDING_CONFIG: forwardingConfigPath };
+      const pushConfigPath = path.join(baseDir, "push.json");
+      const forwarding = {
+        T3CODE_RELAY_FORWARDING_CONFIG: forwardingConfigPath,
+        T3CODE_RELAY_PUSH_CONFIG: pushConfigPath,
+      };
       expect((yield* resolve({}, forwarding)).selfHostedRelay).toBeUndefined();
       expect(
         (yield* resolve({ relayEnabled: Option.some(true) }, forwarding)).selfHostedRelay,
-      ).toEqual({ homeDirectory: path.join(baseDir, "relay"), port: 0, forwardingConfigPath });
+      ).toEqual({
+        homeDirectory: path.join(baseDir, "relay"),
+        port: 0,
+        forwardingConfigPath,
+        pushConfigPath,
+      });
       expect(
         (yield* resolve({ relayEnabled: Option.some(true) }, { T3CODE_RELAY_ENABLED: "invalid" }))
           .selfHostedRelay,

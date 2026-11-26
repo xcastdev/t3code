@@ -1,4 +1,5 @@
 import type { EnvironmentId } from "@t3tools/contracts";
+import type { SelfHostedRelayDeviceId } from "@t3tools/contracts/selfHostedRelay";
 import {
   SELF_HOSTED_RELAY_DIAGNOSTICS_MAX_ROWS,
   SELF_HOSTED_RELAY_DIAGNOSTICS_RETENTION_MS,
@@ -8,6 +9,7 @@ import {
   type SelfHostedRelayDiagnostics,
   type SelfHostedRelayDiagnosticsQuery,
 } from "@t3tools/contracts/selfHostedRelayNotifications";
+import type { SelfHostedRelayPushEvent } from "@t3tools/contracts/selfHostedRelayPush";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -27,6 +29,8 @@ export interface RelayDiagnosticInput {
   readonly environmentId?: EnvironmentId;
   readonly destinationId?: string;
   readonly reason?: SelfHostedRelayDiagnosticReason;
+  readonly deviceId?: SelfHostedRelayDeviceId;
+  readonly pushEvent?: SelfHostedRelayPushEvent;
 }
 
 type ListError = Effect.Error<ReturnType<RelayRuntime["Service"]["authorize"]>>;
@@ -51,6 +55,8 @@ interface DiagnosticRow {
   readonly environment_id: string | null;
   readonly destination_id: string | null;
   readonly reason: string | null;
+  readonly device_id: string | null;
+  readonly push_event: string | null;
 }
 
 const isEntry = Schema.is(SelfHostedRelayDiagnosticEntry);
@@ -70,9 +76,11 @@ const make = Effect.gen(function* () {
       .withTransaction(
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
-          yield* sql`INSERT INTO relay_diagnostics (at, kind, environment_id, destination_id, reason)
+          yield* sql`INSERT INTO relay_diagnostics
+              (at, kind, environment_id, destination_id, reason, device_id, push_event)
             VALUES (${now}, ${entry.kind}, ${entry.environmentId ?? null},
-              ${entry.destinationId ?? null}, ${entry.reason ?? null})`;
+              ${entry.destinationId ?? null}, ${entry.reason ?? null}, ${entry.deviceId ?? null},
+              ${entry.pushEvent ?? null})`;
           yield* sql`DELETE FROM relay_diagnostics
             WHERE at <= ${now - SELF_HOSTED_RELAY_DIAGNOSTICS_RETENTION_MS}`;
           // Row ids only grow, so the newest rows are the highest ids.
@@ -110,6 +118,8 @@ const make = Effect.gen(function* () {
         ...(row.environment_id === null ? {} : { environmentId: row.environment_id }),
         ...(row.destination_id === null ? {} : { destinationId: row.destination_id }),
         ...(row.reason === null ? {} : { reason: row.reason }),
+        ...(row.device_id === null ? {} : { deviceId: row.device_id }),
+        ...(row.push_event === null ? {} : { pushEvent: row.push_event }),
       };
       if (!isEntry(entry)) return [];
       const { environmentId } = entry;

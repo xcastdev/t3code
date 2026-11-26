@@ -10,7 +10,7 @@ export const TERMINAL_AGENT_ACTIVITY_DISPLAY_TTL_MS = 15 * 60 * 1_000;
 // Dead environments never publish terminal states; expire their rows so activeCount cannot remain inflated.
 const RUNNING_AGENT_ACTIVITY_ROW_TTL_MS = 2 * 60 * 60 * 1_000;
 const WAITING_AGENT_ACTIVITY_ROW_TTL_MS = 24 * 60 * 60 * 1_000;
-const MAX_SUMMARY_TEXT_LENGTH = 120;
+export const MAX_SUMMARY_TEXT_LENGTH = 120;
 const MAX_STATUS_TEXT_LENGTH = 40;
 const MAX_DEEP_LINK_LENGTH = 512;
 // Banners render five rows; the expanded Dynamic Island shows the top three.
@@ -24,31 +24,37 @@ const updatedAtMs = (state: Pick<RelayAgentActivityState, "updatedAt">) => {
   return Number.isNaN(parsed) ? Number.NaN : parsed;
 };
 
+export const agentActivityExpiresAt = (
+  state: Pick<RelayAgentActivityState, "phase" | "updatedAt">,
+) =>
+  updatedAtMs(state) +
+  (state.phase === "running" || state.phase === "starting"
+    ? RUNNING_AGENT_ACTIVITY_ROW_TTL_MS
+    : WAITING_AGENT_ACTIVITY_ROW_TTL_MS);
+
 const isExpiredState = (state: RelayAgentActivityState, nowMs: number) => {
-  const ttlMs =
-    state.phase === "running" || state.phase === "starting"
-      ? RUNNING_AGENT_ACTIVITY_ROW_TTL_MS
-      : WAITING_AGENT_ACTIVITY_ROW_TTL_MS;
-  const expiresAt = updatedAtMs(state) + ttlMs;
+  const expiresAt = agentActivityExpiresAt(state);
   return !Number.isFinite(expiresAt) || nowMs > expiresAt;
 };
 
 const isRecentTerminalState = (state: RelayAgentActivityState, nowMs: number) =>
   isTerminalPhase(state) && nowMs - updatedAtMs(state) <= TERMINAL_AGENT_ACTIVITY_DISPLAY_TTL_MS;
 
-const truncateText = (value: string, maxLength: number) => {
+export const truncateText = (value: string, maxLength: number) => {
   const trimmed = value.trim();
   return trimmed.length <= maxLength ? trimmed : trimmed.slice(0, maxLength - 3).trimEnd() + "...";
 };
 
-const sanitizeDeepLink = (value: string) => {
+export const sanitizeDeepLink = (value: string) => {
   const trimmed = value.trim();
   return !trimmed.startsWith("/") || trimmed.startsWith("//")
     ? "/"
     : truncateText(trimmed, MAX_DEEP_LINK_LENGTH);
 };
 
-const sanitizeRow = (row: RelayAgentActivityAggregateRow): RelayAgentActivityAggregateRow => ({
+export const sanitizeRow = (
+  row: RelayAgentActivityAggregateRow,
+): RelayAgentActivityAggregateRow => ({
   ...row,
   projectTitle: truncateText(row.projectTitle, MAX_SUMMARY_TEXT_LENGTH),
   threadTitle: truncateText(row.threadTitle, MAX_SUMMARY_TEXT_LENGTH),
@@ -66,7 +72,7 @@ const sanitizeAggregate = (
   activities: aggregate.activities.slice(0, MAX_ACTIVITY_ROWS).map(sanitizeRow),
 });
 
-function statusForPhase(phase: RelayAgentActivityState["phase"]): string {
+export function statusForPhase(phase: RelayAgentActivityState["phase"]): string {
   switch (phase) {
     case "waiting_for_approval":
       return "Approval";
@@ -86,7 +92,7 @@ function statusForPhase(phase: RelayAgentActivityState["phase"]): string {
   }
 }
 
-function activityPhasePriority(phase: RelayAgentActivityState["phase"]): number {
+export function activityPhasePriority(phase: RelayAgentActivityState["phase"]): number {
   if (phase === "waiting_for_approval" || phase === "waiting_for_input") return 0;
   if (phase === "failed") return 1;
   if (phase === "starting" || phase === "running") return 2;

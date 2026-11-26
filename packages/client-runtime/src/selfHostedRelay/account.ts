@@ -1,4 +1,5 @@
 import {
+  SelfHostedRelayDeviceId,
   SelfHostedRelayId,
   SelfHostedRelaySessionCredential,
 } from "@t3tools/contracts/selfHostedRelay";
@@ -48,7 +49,13 @@ const label = Schema.String.check(
   Schema.isMaxLength(120),
   Schema.isPattern(/^[^\x00-\x1f\x7f]+$/u),
 );
-const metadata = Schema.Struct({ managementOrigin, label, relayId: SelfHostedRelayId });
+const metadata = Schema.Struct({
+  managementOrigin,
+  label,
+  relayId: SelfHostedRelayId,
+  /** The device subject the pairing was issued to, from the redeemed session. */
+  deviceId: Schema.optionalKey(SelfHostedRelayDeviceId),
+});
 export type SelfHostedRelayAccount = typeof metadata.Type;
 
 export interface ConfigureSelfHostedRelayAccount {
@@ -66,7 +73,11 @@ const accountRecord = Schema.Struct({
   metadata,
   session: Schema.RedactedFromValue(session),
 }).check(
-  Schema.makeFilter((value) => value.metadata.relayId === Redacted.value(value.session).relayId),
+  Schema.makeFilter(
+    (value) =>
+      value.metadata.relayId === Redacted.value(value.session).relayId &&
+      value.metadata.deviceId === Redacted.value(value.session).deviceId,
+  ),
 );
 
 export type StoredSelfHostedRelayAccount = typeof accountRecord.Type;
@@ -116,6 +127,7 @@ export const prepareAccount = Effect.fn("SelfHostedRelayAccount.prepare")(functi
         managementOrigin: input.managementOrigin,
         relayId: input.session.relayId,
         label: input.label.trim(),
+        ...(input.session.deviceId === undefined ? {} : { deviceId: input.session.deviceId }),
       },
       session: input.session,
     },
@@ -136,6 +148,11 @@ export const prepareAccount = Effect.fn("SelfHostedRelayAccount.prepare")(functi
 type Exclusive = <A, E, R>(
   effect: Effect.Effect<A, E, R>,
 ) => Effect.Effect<A, E | SelfHostedRelayAccountError, R>;
+
+export class SelfHostedRelayManagementFetch extends Context.Reference<typeof fetch | undefined>(
+  "@t3tools/client-runtime/selfHostedRelay/discovery/SelfHostedRelayManagementFetch",
+  { defaultValue: () => undefined },
+) {}
 
 export class SelfHostedRelayAccountStore extends Context.Service<
   SelfHostedRelayAccountStore,

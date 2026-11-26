@@ -86,6 +86,8 @@ previous directory.
 If your Xcode account only has a Personal Team, use a bundle identifier you control and opt into the
 reduced-capability local build. Personal Team builds omit the widget and share extensions, push
 entitlement, and native Sign in with Apple entitlement; builds without this opt-in are unchanged.
+For a build signed by your own push-enabled Apple team or Firebase project, see
+[Private mobile builds](../../docs/operations/private-mobile-builds.md).
 
 ```bash
 T3CODE_IOS_PERSONAL_TEAM=1 \

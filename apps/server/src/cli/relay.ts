@@ -50,6 +50,10 @@ const serve = Command.make("serve", {
     ),
     Flag.optional,
   ),
+  pushConfig: Flag.String("push-config").pipe(
+    Flag.withDescription("Owner-only APNs and FCM provider credentials manifest."),
+    Flag.optional,
+  ),
   port: Flag.Int("port").pipe(
     Flag.withSchema(RelayListenPort),
     Flag.withDescription("Loopback port, or 0 for an OS-selected port."),
@@ -66,11 +70,13 @@ const serve = Command.make("serve", {
         () => import("../relay/SelfHostedRelayApplication.ts"),
       );
       const forwardingConfigPath = Option.getOrUndefined(flags.forwardingConfig);
+      const pushConfigPath = Option.getOrUndefined(flags.pushConfig);
       return yield* Layer.launch(
         layer({
           homeDirectory: directory,
           port: flags.port,
           ...(forwardingConfigPath === undefined ? {} : { forwardingConfigPath }),
+          ...(pushConfigPath === undefined ? {} : { pushConfigPath }),
         }),
       ).pipe(
         Effect.catchTags({
@@ -78,7 +84,7 @@ const serve = Command.make("serve", {
           SelfHostedRelayConfigError: (error) =>
             Effect.fail(
               new CliError.UserError({
-                cause: "invalid_forwarding_config",
+                cause: "invalid_relay_config",
                 userMessage: error.message,
               }),
             ),

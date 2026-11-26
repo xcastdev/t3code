@@ -1,6 +1,7 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Node's HTTP server is the listener boundary.
 import * as NodeHttp from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as RelayActivity from "@t3tools/relay-core/RelayActivity";
 import * as RelayDiagnostics from "@t3tools/relay-core/RelayDiagnostics";
@@ -9,6 +10,7 @@ import * as RelayForwarding from "@t3tools/relay-core/RelayForwarding";
 import * as RelayHookIngress from "@t3tools/relay-core/RelayHookIngress";
 import * as RelayHookStore from "@t3tools/relay-core/RelayHookStore";
 import * as RelayNotifications from "@t3tools/relay-core/RelayNotifications";
+import * as RelayPush from "@t3tools/relay-core/RelayPush";
 import {
   RelayRuntime,
   RelayStorageError,
@@ -32,6 +34,8 @@ import * as SelfHostedRelayHookIngress from "./SelfHostedRelayHookIngress.ts";
 import * as SelfHostedRelayIngress from "./SelfHostedRelayIngress.ts";
 import * as SelfHostedRelayNotificationsHttp from "./SelfHostedRelayNotificationsHttp.ts";
 import * as SelfHostedRelayPublisherHttp from "./SelfHostedRelayPublisherHttp.ts";
+import * as SelfHostedRelayPushConfig from "./SelfHostedRelayPushConfig.ts";
+import * as SelfHostedRelayPushHttp from "./SelfHostedRelayPushHttp.ts";
 import {
   loadSelfHostedRelayForwardingConfig,
   SelfHostedRelayConfigError,
@@ -49,6 +53,7 @@ const layerRoutes = (onHookPolicyChanged?: Effect.Effect<void>) =>
       SelfHostedRelayDirectoryHttp.layer,
       SelfHostedRelayActivityHttp.layer,
       SelfHostedRelayNotificationsHttp.layer,
+      SelfHostedRelayPushHttp.layer,
     ),
     {
       disableLogger: true,
@@ -149,9 +154,14 @@ export const layer = (options: {
   readonly homeDirectory: string;
   readonly port: number;
   readonly forwardingConfigPath?: string;
+  readonly pushConfigPath?: string;
 }) =>
   Layer.unwrap(
     Effect.gen(function* () {
+      const pushConfig =
+        options.pushConfigPath === undefined
+          ? undefined
+          : yield* SelfHostedRelayPushConfig.loadSelfHostedRelayPushConfig(options.pushConfigPath);
       let registry: ReturnType<typeof openRelayHomeOriginRegistry>;
       const runtime = yield* Layer.build(
         relayRuntimeLayer({
@@ -189,6 +199,21 @@ export const layer = (options: {
         Effect.provideContext(diagnostics),
         Effect.provideContext(activity),
       );
+      // Without provider credentials, device tokens are still stored and status reads unconfigured.
+      const push =
+        pushConfig === undefined
+          ? Context.empty()
+          : yield* Layer.build(
+              RelayPush.layer.pipe(
+                Layer.provide(SelfHostedRelayPushConfig.transportLayer(pushConfig)),
+                // APNs requires HTTP/2.
+                Layer.provide(NodeHttpClient.layerUndiciOptions({ allowH2: true })),
+              ),
+            ).pipe(
+              Effect.provideContext(runtime),
+              Effect.provideContext(diagnostics),
+              Effect.provideContext(activity),
+            );
       let notifyHooks: Effect.Effect<void> | undefined;
       if (options.forwardingConfigPath !== undefined) {
         const config = yield* loadSelfHostedRelayForwardingConfig(options.forwardingConfigPath);
@@ -247,7 +272,10 @@ export const layer = (options: {
               Layer.succeedContext(
                 Context.merge(
                   runtime,
-                  Context.merge(diagnostics, Context.merge(activity, notifications)),
+                  Context.merge(
+                    diagnostics,
+                    Context.merge(activity, Context.merge(notifications, push)),
+                  ),
                 ),
               ),
             ),

@@ -30,7 +30,7 @@ export class RelayStorageError extends Schema.TaggedError<RelayStorageError>()(
 const isStorageError = Schema.is(RelayStorageError);
 
 const applicationId = 0x5433524c;
-const schemaVersion = 5;
+const schemaVersion = 6;
 
 const identityRow = Schema.Struct({
   relayId: SelfHostedRelayId,
@@ -141,6 +141,48 @@ const notificationMigration = [
   ) STRICT`,
   "CREATE INDEX relay_diagnostics_by_age ON relay_diagnostics (at)",
   "CREATE INDEX relay_diagnostics_by_environment ON relay_diagnostics (environment_id, id)",
+] as const;
+
+const pushMigration = [
+  // Tokens stay out of registration JSON so reads can expose presence only.
+  `CREATE TABLE relay_device_push (
+    device_id TEXT PRIMARY KEY NOT NULL REFERENCES relay_devices (device_id) ON DELETE CASCADE,
+    platform TEXT NOT NULL CHECK (platform IN ('ios', 'android')),
+    bundle_id TEXT,
+    aps_environment TEXT CHECK (aps_environment IN ('sandbox', 'production')),
+    app_id TEXT,
+    details_json TEXT NOT NULL,
+    alert_token TEXT,
+    push_to_start_token TEXT,
+    fcm_token TEXT,
+    updated_at INTEGER NOT NULL
+  ) STRICT`,
+  "CREATE UNIQUE INDEX relay_device_push_alert_token ON relay_device_push (alert_token) WHERE alert_token IS NOT NULL",
+  "CREATE UNIQUE INDEX relay_device_push_start_token ON relay_device_push (push_to_start_token) WHERE push_to_start_token IS NOT NULL",
+  "CREATE UNIQUE INDEX relay_device_push_fcm_token ON relay_device_push (fcm_token) WHERE fcm_token IS NOT NULL",
+  // No foreign key: a revoked device's activity still needs its contentless end.
+  `CREATE TABLE relay_push_activities (
+    generation_id TEXT PRIMARY KEY NOT NULL,
+    device_id TEXT NOT NULL,
+    bundle_id TEXT NOT NULL,
+    aps_environment TEXT NOT NULL CHECK (aps_environment IN ('sandbox', 'production')),
+    status TEXT NOT NULL CHECK (status IN ('starting', 'active', 'retiring')),
+    activity_id TEXT,
+    update_token TEXT,
+    started_at INTEGER NOT NULL,
+    retire_until INTEGER,
+    CHECK ((status = 'retiring') = (retire_until IS NOT NULL))
+  ) STRICT`,
+  "CREATE INDEX relay_push_activities_by_device ON relay_push_activities (device_id)",
+  // An Android ongoing card the relay showed; kept past revocation so it can be cleared.
+  `CREATE TABLE relay_push_android_cards (
+    device_id TEXT PRIMARY KEY NOT NULL,
+    app_id TEXT NOT NULL,
+    fcm_token TEXT NOT NULL,
+    shown_at INTEGER NOT NULL
+  ) STRICT`,
+  "ALTER TABLE relay_diagnostics ADD COLUMN device_id TEXT",
+  "ALTER TABLE relay_diagnostics ADD COLUMN push_event TEXT",
 ] as const;
 
 const writerSettings = {
@@ -258,6 +300,7 @@ const initialize = Effect.fn("RelayStore.initialize")(function* (created: boolea
           version?.user_version !== 2 &&
           version?.user_version !== 3 &&
           version?.user_version !== 4 &&
+          version?.user_version !== 5 &&
           version?.user_version !== schemaVersion)
   ) {
     return yield* new RelayStorageError({ reason: "invalid-state" });
@@ -312,6 +355,9 @@ const initialize = Effect.fn("RelayStore.initialize")(function* (created: boolea
       }
       if (created || version!.user_version < 5) {
         for (const statement of notificationMigration) yield* sql.unsafe(statement);
+      }
+      if (created || version!.user_version < 6) {
+        for (const statement of pushMigration) yield* sql.unsafe(statement);
       }
       if (created || version!.user_version < schemaVersion) {
         yield* sql.unsafe(`PRAGMA user_version = ${schemaVersion}`);

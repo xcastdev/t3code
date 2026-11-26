@@ -21,7 +21,7 @@ export function agentActivityWidgetTimeline(source: AgentActivityWidgetSource, n
         source.kind === "signed-out"
           ? "Sign in to T3 Connect to see agents"
           : source.kind === "unavailable"
-            ? "Couldn't reach T3 Connect"
+            ? "Couldn't refresh agents"
             : source.kind === "loading"
               ? "Loading agents…"
               : "No active agents",

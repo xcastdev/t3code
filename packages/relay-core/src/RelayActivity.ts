@@ -40,6 +40,8 @@ export interface RelayActivityChange {
   readonly cause: "snapshot" | "change" | "expired";
   readonly upserts: ReadonlyArray<RelayAgentActivityState>;
   readonly removes: ReadonlyArray<ThreadId>;
+  /** The rows these upserts and removes replaced, where they existed. */
+  readonly previous: ReadonlyArray<RelayAgentActivityState>;
 }
 
 export interface RelayActivityPublisher {
@@ -73,10 +75,22 @@ export class RelayActivity extends Context.Service<
     readonly view: (credential: string) => Effect.Effect<SelfHostedRelayActivityView, RuntimeError>;
     /** Every applied change, across all environments. Consumers filter by entitlement themselves. */
     readonly changes: Stream.Stream<RelayActivityChange>;
+    /** The same changes as a subscription a worker can drain without suspending. */
+    readonly subscribeChanges: Effect.Effect<
+      PubSub.Subscription<RelayActivityChange>,
+      never,
+      Scope.Scope
+    >;
     /** Fresh live occurrences from current publisher generations only; never replayed. */
     readonly occurrences: Stream.Stream<RelayActivityOccurrence>;
     /** Whether `generation` still owns the environment: false after takeover, revocation or expiry. */
     readonly isCurrent: (environmentId: EnvironmentId, generation: number) => boolean;
+    /** Whether a current publisher has snapshotted this environment since the relay started. */
+    readonly hasSnapshot: (environmentId: EnvironmentId) => boolean;
+    /** Current rows for these environments, unfiltered by entitlement. */
+    readonly rows: (
+      environmentIds: ReadonlyArray<EnvironmentId>,
+    ) => ReadonlyArray<RelayAgentActivityState>;
   }
 >()("@t3tools/relay-core/RelayActivity") {}
 
@@ -185,6 +199,7 @@ const make = Effect.fn("RelayActivity.make")(function* (options: RelayActivityOp
       cause: "expired",
       upserts: [],
       removes: [...state.rows.keys()],
+      previous: [...state.rows.values()],
     });
   };
 
@@ -221,6 +236,12 @@ const make = Effect.fn("RelayActivity.make")(function* (options: RelayActivityOp
           if (frame.upserts.some((row) => removes.has(row.threadId))) {
             return yield* new RelayInputError();
           }
+          const previous = [...removes, ...frame.upserts.map((row) => row.threadId)].flatMap(
+            (threadId) => {
+              const row = state.rows.get(threadId);
+              return row ? [row] : [];
+            },
+          );
           const rows = new Map(state.rows);
           for (const threadId of removes) rows.delete(threadId);
           for (const row of frame.upserts) rows.set(row.threadId, row);
@@ -234,6 +255,7 @@ const make = Effect.fn("RelayActivity.make")(function* (options: RelayActivityOp
             cause: "change",
             upserts: frame.upserts,
             removes: frame.removes,
+            previous,
           });
           break;
         }
@@ -311,6 +333,7 @@ const make = Effect.fn("RelayActivity.make")(function* (options: RelayActivityOp
             cause: "snapshot",
             upserts: [...rows.values()],
             removes: previous ? [...previous.rows.keys()].filter((id) => !rows.has(id)) : [],
+            previous: previous ? [...previous.rows.values()] : [],
           });
           const revoke = () => remove(publisher, "revoked");
           signal.addEventListener("abort", revoke, { once: true });
@@ -372,9 +395,15 @@ const make = Effect.fn("RelayActivity.make")(function* (options: RelayActivityOp
     openPublisher,
     view,
     changes: Stream.fromPubSub(changes),
+    subscribeChanges: PubSub.subscribe(changes),
     occurrences: Stream.fromPubSub(occurrences),
     isCurrent: (environmentId, generation) =>
       environments.get(environmentId)?.publisher.generation === generation,
+    hasSnapshot: (environmentId) => environments.has(environmentId),
+    rows: (environmentIds) =>
+      environmentIds.flatMap((environmentId) => [
+        ...(environments.get(environmentId)?.rows.values() ?? []),
+      ]),
   });
 });
 

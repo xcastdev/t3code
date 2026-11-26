@@ -100,6 +100,10 @@ let registeredWithPushToken = false;
 let nativePushTokenRotations = 0;
 let pushTokenSubscription: { remove: () => void } | null = null;
 let appStateSubscription: { remove: () => void } | null = null;
+// A self-hosted relay account owns this device's push identity, Android card and activities.
+let selfHostedPrecedence = false;
+// The hosted account this device last unregistered from while self-hosted took precedence.
+let hostedYielded: { readonly identity: string | null } | null = null;
 
 export type AgentAwarenessRegistrationStatus = "unknown" | "pending" | "registered" | "failed";
 let registrationStatus: AgentAwarenessRegistrationStatus = "unknown";
@@ -197,9 +201,9 @@ export function setAgentAwarenessRelayTokenProvider(
   if (!isExistingIdentity) {
     // An unset JS identity may mean remount; native configure checks the persisted account on cold start.
     if (relayTokenProviderIdentity && identity !== relayTokenProviderIdentity) {
-      clearAndroidAgentNotifications();
+      if (!selfHostedPrecedence) clearAndroidAgentNotifications();
     }
-    if (provider) {
+    if (provider && !selfHostedPrecedence) {
       publishWidget({ kind: "loading" });
     }
     androidDeviceReplayedAt = null;
@@ -210,8 +214,9 @@ export function setAgentAwarenessRelayTokenProvider(
   }
   relayTokenProvider = provider;
   relayTokenProviderIdentity = provider ? (identity ?? null) : null;
+  if (provider && selfHostedPrecedence) yieldHostedRegistration();
   if (!provider) {
-    clearAndroidAgentNotifications();
+    if (!selfHostedPrecedence) clearAndroidAgentNotifications();
     pushTokenSubscription?.remove();
     pushTokenSubscription = null;
     appStateSubscription?.remove();
@@ -221,8 +226,10 @@ export function setAgentAwarenessRelayTokenProvider(
       activeLiveActivityRegistrationRetry = null;
     }
     // Signed-out activities would be orphaned because the relay can no longer update or end them.
-    endLocalLiveActivities("live activity cleanup after cloud sign-out failed");
-    publishWidget({ kind: "signed-out" });
+    if (!selfHostedPrecedence) {
+      endLocalLiveActivities("live activity cleanup after cloud sign-out failed");
+      publishWidget({ kind: "signed-out" });
+    }
     setRegistrationStatus("unknown");
     void clearAgentAwarenessRegistrationRecord().catch((error: unknown) => {
       logRegistrationError("clear registration record on sign-out failed", error);
@@ -242,6 +249,62 @@ export function setAgentAwarenessRelayTokenProvider(
     return;
   }
   enqueueDeviceRegistration({}, "device registration after cloud sign-in failed");
+}
+
+/**
+ * While a self-hosted relay account exists, hosted registration stops; turning it on unregisters
+ * this device from T3 Connect once so the hosted relay stops pushing to it.
+ */
+export function setAgentAwarenessSelfHostedPrecedence(active: boolean): void {
+  if (active === selfHostedPrecedence) return;
+  selfHostedPrecedence = active;
+  // A POST already sent could land after the unregistration and re-register this device.
+  const inFlight = activeDeviceRegistration?.operation;
+  deviceRegistrationGeneration++;
+  activeDeviceRegistration = null;
+  pendingDeviceRegistration = null;
+  registeredActivityPushTokens.clear();
+  if (activeLiveActivityRegistrationRetry) {
+    clearTimeout(activeLiveActivityRegistrationRetry);
+    activeLiveActivityRegistrationRetry = null;
+  }
+  setRegistrationStatus("unknown");
+  // A stale record would make hosted registration skip its POST once the self-hosted account goes.
+  void clearAgentAwarenessRegistrationRecord().catch((error: unknown) => {
+    logRegistrationError("clear hosted registration record failed", error);
+  });
+  if (active) {
+    yieldHostedRegistration(inFlight);
+    return;
+  }
+  hostedYielded = null;
+  if (relayTokenProvider) {
+    enqueueDeviceRegistration({}, "device registration after self-hosted relay removal failed");
+  }
+}
+
+/** Unregisters once per hosted account; a failure clears the mark so the next refresh retries. */
+function yieldHostedRegistration(after?: Promise<void>): void {
+  const provider = relayTokenProvider;
+  if (!provider || (hostedYielded && hostedYielded.identity === relayTokenProviderIdentity)) {
+    return;
+  }
+  const attempt = { identity: relayTokenProviderIdentity };
+  hostedYielded = attempt;
+  void (async () => {
+    await after;
+    const result = await settleAsyncResult(() =>
+      runtime.runPromiseExit(unregisterHostedDevice(provider)),
+    );
+    if (result._tag === "Success") return;
+    if (hostedYielded === attempt) hostedYielded = null;
+    if (!isAtomCommandInterrupted(result)) {
+      logRegistrationError(
+        "hosted unregistration for self-hosted relay failed",
+        squashAtomCommandFailure(result),
+      );
+    }
+  })();
 }
 
 // Provider remounts retain a valid relay registration; teardown must preserve it and lock-screen activities.
@@ -492,7 +555,7 @@ export function armAgentAwarenessLiveActivityForLocalWork(input: {
   readonly threadTitle: string;
   readonly projectTitle: string;
 }): void {
-  if (!canRegisterRemoteLiveActivities() || !relayTokenProvider) {
+  if (!canRegisterRemoteLiveActivities() || !relayTokenProvider || selfHostedPrecedence) {
     return;
   }
   if (!environmentPublishesAgentActivity(input.environmentId)) {
@@ -577,7 +640,7 @@ const registerLiveActivityWithRelay = Effect.fn("remoteRegistration.registerLive
   function* (
     body: RelayLiveActivityRegistrationRequest,
   ): Effect.fn.Return<boolean, AgentAwarenessRegistrationError, ManagedRelay.ManagedRelayClient> {
-    if (!readRelayConfig()) return false;
+    if (!readRelayConfig() || selfHostedPrecedence) return false;
     const token = yield* relayToken("read-live-activity-registration-relay-token");
     if (!token) {
       return false;
@@ -687,7 +750,9 @@ const registerDevice = Effect.fn("remoteRegistration.registerDevice")(function* 
   input: RegisterDeviceInput = {},
   expectedGeneration = deviceRegistrationGeneration,
 ): Effect.fn.Return<void, AgentAwarenessRegistrationError, ManagedRelay.ManagedRelayClient> {
-  if (!canRegisterPushNotifications()) {
+  if (!canRegisterPushNotifications()) return;
+  if (selfHostedPrecedence) {
+    yieldHostedRegistration();
     return;
   }
 
@@ -742,7 +807,7 @@ const registerDevice = Effect.fn("remoteRegistration.registerDevice")(function* 
       appVersion: Constants.expoConfig?.version,
       ...(bundleId ? { bundleId } : {}),
       ...(Platform.OS === "ios"
-        ? { apsEnvironment: resolveApsEnvironment(Constants.expoConfig?.extra?.appVariant) }
+        ? { apsEnvironment: resolveApsEnvironment(Constants.expoConfig?.extra) }
         : {}),
       ...(pushTokenRegistration.pushToken ? { pushToken: pushTokenRegistration.pushToken } : {}),
       notificationsEnabled: pushTokenRegistration.notificationsEnabled,
@@ -873,6 +938,8 @@ export function __resetAgentAwarenessRemoteRegistrationForTest(): void {
   }
   relayTokenProvider = null;
   relayTokenProviderIdentity = null;
+  selfHostedPrecedence = false;
+  hostedYielded = null;
   deviceRegistrationGeneration++;
   activeDeviceRegistration = null;
   pendingDeviceRegistration = null;
@@ -887,25 +954,29 @@ export function __resetAgentAwarenessRemoteRegistrationForTest(): void {
   widgetSnapshotReads = 0;
 }
 
+const unregisterHostedDevice = Effect.fn("remoteRegistration.unregisterHostedDevice")(function* (
+  tokenProvider: () => Promise<string | null>,
+): Effect.fn.Return<void, AgentAwarenessRegistrationError, ManagedRelay.ManagedRelayClient> {
+  const deviceId = yield* Effect.tryPromise({
+    try: () => loadAgentAwarenessDeviceId(),
+    catch: (cause) =>
+      new AgentAwarenessOperationError({
+        operation: "load-device-unregistration-identifier",
+        cause,
+      }),
+  });
+  if (!deviceId) {
+    return;
+  }
+  yield* unregisterDeviceWithRelay({ deviceId, tokenProvider });
+});
+
 export const unregisterAgentAwarenessDeviceForCurrentUser: (
   tokenProvider: () => Promise<string | null>,
 ) => Effect.Effect<void, never, ManagedRelay.ManagedRelayClient> = Effect.fn(
   "remoteRegistration.unregisterAgentAwarenessDeviceForCurrentUser",
 )(
-  function* (tokenProvider: () => Promise<string | null>) {
-    const deviceId = yield* Effect.tryPromise({
-      try: () => loadAgentAwarenessDeviceId(),
-      catch: (cause) =>
-        new AgentAwarenessOperationError({
-          operation: "load-device-unregistration-identifier",
-          cause,
-        }),
-    });
-    if (!deviceId) {
-      return;
-    }
-    yield* unregisterDeviceWithRelay({ deviceId, tokenProvider });
-  },
+  (tokenProvider: () => Promise<string | null>) => unregisterHostedDevice(tokenProvider),
   Effect.catch((error) =>
     Effect.sync(() => {
       logRegistrationError("device unregistration failed", error);
@@ -1008,7 +1079,7 @@ function scheduleActiveLiveActivityRegistrationRetry(): void {
 export const refreshActiveLiveActivityRemoteRegistration = Effect.fn(
   "remoteRegistration.refreshActiveLiveActivityRemoteRegistration",
 )(function* (): Effect.fn.Return<void, never, ManagedRelay.ManagedRelayClient> {
-  if (!canRegisterRemoteLiveActivities() || !relayTokenProvider) {
+  if (!canRegisterRemoteLiveActivities() || !relayTokenProvider || selfHostedPrecedence) {
     return;
   }
 

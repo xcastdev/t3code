@@ -81,22 +81,18 @@ export function threadDeepLinkOnScreen(pathname: string): string | null {
   return `/threads/${match[1]}/${match[2]}`;
 }
 
+/** The source environment and thread win over `deepLink`, which older relays derived separately. */
 export function extractAgentNotificationDeepLink(response: unknown): string | null {
   const data = dataFromNotificationResponse(response);
-  const deepLink = data?.deepLink;
-  if (typeof deepLink === "string") {
-    const normalizedDeepLink = normalizeThreadDeepLink(deepLink);
-    if (normalizedDeepLink) {
-      return normalizedDeepLink;
-    }
-  }
-
   const environmentId = data?.environmentId;
   const threadId = data?.threadId;
   if (typeof environmentId === "string" && typeof threadId === "string") {
-    return encodeThreadDeepLink({ environmentId, threadId });
+    const sourceLink = encodeThreadDeepLink({ environmentId, threadId });
+    if (sourceLink) return sourceLink;
   }
-  return null;
+
+  const deepLink = data?.deepLink;
+  return typeof deepLink === "string" ? normalizeThreadDeepLink(deepLink) : null;
 }
 
 export function routeAgentNotificationResponseOnce(input: {

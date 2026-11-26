@@ -1,4 +1,5 @@
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { EnvironmentId, TrimmedNonEmptyString } from "./baseSchemas.ts";
@@ -120,6 +121,8 @@ const credentialFields = {
 export const SelfHostedRelaySessionCredential = Schema.Struct({
   ...credentialFields,
   sessionId: SelfHostedRelayGrantId,
+  /** The subject of a device pairing, so the device can register itself. */
+  deviceId: Schema.optionalKey(SelfHostedRelayDeviceId),
 });
 export type SelfHostedRelaySessionCredential = typeof SelfHostedRelaySessionCredential.Type;
 
@@ -197,19 +200,90 @@ export const SelfHostedRelayDeviceEntitlement = Schema.Struct({
 });
 export type SelfHostedRelayDeviceEntitlement = typeof SelfHostedRelayDeviceEntitlement.Type;
 
+const pushToken = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
+const appIdentifier = TrimmedNonEmptyString.check(Schema.isMaxLength(255));
+
+export const SelfHostedRelayApsEnvironment = Schema.Literals(["sandbox", "production"]);
+export type SelfHostedRelayApsEnvironment = typeof SelfHostedRelayApsEnvironment.Type;
+
+const iosPushFields = {
+  platform: Schema.Literal("ios"),
+  /** APNs topic; development-signed builds use sandbox tokens. */
+  bundleId: appIdentifier,
+  apsEnvironment: SelfHostedRelayApsEnvironment,
+  iosMajorVersion: Schema.Int.check(Schema.isGreaterThanOrEqualTo(16)),
+  /** Live Activity attributes this build understands; 1 carries the `generation` attribute. */
+  liveActivityProtocol: Schema.Literal(1),
+};
+const androidPushFields = {
+  platform: Schema.Literal("android"),
+  appId: appIdentifier,
+  apiLevel: Schema.Int.check(Schema.isGreaterThanOrEqualTo(24)),
+  notificationPermission: Schema.Literals(["granted", "denied"]),
+};
+
+/** Native push identity a device registers with `POST /devices`; tokens are write-only. */
+export const SelfHostedRelayDevicePush = Schema.Union([
+  Schema.Struct({
+    ...iosPushFields,
+    alertToken: Schema.optionalKey(pushToken),
+    pushToStartToken: Schema.optionalKey(pushToken),
+  }),
+  Schema.Struct({ ...androidPushFields, fcmToken: Schema.optionalKey(pushToken) }),
+]);
+export type SelfHostedRelayDevicePush = typeof SelfHostedRelayDevicePush.Type;
+
+/** What reads return for a registered push identity: token presence only. */
+export const SelfHostedRelayDevicePushView = Schema.Union([
+  Schema.Struct({
+    ...iosPushFields,
+    hasAlertToken: Schema.Boolean,
+    hasPushToStartToken: Schema.Boolean,
+  }),
+  Schema.Struct({ ...androidPushFields, hasFcmToken: Schema.Boolean }),
+]);
+export type SelfHostedRelayDevicePushView = typeof SelfHostedRelayDevicePushView.Type;
+
+export const SelfHostedRelayAlertPreferences = Schema.Struct({
+  approval: Schema.Boolean,
+  input: Schema.Boolean,
+  completion: Schema.Boolean,
+  failure: Schema.Boolean,
+});
+export type SelfHostedRelayAlertPreferences = typeof SelfHostedRelayAlertPreferences.Type;
+
+// Registrations stored before push support decode with every alert on and no narrowing.
+const SelfHostedRelayDevicePreferences = Schema.Struct({
+  notificationsEnabled: Schema.Boolean,
+  liveActivitiesEnabled: Schema.Boolean,
+  alerts: SelfHostedRelayAlertPreferences.pipe(
+    Schema.withDecodingDefaultKey(
+      Effect.succeed({ approval: true, input: true, completion: true, failure: true }),
+    ),
+  ),
+  /** Narrows, never widens, the administrator's entitlement for this device's pushes. */
+  environments: SelfHostedRelayEnvironmentScope.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed({ kind: "all" as const })),
+  ),
+});
+
 export const SelfHostedRelayRegisterDeviceInput = Schema.Struct({
   ...SelfHostedRelayRevokeDeviceInput.fields,
   label: TrimmedNonEmptyString,
-  preferences: Schema.Struct({
-    notificationsEnabled: Schema.Boolean,
-    liveActivitiesEnabled: Schema.Boolean,
-  }),
+  preferences: SelfHostedRelayDevicePreferences,
+  /** Absent keeps the stored push identity; present replaces it, so omitted tokens are cleared. */
+  push: Schema.optionalKey(SelfHostedRelayDevicePush),
 });
 export type SelfHostedRelayRegisterDeviceInput = typeof SelfHostedRelayRegisterDeviceInput.Type;
 
 export const SelfHostedRelayDeviceRegistration = Schema.Struct({
-  ...SelfHostedRelayRegisterDeviceInput.fields,
+  ...SelfHostedRelayRevokeDeviceInput.fields,
+  label: TrimmedNonEmptyString,
+  preferences: SelfHostedRelayDevicePreferences,
   relayId: SelfHostedRelayId,
+  push: Schema.optionalKey(SelfHostedRelayDevicePushView),
+  /** Whether this relay's push configuration can deliver to the registered app identity. */
+  pushDeliverable: Schema.optionalKey(Schema.Boolean),
 });
 export type SelfHostedRelayDeviceRegistration = typeof SelfHostedRelayDeviceRegistration.Type;
 

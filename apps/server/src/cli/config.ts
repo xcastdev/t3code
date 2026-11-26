@@ -190,6 +190,7 @@ const EnvServerConfig = Config.all({
 const RelayEnabledConfig = Config.Boolean("T3CODE_RELAY_ENABLED").pipe(Config.withDefault(false));
 
 const RelayForwardingConfig = Config.option(Config.String("T3CODE_RELAY_FORWARDING_CONFIG"));
+const RelayPushConfig = Config.option(Config.String("T3CODE_RELAY_PUSH_CONFIG"));
 
 const RelayPortConfig = Config.schema(RelayListenPort, "T3CODE_RELAY_PORT").pipe(
   Config.withDefault(0),
@@ -370,6 +371,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     ? normalizedFlags.relayEnabled.value
     : yield* RelayEnabledConfig;
   const relayForwardingConfig = relayEnabled ? yield* RelayForwardingConfig : Option.none<string>();
+  const relayPushConfig = relayEnabled ? yield* RelayPushConfig : Option.none<string>();
   const selfHostedRelay = relayEnabled
     ? {
         homeDirectory: path.join(baseDir, "relay"),
@@ -379,6 +381,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
         ...(Option.isSome(relayForwardingConfig)
           ? { forwardingConfigPath: relayForwardingConfig.value }
           : {}),
+        ...(Option.isSome(relayPushConfig) ? { pushConfigPath: relayPushConfig.value } : {}),
       }
     : undefined;
   const rawCwd = Option.getOrElse(normalizedFlags.cwd, () => process.cwd());

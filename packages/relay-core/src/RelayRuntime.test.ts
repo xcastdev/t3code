@@ -23,9 +23,10 @@ const makeHome = Effect.acquireRelease(
 const environmentA = EnvironmentId.make("environment-a");
 const environmentB = EnvironmentId.make("environment-b");
 
-// Older schemas predate the v5 notification tables.
-const dropNotificationTables =
-  "DROP TABLE relay_external_destinations; DROP TABLE relay_notification_receipts; DROP TABLE relay_diagnostics;";
+const dropPushTables =
+  "DROP TABLE relay_device_push; DROP TABLE relay_push_activities; DROP TABLE relay_push_android_cards;";
+// Older schemas predate the v6 push tables and v5 notification tables.
+const dropNotificationTables = `${dropPushTables} DROP TABLE relay_external_destinations; DROP TABLE relay_notification_receipts; DROP TABLE relay_diagnostics;`;
 
 function writeRelayDb<A>(home: string, update: (db: NodeSqlite.DatabaseSync) => A): A {
   const writer = new NodeSqlite.DatabaseSync(NodePath.join(home, "relay.sqlite"));
@@ -66,6 +67,7 @@ it.effect("keeps an isolated FULL-sync writer and stable identity across scoped 
     try {
       const tables = reader.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all();
       assert.deepEqual(tables.map(({ name }) => name).sort(), [
+        "relay_device_push",
         "relay_devices",
         "relay_diagnostics",
         "relay_environments",
@@ -74,6 +76,8 @@ it.effect("keeps an isolated FULL-sync writer and stable identity across scoped 
         "relay_hook_policies",
         "relay_identity",
         "relay_notification_receipts",
+        "relay_push_activities",
+        "relay_push_android_cards",
       ]);
       const persisted = reader.prepare("SELECT session_hash FROM relay_grants").get();
       assert.match(String(persisted?.session_hash), /^[a-f0-9]{64}$/u);
@@ -148,7 +152,7 @@ it.effect("adds v5 notification tables to a v4 relay without disturbing its auth
 
     yield* Effect.gen(function* () {
       const relay = yield* RelayRuntime.RelayRuntime;
-      assert.equal((yield* relay.localStatus()).schemaVersion, 5);
+      assert.equal((yield* relay.localStatus()).schemaVersion, 6);
       assert.deepEqual(
         (yield* relay.status(owner.credential)).environments.map((e) => e.environmentId),
         [environmentA],
@@ -169,10 +173,112 @@ it.effect("adds v5 notification tables to a v4 relay without disturbing its auth
         "relay_external_destinations",
         "relay_notification_receipts",
         "relay_diagnostics",
+        "relay_device_push",
+        "relay_push_activities",
       ]) {
         assert.include(names, table);
       }
-      assert.equal(reader.prepare("PRAGMA user_version").get()?.user_version, 5);
+      assert.equal(reader.prepare("PRAGMA user_version").get()?.user_version, 6);
+    });
+  }),
+);
+
+it.effect("upgrades a v5 relay to v6 push storage and keeps stored P3 registrations", () =>
+  Effect.gen(function* () {
+    const homeDirectory = yield* makeHome;
+    const layer = RelayRuntime.relayRuntimeLayer({ homeDirectory });
+    const deviceId = SelfHostedRelayDeviceId.make("device-a");
+    const { owner, device } = yield* Effect.gen(function* () {
+      const relay = yield* RelayRuntime.RelayRuntime;
+      const owner = yield* relay.bootstrapOwner();
+      const pairing = yield* relay.issuePairing(owner.credential, {
+        version: 1,
+        subject: { kind: "device", deviceId },
+        scope: { permissions: ["device.manageSelf"], environments: { kind: "all" } },
+        expiresAt: "2099-01-01T00:00:00.000Z",
+      });
+      const device = yield* relay.redeemPairing(pairing.credential);
+      yield* relay.registerDevice(device.credential, {
+        version: 1,
+        deviceId,
+        label: "Phone",
+        preferences: { notificationsEnabled: true, liveActivitiesEnabled: false },
+      });
+      return { owner, device };
+    }).pipe(Effect.provide(layer));
+    writeRelayDb(homeDirectory, (writer) => {
+      // The exact JSON a P3 relay wrote, without alert or environment preferences.
+      writer.prepare("UPDATE relay_devices SET registration_json = ? WHERE device_id = ?").run(
+        JSON.stringify({
+          version: 1,
+          deviceId,
+          label: "Phone",
+          preferences: { notificationsEnabled: true, liveActivitiesEnabled: false },
+          relayId: owner.relayId,
+        }),
+        deviceId,
+      );
+      writer.exec(`INSERT INTO relay_diagnostics (at, kind, environment_id) VALUES (1, 'publisher.accepted', 'environment-a');
+        ${dropPushTables}
+        ALTER TABLE relay_diagnostics DROP COLUMN device_id;
+        ALTER TABLE relay_diagnostics DROP COLUMN push_event;
+        PRAGMA user_version = 5`);
+    });
+
+    yield* Effect.gen(function* () {
+      const relay = yield* RelayRuntime.RelayRuntime;
+      assert.equal((yield* relay.localStatus()).schemaVersion, 6);
+      const stored = yield* relay.getDeviceRegistration(device.credential, deviceId);
+      assert.deepEqual(stored.preferences, {
+        notificationsEnabled: true,
+        liveActivitiesEnabled: false,
+        alerts: { approval: true, input: true, completion: true, failure: true },
+        environments: { kind: "all" },
+      });
+      assert.isUndefined(stored.push);
+      const registered = yield* relay.registerDevice(device.credential, {
+        version: 1,
+        deviceId,
+        label: "Phone",
+        preferences: stored.preferences,
+        push: {
+          platform: "android",
+          appId: "codes.t3.private",
+          apiLevel: 35,
+          notificationPermission: "granted",
+          fcmToken: "fcm-secret-token",
+        },
+      });
+      assert.deepEqual(registered.push, {
+        platform: "android",
+        appId: "codes.t3.private",
+        apiLevel: 35,
+        notificationPermission: "granted",
+        hasFcmToken: true,
+      });
+      assert.isFalse(JSON.stringify(registered).includes("fcm-secret-token"));
+    }).pipe(Effect.provide(layer));
+    writeRelayDb(homeDirectory, (reader) => {
+      const columns = reader
+        .prepare("PRAGMA table_info(relay_diagnostics)")
+        .all()
+        .map(({ name }) => String(name));
+      assert.includeMembers(columns, ["device_id", "push_event"]);
+      assert.equal(
+        reader.prepare("SELECT count(*) AS total FROM relay_diagnostics").get()?.total,
+        1,
+      );
+      assert.equal(
+        reader.prepare("SELECT fcm_token FROM relay_device_push").get()?.fcm_token,
+        "fcm-secret-token",
+      );
+      assert.notInclude(
+        String(
+          reader.prepare("SELECT registration_json FROM relay_devices").get()?.registration_json,
+        ),
+        "fcm-secret-token",
+      );
+      assert.equal(reader.prepare("PRAGMA user_version").get()?.user_version, 6);
     });
   }),
 );
@@ -496,6 +602,9 @@ it.effect("keeps device registration separate from administrator-controlled enti
         },
       });
       const admin = yield* relay.redeemPairing(administratorPairing.credential);
+      // The device learns its own subject at redemption; other subjects carry none.
+      assert.equal(device.deviceId, deviceId);
+      assert.notProperty(admin, "deviceId");
       const input = {
         version: 1,
         deviceId,
@@ -504,7 +613,16 @@ it.effect("keeps device registration separate from administrator-controlled enti
       } as const;
 
       const registration = yield* relay.registerDevice(device.credential, input);
-      assert.deepEqual(registration, { ...input, relayId: owner.relayId });
+      // Registrations without push fields decode with every alert on and no narrowing.
+      assert.deepEqual(registration, {
+        ...input,
+        preferences: {
+          ...input.preferences,
+          alerts: { approval: true, input: true, completion: true, failure: true },
+          environments: { kind: "all" },
+        },
+        relayId: owner.relayId,
+      });
       assert.equal(
         (yield* Effect.flip(
           relay.registerDevice(device.credential, { ...input, deviceId: otherDevice }),

@@ -37,6 +37,7 @@ import {
   registerLiveActivityPushToken,
   releaseAgentAwarenessRelayTokenProvider,
   setAgentAwarenessRelayTokenProvider,
+  setAgentAwarenessSelfHostedPrecedence,
   subscribeAgentAwarenessRegistrationStatus,
   updateAgentAwarenessRegistrationPreferences,
   type AgentAwarenessRegistrationError,
@@ -248,6 +249,63 @@ const runBackgroundOperations = Effect.fn("TestRemoteRegistration.runBackgroundO
         pending.resolve(exit);
       });
     }
+  },
+);
+
+function fakeHostedRelay(
+  client: Pick<ManagedRelay.ManagedRelayClient["Service"], "registerDevice" | "unregisterDevice">,
+) {
+  const unexpected = () => Effect.die("Unexpected relay request");
+  return Layer.succeed(
+    ManagedRelay.ManagedRelayClient,
+    ManagedRelay.ManagedRelayClient.of({
+      relayUrl: "https://relay.example.test",
+      listEnvironments: unexpected,
+      listDevices: unexpected,
+      getT3ChatLink: unexpected,
+      createT3ChatLinkRequest: unexpected,
+      unlinkT3Chat: unexpected,
+      createEnvironmentLinkChallenge: unexpected,
+      linkEnvironment: unexpected,
+      unlinkEnvironment: unexpected,
+      getEnvironmentStatus: unexpected,
+      connectEnvironment: unexpected,
+      registerLiveActivity: unexpected,
+      getAgentActivitySnapshot: unexpected,
+      resetTokenCache: Effect.void,
+      ...client,
+    }),
+  );
+}
+
+// Runs each queued runtime job on its own fiber, so a held relay request does not block others.
+const forkBackgroundOperations = Effect.fn("TestRemoteRegistration.forkBackgroundOperations")(
+  function* () {
+    const fibers: Array<Fiber.Fiber<unknown>> = [];
+    for (let pass = 0; pass < 3; pass++) {
+      yield* Effect.promise(() => Promise.resolve());
+      for (
+        let job = backgroundRuntime.pending.shift();
+        job;
+        job = backgroundRuntime.pending.shift()
+      ) {
+        const { operation, resolve } = job;
+        fibers.push(
+          yield* Effect.exit(
+            operation as Effect.Effect<
+              unknown,
+              AgentAwarenessRegistrationError,
+              ManagedRelay.ManagedRelayClient
+            >,
+          ).pipe(
+            Effect.tap((exit) => Effect.sync(() => resolve(exit))),
+            Effect.forkChild,
+          ),
+        );
+        pass = 0;
+      }
+    }
+    return fibers;
   },
 );
 
@@ -618,6 +676,92 @@ describe("makeRelayDeviceRegistrationRequest", () => {
       expect(getAgentAwarenessRegistrationStatus()).toBe("registered");
       expect(saveAgentAwarenessRegistrationRecord).not.toHaveBeenCalled();
     }).pipe(Effect.provide(layerRelayTest));
+  });
+
+  it.effect("yields to a self-hosted relay: unregisters from T3 Connect once and stops", () => {
+    Constants.expoConfig!.extra = { relay: { url: "https://relay.example.test/" } };
+    const registerDevice = vi.fn(() => Effect.succeed({ ok: true }));
+    const unregisterDevice = vi.fn(() => Effect.succeed({ ok: true }));
+    const relay = fakeHostedRelay({ registerDevice, unregisterDevice });
+    setAgentAwarenessSelfHostedPrecedence(true);
+    // Cloud auth usually arrives after the self-hosted account is read at app entry.
+    setAgentAwarenessRelayTokenProvider(() => Promise.resolve("clerk-token-user-a"), "user-a");
+    setAgentAwarenessSelfHostedPrecedence(true);
+    setAgentAwarenessRelayTokenProvider(() => Promise.resolve("clerk-token-user-a"), "user-a");
+
+    return Effect.gen(function* () {
+      yield* runBackgroundOperations();
+      yield* refreshAgentAwarenessRegistration();
+      expect(registerDevice).not.toHaveBeenCalled();
+      expect(unregisterDevice).toHaveBeenCalledOnce();
+      expect(clearAgentAwarenessRegistrationRecord).toHaveBeenCalled();
+
+      setAgentAwarenessSelfHostedPrecedence(false);
+      yield* runBackgroundOperations();
+      expect(registerDevice).toHaveBeenCalledOnce();
+    }).pipe(Effect.provide(relay));
+  });
+
+  it.effect("retries a failed T3 Connect unregistration on the next hosted refresh", () => {
+    Constants.expoConfig!.extra = { relay: { url: "https://relay.example.test/" } };
+    const unregisterDevice = vi
+      .fn<ManagedRelay.ManagedRelayClient["Service"]["unregisterDevice"]>()
+      .mockReturnValueOnce(
+        Effect.fail(
+          new ManagedRelay.ManagedRelayRequestFailedError({
+            action: "unregister relay mobile device",
+            cause: new Error("offline"),
+          }),
+        ),
+      )
+      .mockReturnValue(Effect.succeed({ ok: true }));
+    const relay = fakeHostedRelay({
+      registerDevice: () => Effect.die("hosted registration while self-hosted owns push"),
+      unregisterDevice,
+    });
+    setAgentAwarenessRelayTokenProvider(() => Promise.resolve("clerk-token-user-a"), "user-a");
+    setAgentAwarenessSelfHostedPrecedence(true);
+
+    return Effect.gen(function* () {
+      yield* runBackgroundOperations();
+      expect(unregisterDevice).toHaveBeenCalledOnce();
+      yield* refreshAgentAwarenessRegistration();
+      yield* runBackgroundOperations();
+      expect(unregisterDevice).toHaveBeenCalledTimes(2);
+      yield* refreshAgentAwarenessRegistration();
+      yield* runBackgroundOperations();
+      expect(unregisterDevice).toHaveBeenCalledTimes(2);
+    }).pipe(Effect.provide(relay));
+  });
+
+  it.effect("unregisters from T3 Connect only after an in-flight hosted registration lands", () => {
+    Constants.expoConfig!.extra = { relay: { url: "https://relay.example.test/" } };
+    const landed: Array<string> = [];
+    return Effect.gen(function* () {
+      const entered = yield* Deferred.make<void>();
+      const gate = yield* Deferred.make<void>();
+      const relay = fakeHostedRelay({
+        registerDevice: () =>
+          Deferred.succeed(entered, undefined).pipe(
+            Effect.andThen(Deferred.await(gate)),
+            Effect.andThen(Effect.sync(() => landed.push("register"))),
+            Effect.as({ ok: true }),
+          ),
+        unregisterDevice: () =>
+          Effect.sync(() => landed.push("unregister")).pipe(Effect.as({ ok: true })),
+      });
+      yield* Effect.gen(function* () {
+        setAgentAwarenessRelayTokenProvider(() => Promise.resolve("clerk-token-user-a"), "user-a");
+        const first = yield* forkBackgroundOperations();
+        yield* Deferred.await(entered);
+        setAgentAwarenessSelfHostedPrecedence(true);
+        yield* Effect.forEach(yield* forkBackgroundOperations(), Fiber.join);
+        yield* Deferred.succeed(gate, undefined);
+        yield* Effect.forEach(first, Fiber.join);
+        yield* Effect.forEach(yield* forkBackgroundOperations(), Fiber.join);
+      }).pipe(Effect.provide(relay));
+      expect(landed).toEqual(["register", "unregister"]);
+    });
   });
 
   it.effect("continues queued device registration after a failed auth lookup", () => {

@@ -20,6 +20,7 @@ import {
   SelfHostedRelayHookPolicyV1,
   SelfHostedRelayHookTarget,
 } from "@t3tools/contracts/selfHostedRelayHooks";
+import { RelayPush } from "@t3tools/relay-core/RelayPush";
 import { RelayRuntime } from "@t3tools/relay-core/RelayRuntime";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
@@ -28,6 +29,7 @@ import type * as HttpBody from "effect/http/HttpBody";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 const prefix = "/api/self-hosted-relay/v1";
@@ -149,6 +151,13 @@ const route = <R>(
     Effect.flatMap(RelayRuntime, (relay) => handle(relay, credential)),
   );
 
+// Without a push manifest RelayPush is absent and nothing is deliverable.
+const withPushDeliverable = (registration: SelfHostedRelayDeviceRegistration) =>
+  Effect.map(Effect.serviceOption(RelayPush), (push) => ({
+    ...registration,
+    pushDeliverable: Option.isSome(push) && push.value.deliverable(registration.push),
+  }));
+
 export const layer = (onHookPolicyChanged: Effect.Effect<void> = Effect.void) =>
   Layer.mergeAll(
     route("GET", "/status", (relay, credential) =>
@@ -225,12 +234,14 @@ export const layer = (onHookPolicyChanged: Effect.Effect<void> = Effect.void) =>
     route("GET", "/devices/:deviceId", (relay, credential) =>
       readPath(SelfHostedRelayRevokeDeviceInput).pipe(
         Effect.flatMap(({ deviceId }) => relay.getDeviceRegistration(credential, deviceId)),
+        Effect.flatMap(withPushDeliverable),
         Effect.flatMap(json(SelfHostedRelayDeviceRegistration)),
       ),
     ),
     route("POST", "/devices", (relay, credential) =>
       readJson(SelfHostedRelayRegisterDeviceInput).pipe(
         Effect.flatMap((input) => relay.registerDevice(credential, input)),
+        Effect.flatMap(withPushDeliverable),
         Effect.flatMap(json(SelfHostedRelayDeviceRegistration)),
       ),
     ),
