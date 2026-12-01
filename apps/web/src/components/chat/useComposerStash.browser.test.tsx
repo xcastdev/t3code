@@ -1,10 +1,11 @@
-import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, PluginId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { dismissContextMenu, showContextMenuFallback } from "../../contextMenuFallback";
 import { useAttachmentUploadStore } from "../../lib/attachmentUploadQueue";
+import { pluginReferenceContextRecord } from "../../lib/composerContextRecords";
 import { removeLocalStorageItem } from "../../hooks/useLocalStorage";
 import { isMacPlatform } from "../../lib/utils";
 import {
@@ -230,6 +231,43 @@ it("moves an edited queued message to the stash and ends the edit", async () => 
   });
   expect(onMovedToStash).toHaveBeenCalledTimes(1);
   expect(promptRef.current).toBe("");
+});
+
+it("keeps a plugin reference attached to an edited queued message when stashing it", async () => {
+  const target = DraftId.make("stash-queued-edit-plugin");
+  using _draft = {
+    [Symbol.dispose]: () => useComposerDraftStore.getState().clearComposerContent(target),
+  };
+  using _stash = {
+    [Symbol.dispose]: () => {
+      writePromptStashStorageForTest("");
+      removeLocalStorageItem(PROMPT_STASH_STORAGE_KEY);
+    },
+  };
+  const capture = pluginReferenceContextRecord({
+    environmentId: EnvironmentId.make("stash-env"),
+    pluginId: PluginId.make("request-inspector"),
+    pluginName: "Request Inspector",
+    label: "POST /login 500",
+    locator: { requestId: "42" },
+    snapshot: "HTTP/1.1 500",
+  });
+  useComposerDraftStore.getState().addPluginReferences(target, [capture]);
+  const promptRef = { current: useComposerDraftStore.getState().getComposerDraft(target)!.prompt };
+  const onMovedToStash = vi.fn();
+  await using _screen = await render(
+    <Harness
+      input={queuedEditInput(target, promptRef, { canMoveToStash: true, onMovedToStash })}
+    />,
+  );
+
+  await act(pressStashShortcut);
+
+  await vi.waitFor(() => {
+    expect(usePromptStashStore.getState().entries).toHaveLength(1);
+  });
+  expect(usePromptStashStore.getState().entries[0]?.records).toEqual([capture]);
+  expect(onMovedToStash).toHaveBeenCalledTimes(1);
 });
 
 it("leaves an edited queued message alone when the stash cannot hold all of it", async () => {

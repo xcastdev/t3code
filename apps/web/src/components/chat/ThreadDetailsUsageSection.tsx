@@ -119,15 +119,7 @@ function UsageBarRow(props: {
           <Link
             to="/usage"
             aria-describedby={props.description.length > 0 ? descriptionId : undefined}
-            aria-label={
-              props.resetsIn
-                ? gt("{label}: {left}% left, resets in {resetsIn}", {
-                    label: props.label,
-                    left: props.left,
-                    resetsIn: props.resetsIn,
-                  })
-                : gt("{label}: {left}% left", { label: props.label, left: props.left })
-            }
+            aria-label={props.title}
             className="group -mx-1.5 flex flex-col gap-1 rounded-md px-1.5 py-0.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]"
           />
         }

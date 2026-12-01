@@ -385,14 +385,15 @@ description and the tooltip come from one list. The preservation audit reviewed 
 lines as 32 ported and 23 noise. Every flagged translation key is present in the merged
 catalogs; the rest are count artifacts where both sides reformatted the same union.
 
-Git did not mark five breaks. Upstream's Codex goal resume passed `dispatchCommandWithReceipt`
-arguments by position, which the fork's added owner-deadline and exact-stop parameters
-shifted. Upstream's workflow run panel passed terminal props the fork's right panel no
-longer has. Four tests and test helpers needed the other side's new `RunAdmission`,
-`SourceControlDrivers`, `laysOutFolder` or `interruptRunFollowingRestart`. Upstream's
-second Mod+T test assumed an empty right panel shows the Add menu; in the fork it shows
-the launcher rail, so the test keeps a tab open, and it fails without upstream's guard.
-Upstream removed the sidebar card's hover pin button, and the fork's other row call follows.
+Git did not mark five breaks. Upstream's restart interrupt for workflow deadlines
+(`4d1ac6e92b`) passed `dispatchCommandWithReceipt` arguments by position, which the fork's
+added owner-deadline and exact-stop parameters shifted. Upstream's workflow run panel
+passed terminal props the fork's right panel no longer has. Four tests and test helpers
+needed the other side's new `RunAdmission`, `SourceControlDrivers`, `laysOutFolder` or
+`interruptRunFollowingRestart`. Upstream's second Mod+T test assumed an empty right panel
+shows the Add menu; in the fork it shows the launcher rail, so the test keeps a tab open,
+and it fails without upstream's guard. Upstream removed the sidebar card's hover pin
+button, and the fork's other row call follows.
 
 The merged contracts keep the `t3_catalog` reservation, which also covers upstream's new
 MCP OAuth settings. The model-visible tool list grows 426 bytes to 108,881, all from
@@ -407,6 +408,16 @@ with five skipped, and contracts 307. Provider packages pass 1,729 of 1,731. Orc
 passes all 3,917 tests, and the rest of the server passes 8,503 of 8,521 with 17 skipped.
 The four failures (upward file preview drag, ACP Registry readiness, OpenCode in-place
 upgrade, background Git fetch) fail identically on the pre-merge fork. No paid eval ran.
+
+### Adversarial review (2026-12-01)
+
+Independent adversarial audits by Claude Opus 5.5 and Codex GPT-6.2 Sol found no lost
+change on either side. Sol found one interaction: upstream lets Mod+S move an edited
+queued reply to the stash, and the fork lets a plugin reference attach to that edit, but
+the stash kept only the reference's token. The stash now saves the draft's plugin
+references, which also fixes stashing an ordinary prompt that holds one, and a browser
+test covers it. Opus found that usage bars announced the reset twice; the label now gives
+only the room left, and the description carries the reset time.
 
 ### Integration through `4faed2aec0` (2026-11-30)
 
