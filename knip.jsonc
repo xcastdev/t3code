@@ -71,6 +71,8 @@
         "src/claude-history-worker.ts!",
         // The controlled-upgrade fixture is an opt-in CLI, not an imported module.
         "src/testUtils/runControlledUpgradeFixture.ts",
+        // Regenerates the hosted-Connect upgrade fixture; run by hand, never imported.
+        "src/upgrade/fixtures/*/generate.ts",
         "scripts/cli.ts",
         "scripts/fetch-expo-schema.ts",
         "scripts/probe-claude-fork-local-rollback-replay.ts",
@@ -174,6 +176,11 @@
     "packages/*": {
       // These workspace packages are private to this monorepo.
       "includeEntryExports": true,
+    },
+    "packages/client-runtime": {
+      "includeEntryExports": true,
+      // Regenerates the hosted-Connect upgrade fixture; run by hand, never imported.
+      "entry": ["src/connection/fixtures/*/generate.ts"],
     },
     "packages/effect-acp": {
       "includeEntryExports": true,

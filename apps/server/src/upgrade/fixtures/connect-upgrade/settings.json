@@ -1,0 +1,13 @@
+{
+  "externalNotifications": {
+    "destinations": [
+      {
+        "id": "home",
+        "name": "Home",
+        "kind": "home-assistant",
+        "enabled": true,
+        "webhookUrl": "https://homeassistant.example.invalid/api/webhook/fixture"
+      }
+    ]
+  }
+}

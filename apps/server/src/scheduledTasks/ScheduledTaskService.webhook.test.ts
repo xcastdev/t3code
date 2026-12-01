@@ -1,5 +1,15 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Crypto has no createHmac.
 import * as NodeCrypto from "node:crypto";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- The upgrade fixture is a SQL dump loaded into a temporary file.
+import * as NodeFS from "node:fs";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Temporary database directory.
+import * as NodeOS from "node:os";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Fixture paths.
+import * as NodePath from "node:path";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Loads the fixture dump.
+import * as NodeSqlite from "node:sqlite";
+
+import * as NodeServices from "@effect/platform-node/NodeServices";
 
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
@@ -16,6 +26,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as EffectScheduler from "effect/Scheduler";
 import * as Schema from "effect/Schema";
@@ -190,6 +201,7 @@ const withService = <A, E>(
     readonly gateForTask?: (input: LaunchInput) => Deferred.Deferred<void> | undefined;
     readonly relayHookBaseUrl?: string;
     readonly selfHostedRelayHookBaseUrl?: string;
+    readonly retiredHostedHooks?: { readonly baseUrl: string | null; readonly closedAt: number };
     readonly sql?: SqlClient.SqlClient;
     readonly workers?: Map<string, Effect.Effect<void>>;
     readonly policy?: ManagedPolicyDocument;
@@ -272,7 +284,12 @@ const withService = <A, E>(
         Effect.succeed({
           relayHookBaseUrl: options.relayHookBaseUrl ?? null,
           selfHostedRelayHookBaseUrl: options.selfHostedRelayHookBaseUrl ?? null,
+          retiredHostedHooks: options.retiredHostedHooks ?? null,
         }),
+      ),
+      Layer.succeed(
+        ScheduledTaskService.ScheduledTaskHostedHookRetirement,
+        Effect.succeed(Option.fromNullishOr(options.retiredHostedHooks)),
       ),
       ManagedPolicy.layerTest(options.policy),
     );
@@ -400,6 +417,178 @@ it.effect("adds the configured self-hosted URL only for opted-in tasks", () =>
     },
   ),
 );
+
+const RETIRED_HOOK_BASE = "https://relay.example.com/v1/hooks/0123456789abcdef";
+
+it.effect("retired T3 Connect hooks move senders to the relay or direct URL", () =>
+  withService(
+    ({ service }) =>
+      Effect.gen(function* () {
+        const { task } = yield* service.upsert(yield* webhookTaskInput());
+        const token = task.webhook!.path.split("/").at(-1);
+        assert.isNull(task.webhook?.url);
+        assert.isUndefined(task.webhook?.relayUrl);
+        assert.equal(
+          task.webhook?.retiredUrl,
+          `${RETIRED_HOOK_BASE}/scheduled-task%3Ahook/${token}`,
+        );
+        const relayed = yield* service.upsert(
+          yield* webhookTaskInput({ schedule: { type: "webhook", relayEnabled: true } }),
+        );
+        assert.isNull(relayed.task.webhook?.url);
+        assert.equal(
+          relayed.task.webhook?.relayUrl,
+          `https://hooks.example.com/api/hooks/environment%3Aone/scheduled-task%3Ahook/${token}`,
+        );
+        assert.equal(relayed.task.webhook?.retiredUrl, task.webhook?.retiredUrl);
+
+        yield* TestClock.adjust("2 minutes");
+        const later = yield* service.upsert(yield* webhookTaskInput({ id: "scheduled-task:new" }));
+        assert.isUndefined(later.task.webhook?.retiredUrl, "a newer task never had the old URL");
+      }),
+    {
+      relayHookBaseUrl: RETIRED_HOOK_BASE,
+      selfHostedRelayHookBaseUrl: "https://hooks.example.com/api/hooks/environment%3Aone",
+      retiredHostedHooks: { baseUrl: RETIRED_HOOK_BASE, closedAt: 60_000 },
+    },
+  ),
+);
+
+it.effect("retired T3 Connect refuses new hosted deliveries and drains earlier ones once", () =>
+  Effect.gen(function* () {
+    const closedAt = DateTime.add(yield* DateTime.now, { minutes: 10 });
+    // Within five minutes of the cutover still counts as before it (clock skew).
+    const before = DateTime.formatIso(DateTime.add(closedAt, { minutes: 4 }));
+    const after = DateTime.formatIso(DateTime.add(closedAt, { minutes: 5 }));
+    yield* TestClock.adjust("20 minutes");
+    yield* withService(
+      ({ service, launches, sql }) =>
+        Effect.gen(function* () {
+          const { task } = yield* service.upsert(
+            yield* webhookTaskInput({ schedule: { type: "webhook", relayEnabled: true } }),
+          );
+          const hosted = (relayDeliveryId: string, receivedAt?: string) =>
+            requestFor(task, {
+              relayDeliveryId,
+              relaySource: "hosted",
+              ...(receivedAt === undefined ? {} : { receivedAt }),
+            });
+
+          // A leftover tunnel's request whose hosted proof no longer verifies arrives as direct.
+          const unverified = requestFor(task, {
+            headers: { "x-t3-relay-delivery": "stale-proof", "x-t3-relay-delivery-id": "x" },
+          });
+          for (const refused of [hosted("new", after), hosted("unstamped"), unverified]) {
+            assert.deepEqual(yield* service.triggerWebhook(refused), { _tag: "hosted_retired" });
+          }
+          assert.equal(yield* Queue.size(launches), 0);
+          assert.isEmpty(yield* sql`SELECT 1 FROM scheduled_task_webhook_relay_receipts`);
+
+          const held = yield* service.triggerWebhook(hosted("held", before));
+          assert.deepInclude(held, { _tag: "accepted", outcome: "accepted" });
+          yield* Queue.take(launches);
+          // The hosted relay retries until it sees an answer; the retry replays it.
+          assert.deepEqual(yield* service.triggerWebhook(hosted("held", after)), held);
+
+          // A delivery the environment admitted before the upgrade keeps its outcome.
+          const deliveryId = ScheduledTaskWebhookDeliveryId.make("delivery:relay:legacy");
+          const now = DateTime.formatIso(yield* DateTime.now);
+          yield* sql`INSERT INTO scheduled_task_webhook_deliveries
+            (delivery_id, task_id, received_at, method, query, headers_json, body, body_bytes,
+             body_truncated, outcome, signature_verified, missing_fields_json)
+            VALUES (${deliveryId}, ${task.id}, ${now}, 'POST', '', '{}', '{}', 2, 0, 'filtered', 0, '[]')`;
+          assert.deepEqual(yield* service.triggerWebhook(hosted("legacy", after)), {
+            _tag: "accepted",
+            outcome: "filtered",
+            deliveryId,
+          });
+          assert.equal(yield* Queue.size(launches), 0);
+
+          const own = yield* service.triggerWebhook(
+            requestFor(task, { relayDeliveryId: "own", relaySource: "self-hosted" }),
+          );
+          assert.deepInclude(own, { _tag: "accepted", outcome: "accepted" });
+          yield* Queue.take(launches);
+        }),
+      {
+        retiredHostedHooks: {
+          baseUrl: RETIRED_HOOK_BASE,
+          closedAt: DateTime.toEpochMillis(closedAt),
+        },
+      },
+    );
+  }),
+);
+
+it.effect("a database from the last Connect build drains its hosted deliveries once", () => {
+  const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-connect-drain-"));
+  const dbPath = NodePath.join(directory, "statev2.sqlite");
+  const db = new NodeSqlite.DatabaseSync(dbPath);
+  db.exec(
+    NodeFS.readFileSync(
+      NodePath.join(import.meta.dirname, "../upgrade/fixtures/connect-upgrade/statev2.sql"),
+      "utf8",
+    ),
+  );
+  db.close();
+  const closedAt = Date.parse("2026-12-01T00:00:00.000Z");
+  return Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse("2026-12-01T12:00:00.000Z"));
+    const sql = yield* SqlClient.SqlClient;
+    yield* withService(
+      ({ service, launches }) =>
+        Effect.gen(function* () {
+          const task = {
+            id: "scheduled-task:hosted-hook",
+            webhook: { path: "/api/hooks/scheduled-task%3Ahook/hosted-token-0001" },
+          };
+          const hosted = (relayDeliveryId: string, receivedAt: string) =>
+            requestFor(task, {
+              relayDeliveryId,
+              relaySource: "hosted",
+              relayIssuer: "https://relay.connect.invalid",
+              receivedAt,
+            });
+          const after = "2026-12-01T06:00:00.000Z";
+
+          const legacy: ScheduledTaskService.WebhookTriggerResult = {
+            _tag: "accepted",
+            outcome: "filtered",
+            deliveryId: ScheduledTaskWebhookDeliveryId.make("delivery:relay:hosted-legacy-1"),
+          };
+          const receipt: ScheduledTaskService.WebhookTriggerResult = { _tag: "not_found" };
+          const held = hosted("held-1", "2026-11-30T23:00:00.000Z");
+          for (let attempt = 0; attempt < 2; attempt++) {
+            assert.deepEqual(
+              yield* service.triggerWebhook(hosted("hosted-legacy-1", after)),
+              legacy,
+            );
+            assert.deepEqual(
+              yield* service.triggerWebhook(hosted("hosted-receipt-1", after)),
+              receipt,
+            );
+            assert.deepInclude(yield* service.triggerWebhook(held), {
+              _tag: "accepted",
+              outcome: "accepted",
+            });
+          }
+          yield* Queue.take(launches);
+          assert.deepEqual(yield* service.triggerWebhook(hosted("new-1", after)), {
+            _tag: "hosted_retired",
+          });
+          assert.equal(yield* Queue.size(launches), 0);
+        }),
+      {
+        sql,
+        retiredHostedHooks: { baseUrl: RETIRED_HOOK_BASE, closedAt },
+      },
+    );
+  }).pipe(
+    Effect.provide(SqlitePersistence.layerFromPath(dbPath)),
+    Effect.provide(NodeServices.layer),
+    Effect.ensuring(Effect.sync(() => NodeFS.rmSync(directory, { recursive: true, force: true }))),
+  );
+});
 
 it.effect("answers not found for a wrong token or unknown hook without logging", () =>
   withService(({ service }) =>

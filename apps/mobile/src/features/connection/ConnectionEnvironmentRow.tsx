@@ -7,6 +7,7 @@ import { type EnvironmentId, resolveEnvironmentMachineKind } from "@t3tools/cont
 import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
+import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
@@ -58,13 +59,15 @@ export function ConnectionEnvironmentRow(props: {
   const presentation = useAtomValue(
     environmentPresentations.presentationAtom(props.environment.environmentId),
   );
-  const canRetry = presentation !== null && hasSavedBearerRoute(presentation.entry);
+  const gt = useGT();
+  const needsRepair = presentation?.entry.connectRepairRequired === true;
+  const canRetry = presentation !== null && !needsRepair && hasSavedBearerRoute(presentation.entry);
   const { diagnosis, state: connectionState } = useConnectionDiagnosis(
     props.environment.environmentId,
     presentation,
   );
-  const enabled = props.environment.isEnabled && !unsupported;
-  const statusLabel = connectionStatusLabel(props.environment);
+  const enabled = props.environment.isEnabled && !unsupported && !needsRepair;
+  const statusLabel = needsRepair ? gt("Needs re-pair") : connectionStatusLabel(props.environment);
   const statusTraceId = enabled ? props.environment.connectionErrorTraceId : null;
   const hasConnectionFailure = enabled && props.environment.connectionError !== null;
   const freeze = enabled
@@ -167,7 +170,7 @@ export function ConnectionEnvironmentRow(props: {
         <ThemedSwitch
           accessibilityLabel={`Enable ${props.environment.environmentLabel}`}
           style={{ alignSelf: "center" }}
-          disabled={unsupported && !canRetry}
+          disabled={needsRepair || (unsupported && !canRetry)}
           onValueChange={(next) => props.onSetEnabled(props.environment.environmentId, next)}
           value={enabled}
         />

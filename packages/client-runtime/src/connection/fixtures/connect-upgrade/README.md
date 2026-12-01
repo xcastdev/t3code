@@ -1,0 +1,3 @@
+Client connection stores as the last build with hosted T3 Connect left them: the shared catalog (web IndexedDB, mobile SecureStore, desktop plaintext), desktop's encrypted envelope and legacy registry, and mobile's legacy `connections[]` blob.
+All values are synthetic, and desktop's encryption is the tests' `encrypted:` stand-in for safeStorage. Regenerate from `packages/client-runtime` with `node src/connection/fixtures/connect-upgrade/generate.ts`, but only on a build that still has hosted Connect.
+Tests in client-runtime, web, desktop and mobile load these files as they are, so they keep proving upgrades after the Connect code is gone.

@@ -1,6 +1,10 @@
 {
   "75b1087111691dd9": "échec de l’envoi",
   "a6bf016e387cffcd": "Impossible de confirmer le téléversement de « {filename} ». Retirez la pièce jointe pour continuer.",
+  "52f1d5f65608f4b2": "Nouvel appairage requis",
+  "2b681afc72ee6cec": "Appairé via T3 Connect, que cette app n’utilise plus. Appairez-le à nouveau pour continuer à l’utiliser.",
+  "3f60f6b330eadfbc": "Appairer directement",
+  "6ff1ebd2fe77239a": "Utiliser un relais",
   "d2e6b01ab7e11bf4": "Home Assistant",
   "23e6411e1450c7d5": "Notifications externes",
   "c614af97024a1eb8": "Choisissez où cet environnement envoie ses notifications et quels événements chaque destination reçoit.",
@@ -179,5 +183,6 @@
   "54b188d65247e42f": "Labs",
   "f41ea186c275b56e": "À propos",
   "2a546119bf3879ee": "Archives",
+  "28abce5c7d97b77b": "L’URL T3 Connect {retiredUrl} n’accepte plus de livraisons. Passez les expéditeurs qui l’utilisent encore à l’URL ci-dessus.",
   "6ff7edf49c056bb2": "Choisissez une adresse"
 }

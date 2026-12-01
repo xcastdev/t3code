@@ -58,6 +58,8 @@ export interface ConnectionCatalogEntry {
   readonly enabled: boolean;
   readonly unsupportedReason?: string;
   readonly serverUpdateRequired?: boolean;
+  /** Only hosted T3 Connect reached this environment; pair it again to use it. */
+  readonly connectRepairRequired?: true;
 }
 
 export class BearerConnectionCredential extends Schema.TaggedClass<BearerConnectionCredential>()(

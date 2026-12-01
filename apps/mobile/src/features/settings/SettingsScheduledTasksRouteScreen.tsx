@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -1349,6 +1350,7 @@ function WebhookScheduleDetails({
   readonly signatureConfigured: boolean;
   readonly disabled: boolean;
 }) {
+  const gt = useGT();
   const [rotating, setRotating] = useState(false);
   const rotate = useAtomCommand(serverEnvironment.rotateScheduledTaskWebhookToken, {
     label: "scheduled task rotate webhook token",
@@ -1387,6 +1389,14 @@ function WebhookScheduleDetails({
           </Pressable>
           {resolved.note !== null ? (
             <Text className="text-sm text-foreground-muted">{resolved.note}</Text>
+          ) : null}
+          {resolved.retiredUrl !== null ? (
+            <Text className="text-sm text-warning-foreground" selectable>
+              {gt(
+                "The T3 Connect URL {retiredUrl} no longer accepts deliveries. Update senders that still use it to the URL above.",
+                { retiredUrl: resolved.retiredUrl },
+              )}
+            </Text>
           ) : null}
           <Button
             label={rotating ? "Rotating…" : "Rotate URL"}

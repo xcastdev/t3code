@@ -38,6 +38,15 @@ connection. Pull request diffs and provider settings keep working after the
 previous credential expires. A failed renewal affects that request; it does not
 disconnect an otherwise healthy conversation.
 
+### Builds without T3 Connect
+
+A build without T3 Connect keeps every saved environment. One you reached only
+through T3 Connect shows **Needs re-pair**: choose **Pair directly** to pair it
+over the LAN, Tailscale, or another address, or **Use a relay** to connect it
+through your own relay in **Settings → Relay**. Environments with a direct route
+keep using it. An older app still connects to an updated host over direct routes;
+for relay access, update the app.
+
 ### Approve new devices
 
 By default, any device signed in to your T3 Connect account can open a linked

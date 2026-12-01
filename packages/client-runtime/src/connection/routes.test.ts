@@ -13,6 +13,7 @@ import {
   connectionRouteId,
   connectionRouteKind,
   connectionRouteLabel,
+  connectionRoutes,
   credentialConnectionId,
   insertRoute,
   entryWithRoutes,
@@ -25,6 +26,7 @@ import {
   sendsTokenInClear,
   upsertRoute,
   usableRoutes,
+  withoutHostedConnect,
 } from "./routes.ts";
 
 const ENVIRONMENT_ID = EnvironmentId.make("environment-1");
@@ -137,6 +139,40 @@ describe("connection routes", () => {
     expect(pendingRouteOrder(dragged, ["tailnet", "lan"])).toBeNull();
     expect(pendingRouteOrder(dragged, ["lan", "public"])).toBeNull();
     expect(pendingRouteOrder(dragged, ["lan", "tailnet", "public"])).toBeNull();
+  });
+
+  it("without hosted Connect, keeps direct routes and asks to re-pair a Connect-only host", () => {
+    const entry = (routes: ReadonlyArray<ConnectionRoute>): ConnectionCatalogEntry =>
+      entryWithRoutes(
+        { target: RELAY.target, profile: Option.none(), enabled: true, serverUpdateRequired: true },
+        routes,
+      );
+    const mixed = withoutHostedConnect(entry([LAN, RELAY]));
+    expect(connectionRoutes(mixed)).toEqual([LAN]);
+    expect(mixed.connectRepairRequired).toBeUndefined();
+
+    const signed = learned("signed", "https://desk.example.com/");
+    const connectOnly = withoutHostedConnect(
+      entry([
+        RELAY,
+        {
+          target: signed.target,
+          profile: Option.map(
+            signed.profile,
+            (profile) =>
+              new BearerConnectionProfile({
+                ...(profile as BearerConnectionProfile),
+                authorization: "t3-connect",
+              }),
+          ),
+        },
+      ]),
+    );
+    expect(connectionRoutes(connectOnly)).toHaveLength(2);
+    expect(connectOnly).toMatchObject({ connectRepairRequired: true, enabled: true });
+    expect(connectOnly.unsupportedReason).toBeDefined();
+    // Updating a host needs a route to it, so a Connect-only host never offers the update path.
+    expect(connectOnly.serverUpdateRequired).toBeUndefined();
   });
 });
 

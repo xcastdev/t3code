@@ -13,6 +13,7 @@ import * as Stream from "effect/Stream";
 import { afterEach, vi } from "vite-plus/test";
 
 import * as ConnectionStorage from "./storage";
+import connectUpgradeCatalog from "../../../../packages/client-runtime/src/connection/fixtures/connect-upgrade/catalog.json" with { type: "json" };
 
 const emptyCatalog = {
   schemaVersion: 1,
@@ -45,6 +46,29 @@ describe("ConnectionStorage.makeCatalogStore", () => {
       expect(quarantined).toEqual(["{not-json"]);
       expect(writes).toHaveLength(1);
       expect(decodeCatalog(writes[0]!)).toEqual(emptyCatalog);
+    }),
+  );
+
+  it.effect("reads the catalog the last T3 Connect build saved", () =>
+    Effect.gen(function* () {
+      const quarantined: string[] = [];
+      const store = yield* ConnectionStorage.makeCatalogStore({
+        read: Effect.succeed(JSON.stringify(connectUpgradeCatalog)),
+        write: () => Effect.void,
+        quarantine: (raw) => Effect.sync(() => quarantined.push(raw)),
+      });
+
+      const catalog = yield* store.read;
+      expect(quarantined).toEqual([]);
+      expect(new Set(catalog.targets.map((target) => target.environmentId))).toEqual(
+        new Set([
+          "environment-direct",
+          "environment-connect",
+          "environment-mixed",
+          "environment-ssh",
+        ]),
+      );
+      expect(catalog.credentials).toHaveLength(3);
     }),
   );
 

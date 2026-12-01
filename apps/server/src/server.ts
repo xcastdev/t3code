@@ -206,6 +206,7 @@ import * as McpOAuth from "./auth/McpOAuth.ts";
 import * as McpOAuthHttp from "./auth/mcpOAuthHttp.ts";
 import {
   relayHookBaseUrl,
+  ScheduledTaskHostedHookRetirement,
   ScheduledTaskWebhookOrigin,
 } from "./scheduledTasks/ScheduledTaskService.ts";
 import {
@@ -222,6 +223,7 @@ import * as ConnectReachability from "./cloud/ConnectReachability.ts";
 import { pendingServiceUpdateExists } from "./cloud/updateHandoff.ts";
 import * as RelayTracing from "./cloud/relayTracing.ts";
 import * as CloudManagedEndpointRuntime from "./cloud/ManagedEndpointRuntime.ts";
+import * as HostedConnectRetirement from "./upgrade/HostedConnectRetirement.ts";
 import * as RelayClientLedger from "./cloud/RelayClientLedger.ts";
 import {
   MANAGED_TUNNEL_FIRST_REGISTRATION_JITTER,
@@ -703,12 +705,20 @@ const layerCloudManagedEndpointRuntime = Layer.mergeAll(
   ),
 );
 
-const layerScheduledTaskWebhookOrigin = Layer.effect(
-  ScheduledTaskWebhookOrigin,
+const layerScheduledTaskWebhookOrigin = Layer.effectContext(
   Effect.gen(function* () {
     const secrets = yield* ServerSecretStore.ServerSecretStore;
     const selfHostedRelayHookBaseUrl = yield* SelfHostedRelayConnector.SelfHostedRelayHookBaseUrl;
-    return Effect.gen(function* () {
+    const retirement = (yield* HostedConnectRetirement.HostedConnectRetirement).retiredHooks;
+    const origin = Effect.gen(function* () {
+      const retiredHostedHooks = yield* retirement;
+      if (Option.isSome(retiredHostedHooks)) {
+        return {
+          relayHookBaseUrl: null,
+          selfHostedRelayHookBaseUrl,
+          retiredHostedHooks: retiredHostedHooks.value,
+        };
+      }
       const [relayUrl, tunnelConfig] = yield* Effect.all([
         secrets.get(RELAY_URL_SECRET),
         secrets.get(CLOUD_ENDPOINT_RUNTIME_CONFIG),
@@ -725,7 +735,16 @@ const layerScheduledTaskWebhookOrigin = Layer.effect(
         }),
       };
     });
+    return Context.make(ScheduledTaskWebhookOrigin, origin).pipe(
+      Context.add(ScheduledTaskHostedHookRetirement, retirement),
+    );
   }),
+).pipe(
+  Layer.provide(
+    HostedConnectRetirement.layer({
+      hostedConnectRemoved: HostedConnectRetirement.HOSTED_CONNECT_REMOVED,
+    }).pipe(Layer.provide(ServerSecretStore.layer)),
+  ),
 );
 
 const layerMcpCatalogRuntime = McpCatalogApplicationService.layer.pipe(

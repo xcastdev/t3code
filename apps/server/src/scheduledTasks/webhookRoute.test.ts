@@ -135,6 +135,18 @@ const post = (
 ) => new Request(`http://env.local${path}`, { method: "POST", body, headers });
 
 describe("webhook route", () => {
+  it("answers a retired T3 Connect delivery with 410 and its outcome", async () => {
+    const { handler, dispose } = handlerFor(() => Effect.succeed({ _tag: "hosted_retired" }));
+    try {
+      const response = await handler(post("/api/hooks/id/tok", "{}"));
+      expect(response.status).toBe(410);
+      expect(response.headers.get("x-t3-hook-outcome")).toBe("hosted_retired");
+      expect(await response.json()).toMatchObject({ error: "hosted_hook_retired" });
+    } finally {
+      await dispose();
+    }
+  });
+
   it("rejects missing or invalid self-hosted proof without calling the task service", async () => {
     let calls = 0;
     const { handler, dispose } = handlerFor(() => {

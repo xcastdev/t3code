@@ -242,6 +242,58 @@ describe("DesktopConnectionCatalogStore", () => {
     ),
   );
 
+  it.effect("reads the stores the last T3 Connect build left behind", () =>
+    Effect.gen(function* () {
+      const fixture = (name: string) =>
+        Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
+          fileSystem.readFileString(
+            `${import.meta.dirname}/../../../../packages/client-runtime/src/connection/fixtures/connect-upgrade/${name}`,
+          ),
+        );
+      const catalog = (yield* fixture("catalog.json")).trim();
+      const envelope = yield* fixture("desktop-connection-catalog.json");
+      const registry = yield* fixture("desktop-saved-environments.json");
+
+      yield* withStore(
+        Effect.gen(function* () {
+          const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+          const environment = yield* DesktopEnvironment.DesktopEnvironment;
+          const fileSystem = yield* FileSystem.FileSystem;
+          yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true });
+          yield* fileSystem.writeFileString(
+            `${environment.stateDir}/connection-catalog.json`,
+            envelope,
+          );
+          assert.deepStrictEqual(yield* store.get, Option.some(catalog));
+        }),
+      );
+
+      yield* withStore(
+        Effect.gen(function* () {
+          const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+          const environment = yield* DesktopEnvironment.DesktopEnvironment;
+          const fileSystem = yield* FileSystem.FileSystem;
+          yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true });
+          yield* fileSystem.writeFileString(environment.savedEnvironmentRegistryPath, registry);
+          const migrated = Option.getOrThrow(yield* store.get);
+          const document = yield* decodeConnectionCatalog(migrated);
+          assert.deepStrictEqual(
+            document.targets.map((target) => [target._tag, target.environmentId]),
+            [
+              ["RelayConnectionTarget", "environment-connect"],
+              ["BearerConnectionTarget", "environment-direct"],
+              ["SshConnectionTarget", "environment-ssh"],
+            ],
+          );
+          assert.deepStrictEqual(
+            document.credentials.map(({ connectionId }) => connectionId),
+            ["bearer:environment-direct"],
+          );
+        }),
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("surfaces malformed catalog documents without deleting them", () =>
     withStore(
       Effect.gen(function* () {

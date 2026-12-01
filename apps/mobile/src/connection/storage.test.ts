@@ -37,6 +37,8 @@ import { CONNECTION_CATALOG_KEY, LEGACY_CONNECTIONS_KEY, make } from "./catalog-
 import * as MobileSecureStorage from "../persistence/mobile-secure-storage";
 import * as ConnectionStorage from "./storage";
 import { readVerifiedRouteEnrollment, verificationRequiredFor } from "./verified-route";
+import connectUpgradeCatalog from "../../../../packages/client-runtime/src/connection/fixtures/connect-upgrade/catalog.json" with { type: "json" };
+import connectUpgradeLegacyConnections from "../../../../packages/client-runtime/src/connection/fixtures/connect-upgrade/mobile-legacy-connections.json" with { type: "json" };
 
 const decodeBearerRegistration = Schema.decodeUnknownSync(BearerConnectionRegistration);
 
@@ -70,6 +72,29 @@ describe("mobile connection catalog storage", () => {
 
       expect((yield* catalog.read).targets).toEqual([]);
       expect(memory.deleted).toEqual([CONNECTION_CATALOG_KEY]);
+    }),
+  );
+
+  it.effect.each([
+    { key: CONNECTION_CATALOG_KEY, raw: JSON.stringify(connectUpgradeCatalog) },
+    { key: LEGACY_CONNECTIONS_KEY, raw: JSON.stringify(connectUpgradeLegacyConnections) },
+  ])("keeps every environment the last T3 Connect build stored under $key", ({ key, raw }) =>
+    Effect.gen(function* () {
+      const memory = makeStorage({ [key]: raw });
+      const catalog = yield* make().pipe(
+        Effect.provideService(MobileSecureStorage.MobileSecureStorage, memory.storage),
+      );
+
+      const targets = (yield* catalog.read).targets;
+      expect(targets).toContainEqual(
+        expect.objectContaining({
+          _tag: "RelayConnectionTarget",
+          environmentId: "environment-connect",
+          label: "Connect box",
+        }),
+      );
+      expect(targets.map((target) => target.environmentId)).toContain("environment-direct");
+      expect(memory.deleted).toEqual(key === LEGACY_CONNECTIONS_KEY ? [key] : []);
     }),
   );
 

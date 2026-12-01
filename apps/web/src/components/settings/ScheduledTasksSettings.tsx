@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { useGT } from "gt-react";
 import { connectionStatusTitle } from "@t3tools/client-runtime/connection";
 import { AsyncResult } from "effect/reactivity";
 import {
@@ -1077,11 +1078,12 @@ function WebhookEndpointField({
     label: "scheduled task rotate webhook token",
   });
   const [rotating, setRotating] = useState(false);
+  const gt = useGT();
   const endpoint = task?.webhook;
   if (!task || !endpoint) {
     return <p className="text-sm text-muted-foreground">The URL appears after you save.</p>;
   }
-  const { address: url, copyable, note } = webhookAddress(endpoint, httpBaseUrl);
+  const { address: url, copyable, note, retiredUrl } = webhookAddress(endpoint, httpBaseUrl);
   const rotateUrl = async () => {
     const confirmed =
       (await requestConfirmDialog("Rotate this webhook URL?\nThe current URL stops working.", {
@@ -1131,6 +1133,14 @@ function WebhookEndpointField({
         </Button>
       </div>
       {note !== null ? <p className="text-xs text-muted-foreground">{note}</p> : null}
+      {retiredUrl !== null ? (
+        <p className="text-xs text-warning-foreground">
+          {gt(
+            "The T3 Connect URL {retiredUrl} no longer accepts deliveries. Update senders that still use it to the URL above.",
+            { retiredUrl },
+          )}
+        </p>
+      ) : null}
       {endpoint.url !== null ? <WebhookDeliveryMode environmentId={environmentId} /> : null}
     </div>
   );

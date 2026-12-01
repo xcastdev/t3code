@@ -174,6 +174,16 @@ export const layer = HttpApiBuilder.group(
             return json(429, { error: result.outcome }, result.outcome);
           case "expired":
             return json(410, { error: "delivery_too_old" }, "expired");
+          case "hosted_retired":
+            return json(
+              410,
+              {
+                error: "hosted_hook_retired",
+                message:
+                  "This T3 Connect hook URL no longer accepts deliveries. Use the task's current webhook URL.",
+              },
+              "hosted_retired",
+            );
           case "error":
             return json(500, { error: "internal_error" }, "error");
         }

@@ -33,6 +33,15 @@ export class CloudSession extends Context.Service<
   }
 >()("@t3tools/client-runtime/platform/capabilities/CloudSession") {}
 
+/**
+ * Whether this build still reaches hosted T3 Connect. Without it, saved routes
+ * only Connect can authorize are never dialed; see `withoutHostedConnect`.
+ */
+export class HostedConnectAvailable extends Context.Reference<boolean>(
+  "@t3tools/client-runtime/platform/capabilities/HostedConnectAvailable",
+  { defaultValue: () => true },
+) {}
+
 export class RelayDeviceIdentity extends Context.Service<
   RelayDeviceIdentity,
   {

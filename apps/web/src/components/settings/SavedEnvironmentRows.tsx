@@ -6,6 +6,8 @@ import {
   RouteIcon,
 } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
+import { useNavigate } from "@tanstack/react-router";
+import { useGT } from "gt-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import {
   AuthRelayWriteScope,
@@ -123,9 +125,11 @@ export function SavedBackendListRow({
   const [permissionsOpen, setPermissionsOpen] = useState(false);
   const [diagnosisOpen, setDiagnosisOpen] = useState(false);
   const environmentId = environment.environmentId;
+  const gt = useGT();
   const unsupported = environment.connection.phase === "unsupported";
-  const blocked = unsupported && !hasSavedBearerRoute(environment.entry);
-  const enabled = environment.entry.enabled && !unsupported;
+  const needsRepair = environment.entry.connectRepairRequired === true;
+  const blocked = needsRepair || (unsupported && !hasSavedBearerRoute(environment.entry));
+  const enabled = environment.entry.enabled && !unsupported && !needsRepair;
   const isConnected = environment.connection.phase === "connected";
   const isRemoving = removingEnvironmentId === environmentId;
   const errorTraceId = environment.connection.traceId;
@@ -167,7 +171,9 @@ export function SavedBackendListRow({
   const serverUpdateState = useAtomValue(serverEnvironment.updateStateAtom(environmentId));
   const resumingServerUpdate =
     serverUpdateState.status === "running" && serverUpdateState.stage === "resuming";
-  const status = savedBackendStatus(environment);
+  const status = needsRepair
+    ? { text: gt("Needs re-pair"), tone: "muted" as const }
+    : savedBackendStatus(environment);
   const serverVersion = environment.serverConfig?.environment.serverVersion ?? null;
   // Discovery empties its map on every refresh, so hold the last descriptor
   // seen or the glyph would blink back to the generic one each time.
@@ -223,11 +229,13 @@ export function SavedBackendListRow({
     (serverUpdateState.status === "idle" || serverUpdateState.status === "failed");
 
   const statusTooltip = `${
-    unsupported
-      ? (environment.connection.error ?? connectionStatusText(environment.connection))
-      : enabled
-        ? connectionStatusText(environment.connection)
-        : "Switched off"
+    needsRepair
+      ? gt("Paired through T3 Connect, which this app no longer uses.")
+      : unsupported
+        ? (environment.connection.error ?? connectionStatusText(environment.connection))
+        : enabled
+          ? connectionStatusText(environment.connection)
+          : "Switched off"
   }${
     versionMismatch
       ? `\nUpdate available: ${versionMismatch.serverVersion} → ${versionMismatch.clientVersion}`
@@ -306,6 +314,9 @@ export function SavedBackendListRow({
       }
       below={
         <>
+          {needsRepair ? (
+            <ConnectRepairNotice onPairDirectly={() => onAddRoute(environment)} />
+          ) : null}
           {diagnosis ? (
             <ConnectionDiagnosisSummary
               diagnosis={diagnosis}
@@ -389,7 +400,13 @@ export function SavedBackendListRow({
           }
         />
         <TooltipPopup side="top">
-          {blocked ? "Client not supported" : enabled ? "Switch off" : "Switch on"}
+          {needsRepair
+            ? gt("Pair again to switch on")
+            : blocked
+              ? "Client not supported"
+              : enabled
+                ? "Switch off"
+                : "Switch on"}
         </TooltipPopup>
       </Tooltip>
       <Menu>
@@ -428,6 +445,23 @@ export function SavedBackendListRow({
         </MenuPopup>
       </Menu>
     </EnvironmentRow>
+  );
+}
+
+function ConnectRepairNotice({ onPairDirectly }: { readonly onPairDirectly: () => void }) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  return (
+    <p className="mt-1 max-w-md text-xs text-muted-foreground">
+      {gt(
+        "Paired through T3 Connect, which this app no longer uses. Pair it again to keep using it.",
+      )}{" "}
+      <InlineButton onClick={onPairDirectly}>{gt("Pair directly")}</InlineButton>
+      {" · "}
+      <InlineButton onClick={() => void navigate({ to: "/settings/relay" })}>
+        {gt("Use a relay")}
+      </InlineButton>
+    </p>
   );
 }
 

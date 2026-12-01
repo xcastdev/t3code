@@ -19,6 +19,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Scheduler from "effect/Scheduler";
+import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -67,9 +68,11 @@ import {
 import * as Persistence from "../platform/persistence.ts";
 import {
   catalogDirectoryRoutes,
+  ConnectionCatalogDocument,
   EMPTY_CONNECTION_CATALOG_DOCUMENT,
   setLearnedRoutesInCatalog,
 } from "../platform/storageDocument.ts";
+import connectUpgradeCatalog from "./fixtures/connect-upgrade/catalog.json" with { type: "json" };
 import * as ConnectionProfileStore from "./profileStore.ts";
 import * as EnvironmentRegistry from "./registry.ts";
 import {
@@ -164,6 +167,8 @@ const CACHED_SNAPSHOT: OrchestrationV2ShellSnapshot = {
 interface SessionControl {
   readonly closed: Deferred.Deferred<never, ConnectionTransientError>;
 }
+
+const decodeCatalogDocument = Schema.decodeUnknownSync(ConnectionCatalogDocument);
 
 const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
   initialTargets: ReadonlyArray<ConnectionTarget>,
@@ -1315,6 +1320,84 @@ describe("EnvironmentRegistry", () => {
           false,
         );
       }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("without hosted Connect, a Connect build's catalog keeps every environment", () =>
+    Effect.gen(function* () {
+      const saved = decodeCatalogDocument(connectUpgradeCatalog);
+      const harness = yield* makeHarness(
+        saved.targets,
+        saved.profiles,
+        saved.credentials.map(
+          ({ connectionId, credential }) => [connectionId, credential] as const,
+        ),
+      );
+      const connectOnly = EnvironmentId.make("environment-connect");
+      const mixed = EnvironmentId.make("environment-mixed");
+
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.start;
+        yield* awaitConnectionState(registry, mixed, (state) => state.phase === "connected");
+        const entries = yield* SubscriptionRef.get(registry.entries);
+        expect([...entries.keys()].sort()).toEqual([
+          "environment-connect",
+          "environment-direct",
+          "environment-mixed",
+          "environment-ssh",
+        ]);
+
+        const repair = entries.get(connectOnly);
+        expect(repair?.target.label).toBe("Connect box");
+        expect(repair?.connectRepairRequired).toBe(true);
+        expect(repair?.enabled).toBe(true);
+        expect(connectionRoutes(repair!)).toHaveLength(2);
+        expect((yield* registry.state(connectOnly)).desired).toBe(false);
+        for (const enabled of [true, false]) {
+          const refused = yield* registry.setEnabled(connectOnly, enabled).pipe(Effect.flip);
+          expect(refused._tag).toBe("ConnectionBlockedError");
+        }
+        expect((yield* Ref.get(harness.storedDisabled)).has(connectOnly)).toBe(false);
+
+        expect(
+          connectionRoutes(entries.get(mixed)!).map((r) => connectionRouteId(r.target)),
+        ).toEqual(["bearer:environment-mixed"]);
+        expect(yield* Ref.get(harness.connectedRoutes)).not.toContain("relay");
+        // A learned address stays a candidate the resolver verifies before it gets a credential.
+        const learned = connectionRoutes(entries.get(EnvironmentId.make("environment-direct"))!)
+          .map((route) => Option.getOrNull(route.profile))
+          .filter((profile) => profile?._tag === "BearerConnectionProfile" && profile.learned);
+        expect(learned).toHaveLength(1);
+
+        yield* registry.register(
+          new BearerConnectionRegistration({
+            target: new BearerConnectionTarget({
+              environmentId: connectOnly,
+              label: "Connect box",
+              connectionId: "bearer:environment-connect",
+            }),
+            profile: new BearerConnectionProfile({
+              connectionId: "bearer:environment-connect",
+              environmentId: connectOnly,
+              label: "Connect box",
+              httpBaseUrl: "https://box.example.invalid/",
+              wsBaseUrl: "wss://box.example.invalid/",
+            }),
+            credential: new BearerConnectionCredential({ token: "re-paired" }),
+          }),
+        );
+        const repaired = (yield* SubscriptionRef.get(registry.entries)).get(connectOnly)!;
+        expect(repaired.connectRepairRequired).toBeUndefined();
+        expect(repaired.unsupportedReason).toBeUndefined();
+        expect(connectionRoutes(repaired).map((r) => connectionRouteId(r.target))).toEqual([
+          "bearer:environment-connect",
+        ]);
+        yield* awaitConnectionState(registry, connectOnly, (state) => state.phase === "connected");
+      }).pipe(
+        Effect.provide(harness.layer),
+        Effect.provideService(ClientCapabilities.HostedConnectAvailable, false),
+      );
     }),
   );
 

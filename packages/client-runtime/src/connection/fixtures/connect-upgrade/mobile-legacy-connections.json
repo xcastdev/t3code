@@ -1,0 +1,25 @@
+{
+  "connections": [
+    {
+      "pairingUrl": "",
+      "displayUrl": "",
+      "bearerToken": null,
+      "environmentId": "environment-connect",
+      "environmentLabel": "Connect box",
+      "httpBaseUrl": "https://box.example.invalid/",
+      "wsBaseUrl": "wss://box.example.invalid/",
+      "authenticationMethod": "dpop",
+      "dpopAccessToken": "fixture-dpop-token",
+      "relayManaged": true
+    },
+    {
+      "pairingUrl": "",
+      "displayUrl": "",
+      "bearerToken": "fixture-studio-token",
+      "environmentId": "environment-direct",
+      "environmentLabel": "Studio",
+      "httpBaseUrl": "https://studio.example.invalid/",
+      "wsBaseUrl": "wss://studio.example.invalid/"
+    }
+  ]
+}

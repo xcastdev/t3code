@@ -57,6 +57,7 @@ import {
   routeDirectorySource,
   routesAfterRemoving,
   upsertRoute,
+  withoutHostedConnect,
   type ReportedEndpoint,
 } from "./routes.ts";
 
@@ -254,6 +255,9 @@ export const make = Effect.gen(function* () {
   const driver = yield* ConnectionDriver.ConnectionDriver;
   const wakeups = yield* ConnectionWakeups.ConnectionWakeups;
   const ssh = yield* ClientCapabilities.SshEnvironmentGateway;
+  const hostedConnectAvailable = yield* ClientCapabilities.HostedConnectAvailable;
+  const usableEntry = (entry: ConnectionCatalogEntry) =>
+    hostedConnectAvailable ? entry : withoutHostedConnect(entry);
   const persistedTargets = yield* storage.list;
   const disabledEnvironmentIds = new Set(yield* storage.listDisabled);
   const loadRoute = Effect.fn("EnvironmentRegistry.loadRoute")(function* (
@@ -287,13 +291,15 @@ export const make = Effect.gen(function* () {
         const first = routes[0]!;
         return [
           environmentId,
-          entryWithRoutes(
-            {
-              target: first.target,
-              profile: first.profile,
-              enabled: !disabledEnvironmentIds.has(environmentId),
-            },
-            routes,
+          usableEntry(
+            entryWithRoutes(
+              {
+                target: first.target,
+                profile: first.profile,
+                enabled: !disabledEnvironmentIds.has(environmentId),
+              },
+              routes,
+            ),
           ),
         ] as const;
       }),
@@ -522,9 +528,10 @@ export const make = Effect.gen(function* () {
   }).pipe(Effect.withSpan("EnvironmentRegistry.start"));
 
   const installEntryLocked = Effect.fn("EnvironmentRegistry.installEntryLocked")(function* (
-    entry: ConnectionCatalogEntry,
+    savedEntry: ConnectionCatalogEntry,
     options?: { readonly retainEquivalentRuntime?: boolean },
   ) {
+    const entry = usableEntry(savedEntry);
     const target = entry.target;
     const previous = (yield* SubscriptionRef.get(entries)).get(target.environmentId);
     const existingScope = (yield* SubscriptionRef.get(serviceScopes)).get(target.environmentId);
@@ -585,7 +592,12 @@ export const make = Effect.gen(function* () {
     if (pullRequestRoutingConnectionKey(previous) === pullRequestRoutingConnectionKey(next)) {
       return { entry: next, addressesChanged: false };
     }
-    const { unsupportedReason: _reason, serverUpdateRequired: _update, ...rest } = next;
+    const {
+      unsupportedReason: _reason,
+      serverUpdateRequired: _update,
+      connectRepairRequired: _repair,
+      ...rest
+    } = next;
     return { entry: rest, addressesChanged: true };
   };
 
@@ -1284,10 +1296,11 @@ export const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const entry = yield* getEntry(environmentId);
         const retryUnsupported = enabled && entry.unsupportedReason !== undefined;
-        if (retryUnsupported && !hasSavedBearerRoute(entry)) {
+        // Either direction would persist a choice that outlives the re-pair it waits for.
+        if (entry.connectRepairRequired || (retryUnsupported && !hasSavedBearerRoute(entry))) {
           return yield* new ConnectionBlockedError({
             reason: "unsupported",
-            detail: entry.unsupportedReason,
+            detail: entry.unsupportedReason ?? "This environment cannot be switched on.",
           });
         }
         if (entry.enabled === enabled && !retryUnsupported) {
@@ -1372,6 +1385,7 @@ export const make = Effect.gen(function* () {
         const entry = (yield* SubscriptionRef.get(entries)).get(environmentId);
         if (
           entry === undefined ||
+          entry.connectRepairRequired === true ||
           (entry.unsupportedReason === (error?.message ?? undefined) &&
             entry.serverUpdateRequired === (error?.serverUpdateRequired ?? undefined))
         )

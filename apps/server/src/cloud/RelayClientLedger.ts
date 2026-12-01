@@ -27,6 +27,8 @@ type RelayClientEntry = typeof RelayClientEntry.Type;
 const RelayClientEntryJson = Schema.fromJsonString(RelayClientEntry);
 const decodeEntry = Schema.decodeUnknownOption(RelayClientEntryJson);
 const encodeEntry = Schema.encodeEffect(RelayClientEntryJson);
+/** For the hosted-Connect upgrade fixture generator. */
+export const encodeRelayClientEntry = encodeEntry;
 
 /** Remembers running relay clients so a server can stop the ones a crashed server left behind. */
 export class RelayClientLedger extends Context.Service<

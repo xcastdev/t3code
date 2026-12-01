@@ -118,6 +118,11 @@ const LEGACY_DELIVERY_OUTCOMES: ReadonlySet<string> = new Set([
 interface WebhookOrigin {
   readonly relayHookBaseUrl: string | null;
   readonly selfHostedRelayHookBaseUrl?: string | null;
+  /**
+   * Set once this server stopped using T3 Connect. Hosted deliveries the hosted relay
+   * received before `closedAt` still drain; later ones are refused.
+   */
+  readonly retiredHostedHooks?: RetiredHostedHooks | null;
 }
 
 const ENDPOINT_KEY = /^[0-9a-f]{16}$/;
@@ -133,6 +138,18 @@ export function relayHookBaseUrl(input: {
   }
   return `${relayUrl}/v1/hooks/${endpointKey}`;
 }
+
+interface RetiredHostedHooks {
+  readonly baseUrl: string | null;
+  readonly closedAt: number;
+}
+
+/** Set once this server stopped using T3 Connect; read per hosted delivery, so keep it cheap. */
+export class ScheduledTaskHostedHookRetirement extends Context.Reference<
+  Effect.Effect<Option.Option<RetiredHostedHooks>>
+>("t3/scheduledTasks/ScheduledTaskHostedHookRetirement", {
+  defaultValue: () => Effect.succeedNone,
+}) {}
 
 export class ScheduledTaskWebhookOrigin extends Context.Reference<Effect.Effect<WebhookOrigin>>(
   "t3/scheduledTasks/ScheduledTaskWebhookOrigin",
@@ -175,6 +192,7 @@ export type WebhookDeliveryOutcome =
   | "filtered"
   | "not_found"
   | "blocked_by_policy"
+  | "hosted_retired"
   | "error";
 
 export type WebhookTriggerResult =
@@ -187,6 +205,7 @@ export type WebhookTriggerResult =
   | { readonly _tag: "rejected_signature" }
   | { readonly _tag: "disabled" }
   | { readonly _tag: "blocked_by_policy" }
+  | { readonly _tag: "hosted_retired" }
   | {
       readonly _tag: "rate_limited";
       readonly outcome: "rate_limited" | "queue_full";
@@ -419,21 +438,48 @@ function dispatchErrorMessage(cause: Cause.Cause<unknown>): string {
 
 const isRelayHookId = Schema.is(SelfHostedRelayHookTarget.fields.hookId);
 
+/** When the hosted relay says it accepted the request; NaN when it did not say. */
+/** Absorbs clock skew between the hosted relay and the clock that stamped the cutover. */
+const HOSTED_CUTOVER_MARGIN = Duration.toMillis(Duration.minutes(5));
+
+/** Whether the hosted relay accepted this request before Connect was retired here. */
+function acceptedBeforeCutover(request: WebhookTriggerRequest, retired: RetiredHostedHooks) {
+  const receivedAt = request.receivedAt === undefined ? Number.NaN : Date.parse(request.receivedAt);
+  return receivedAt < retired.closedAt + HOSTED_CUTOVER_MARGIN;
+}
+
+/** Hosted relay headers on a request that did not verify as a hosted delivery. */
+function carriesHostedRelayHeaders(request: WebhookTriggerRequest) {
+  return (
+    request.headers["x-t3-relay-delivery"] !== undefined ||
+    request.headers["x-t3-relay-delivery-id"] !== undefined
+  );
+}
+
 function webhookPath(taskId: string, token: string): string {
   return `${WEBHOOK_ROUTE_PREFIX}/${encodeURIComponent(taskId)}/${token}`;
 }
 
 function webhookEndpoint(
-  row: Pick<ScheduledTaskRow, "task_id" | "webhook_token" | "webhook_secret">,
+  row: Pick<ScheduledTaskRow, "task_id" | "webhook_token" | "webhook_secret" | "created_at">,
   origin: WebhookOrigin | null,
   relayEnabled: boolean,
 ): ScheduledTask["webhook"] {
   if (row.webhook_token === null) return undefined;
-  const base = origin?.relayHookBaseUrl ?? null;
+  const retired = origin?.retiredHostedHooks ?? null;
+  const base = retired === null ? (origin?.relayHookBaseUrl ?? null) : null;
+  // Only tasks that existed while Connect served them ever had the old URL.
+  const retiredBase =
+    retired !== null && Date.parse(row.created_at) < retired.closedAt ? retired.baseUrl : null;
   const selfHostedBase = relayEnabled ? origin?.selfHostedRelayHookBaseUrl : null;
   return {
     path: webhookPath(row.task_id, row.webhook_token),
     url: base === null ? null : `${base}/${encodeURIComponent(row.task_id)}/${row.webhook_token}`,
+    ...(retiredBase === null
+      ? {}
+      : {
+          retiredUrl: `${retiredBase}/${encodeURIComponent(row.task_id)}/${row.webhook_token}`,
+        }),
     ...(selfHostedBase
       ? {
           relayUrl: `${selfHostedBase}/${encodeURIComponent(row.task_id)}/${encodeURIComponent(row.webhook_token)}`,
@@ -643,6 +689,7 @@ export const layer = Layer.effect(
     const secretRequests = yield* SecretRequests.SecretRequests;
     const scheduler = yield* Scheduler.Scheduler;
     const readWebhookOrigin = yield* ScheduledTaskWebhookOrigin;
+    const readHostedHookRetirement = yield* ScheduledTaskHostedHookRetirement;
     const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
     const webhookPolicyOrganization = ManagedPolicy.deniedBy(managedPolicy, "webhookTasks");
     // Existing webhook tasks stay stored but report why they do not run.
@@ -2607,6 +2654,10 @@ export const layer = Layer.effect(
       relayId: string,
     ) {
       yield* enableRelayWriter();
+      const hostedSource = (request.relaySource ?? "hosted") === "hosted";
+      const retiredHostedHooks = hostedSource
+        ? Option.getOrNull(yield* readHostedHookRetirement)
+        : null;
       const relayIdentity = `${request.relaySource ?? "hosted"}:${issuer}`;
       const deliveryId = ScheduledTaskWebhookDeliveryId.make(
         `delivery:relay:${yield* sha256Hex(canonicalProjectWorkPayload([relayIdentity, relayId]))}`,
@@ -2652,12 +2703,22 @@ export const layer = Layer.effect(
               );
               relay.workDeliveryId = legacy.workDeliveryId;
             }
+            // Retired Connect intake only finishes holds its relay accepted before the cutover.
+            if (
+              legacy === undefined &&
+              retiredHostedHooks !== null &&
+              !acceptedBeforeCutover(request, retiredHostedHooks)
+            ) {
+              return yield* observeDelivery(request, "hosted_retired", undefined, undefined).pipe(
+                Effect.as({ _tag: "hosted_retired" as const }),
+              );
+            }
             const result =
               legacy?.result ??
               (request.relayAdmissionCheck !== undefined && !(yield* request.relayAdmissionCheck)
                 ? yield* rejectAccess
                 : yield* triggerWebhookUnobserved(request, relay));
-            if (result._tag === "rate_limited") return result;
+            if (result._tag === "rate_limited" || result._tag === "hosted_retired") return result;
             const receivedAt =
               request.receivedAt === undefined
                 ? now
@@ -2693,12 +2754,22 @@ export const layer = Layer.effect(
       return result;
     });
 
+    // Once retired, a leftover tunnel's hosted request no longer verifies and arrives as direct.
+    const triggerDirectWebhook = Effect.fnUntraced(function* (request: WebhookTriggerRequest) {
+      if (carriesHostedRelayHeaders(request) && Option.isSome(yield* readHostedHookRetirement)) {
+        return yield* observeDelivery(request, "hosted_retired", undefined, undefined).pipe(
+          Effect.as({ _tag: "hosted_retired" as const }),
+        );
+      }
+      return yield* triggerWebhookUnobserved(request);
+    });
+
     const triggerWebhook: ScheduledTaskService["Service"]["triggerWebhook"] = (request) =>
       (request.relayDeliveryId === undefined &&
       request.relayIssuer === undefined &&
       request.relaySource === undefined &&
       request.relayAdmissionCheck === undefined
-        ? triggerWebhookUnobserved(request)
+        ? triggerDirectWebhook(request)
         : !request.relayDeliveryId || !request.relayIssuer
           ? observeDelivery(request, "not_found", undefined, undefined).pipe(
               Effect.as({ _tag: "not_found" as const }),

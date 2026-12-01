@@ -120,6 +120,11 @@ Scheduled task public ingress**, which also shows its URL.
 Enabling a relay does not expose every webhook task. The direct URL remains usable;
 relay access does not replace the task's token or signature check.
 
+On a host that no longer uses T3 Connect, a task's old T3 Connect URL stops
+accepting new requests; the editor shows it beside the task's current URL. Point
+senders at the current URL. Requests T3 Connect already accepted are still
+delivered for a day after the upgrade.
+
 The prompt decides what the agent sees. Placeholders pull values out of the
 request: `{{body.path}}` for a JSON or form field, `{{headers.name}}`,
 `{{query.name}}`, `{{body}}` for the raw body, and `{{request}}` for everything.

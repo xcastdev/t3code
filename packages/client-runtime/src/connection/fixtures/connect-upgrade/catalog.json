@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "targets": [
+    {
+      "_tag": "BearerConnectionTarget",
+      "environmentId": "environment-direct",
+      "label": "Studio",
+      "connectionId": "bearer:environment-direct"
+    },
+    {
+      "_tag": "BearerConnectionTarget",
+      "environmentId": "environment-direct",
+      "label": "Studio",
+      "connectionId": "learned:environment-direct:http://192.168.1.20:3773@bearer:environment-direct"
+    },
+    {
+      "_tag": "RelayConnectionTarget",
+      "environmentId": "environment-connect",
+      "label": "Connect box"
+    },
+    {
+      "_tag": "BearerConnectionTarget",
+      "environmentId": "environment-connect",
+      "label": "Connect box",
+      "connectionId": "learned:environment-connect:https://box.example.invalid"
+    },
+    {
+      "_tag": "BearerConnectionTarget",
+      "environmentId": "environment-mixed",
+      "label": "Laptop",
+      "connectionId": "bearer:environment-mixed"
+    },
+    { "_tag": "RelayConnectionTarget", "environmentId": "environment-mixed", "label": "Laptop" },
+    {
+      "_tag": "SshConnectionTarget",
+      "environmentId": "environment-ssh",
+      "label": "Devbox",
+      "connectionId": "ssh:environment-ssh"
+    }
+  ],
+  "profiles": [
+    {
+      "_tag": "BearerConnectionProfile",
+      "connectionId": "bearer:environment-direct",
+      "environmentId": "environment-direct",
+      "label": "Studio",
+      "httpBaseUrl": "https://studio.example.invalid/",
+      "wsBaseUrl": "wss://studio.example.invalid/"
+    },
+    {
+      "_tag": "BearerConnectionProfile",
+      "connectionId": "learned:environment-direct:http://192.168.1.20:3773@bearer:environment-direct",
+      "environmentId": "environment-direct",
+      "label": "Studio",
+      "httpBaseUrl": "http://192.168.1.20:3773/",
+      "wsBaseUrl": "ws://192.168.1.20:3773/",
+      "learned": true
+    },
+    {
+      "_tag": "BearerConnectionProfile",
+      "connectionId": "learned:environment-connect:https://box.example.invalid",
+      "environmentId": "environment-connect",
+      "label": "Connect box",
+      "httpBaseUrl": "https://box.example.invalid/",
+      "wsBaseUrl": "wss://box.example.invalid/",
+      "learned": true,
+      "authorization": "t3-connect"
+    },
+    {
+      "_tag": "BearerConnectionProfile",
+      "connectionId": "bearer:environment-mixed",
+      "environmentId": "environment-mixed",
+      "label": "Laptop",
+      "httpBaseUrl": "https://laptop.example.invalid/",
+      "wsBaseUrl": "wss://laptop.example.invalid/"
+    },
+    {
+      "_tag": "SshConnectionProfile",
+      "connectionId": "ssh:environment-ssh",
+      "environmentId": "environment-ssh",
+      "label": "Devbox",
+      "target": {
+        "alias": "devbox",
+        "hostname": "devbox.example.invalid",
+        "username": "dev",
+        "port": 22
+      }
+    }
+  ],
+  "credentials": [
+    {
+      "connectionId": "bearer:environment-direct",
+      "credential": { "_tag": "BearerConnectionCredential", "token": "fixture-studio-token" }
+    },
+    {
+      "connectionId": "bearer:environment-mixed",
+      "credential": { "_tag": "BearerConnectionCredential", "token": "fixture-laptop-token" }
+    },
+    {
+      "connectionId": "ssh:environment-ssh",
+      "credential": { "_tag": "BearerConnectionCredential", "token": "fixture-ssh-token" }
+    }
+  ],
+  "remoteDpopTokens": [
+    {
+      "environmentId": "environment-connect",
+      "label": "Connect box",
+      "endpoint": {
+        "httpBaseUrl": "https://box.example.invalid",
+        "wsBaseUrl": "wss://box.example.invalid",
+        "providerKind": "cloudflare_tunnel"
+      },
+      "accessToken": "fixture-dpop-token",
+      "expiresAtEpochMs": 1796000000000,
+      "dpopThumbprint": "fixture-thumbprint"
+    }
+  ],
+  "githubRoutingPermissions": [],
+  "disabledEnvironmentIds": []
+}

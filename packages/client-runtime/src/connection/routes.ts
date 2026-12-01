@@ -234,6 +234,33 @@ export function pairedBearerRoute(entry: ConnectionCatalogEntry): ConnectionRout
   });
 }
 
+/** A route only hosted T3 Connect can authorize: its relay, or an address it signs for. */
+export function isHostedConnectRoute(route: ConnectionRoute): boolean {
+  if (route.target._tag === "RelayConnectionTarget") return true;
+  const profile = Option.getOrNull(route.profile);
+  return profile?._tag === "BearerConnectionProfile" && profile.authorization === "t3-connect";
+}
+
+export const CONNECT_REPAIR_DETAIL =
+  "This environment was reached through T3 Connect, which this app no longer uses. Pair it again directly or through your relay.";
+
+/**
+ * Without hosted Connect its routes are never dialed. An environment with
+ * another saved route keeps using that one; one reachable only through Connect
+ * stays listed, switched off, until the user pairs it again.
+ */
+export function withoutHostedConnect(entry: ConnectionCatalogEntry): ConnectionCatalogEntry {
+  const routes = connectionRoutes(entry);
+  const kept = routes.filter((route) => !isHostedConnectRoute(route));
+  if (kept.length > 0) {
+    const { connectRepairRequired, unsupportedReason: _reason, ...rest } = entry;
+    const base = connectRepairRequired ? rest : entry;
+    return kept.length === routes.length && base === entry ? entry : entryWithRoutes(base, kept);
+  }
+  const { serverUpdateRequired: _update, ...rest } = entry;
+  return { ...rest, unsupportedReason: CONNECT_REPAIR_DETAIL, connectRepairRequired: true };
+}
+
 export function hasRelayRoute(
   entry: Pick<ConnectionCatalogEntry, "target" | "alternateRoutes">,
 ): boolean {

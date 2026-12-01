@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "client": { "pid": 4242, "startTime": "Mon Nov 30 12:00:00 2026", "command": "cloudflared" },
+  "owner": { "pid": 4141, "startTime": "Mon Nov 30 12:00:00 2026", "command": "cloudflared" }
+}

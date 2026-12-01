@@ -1,6 +1,10 @@
 {
   "75b1087111691dd9": "falha no envio",
   "a6bf016e387cffcd": "Não foi possível confirmar o envio de “{filename}”. Remova o anexo para continuar.",
+  "52f1d5f65608f4b2": "Requer novo pareamento",
+  "2b681afc72ee6cec": "Pareado pelo T3 Connect, que este app não usa mais. Pareie novamente para continuar usando.",
+  "3f60f6b330eadfbc": "Parear diretamente",
+  "6ff1ebd2fe77239a": "Usar um relay",
   "d2e6b01ab7e11bf4": "Home Assistant",
   "23e6411e1450c7d5": "Notificações externas",
   "c614af97024a1eb8": "Escolha para onde este ambiente envia notificações e quais eventos cada destino recebe.",
@@ -179,5 +183,6 @@
   "54b188d65247e42f": "Labs",
   "f41ea186c275b56e": "Sobre",
   "2a546119bf3879ee": "Arquivados",
+  "28abce5c7d97b77b": "A URL do T3 Connect {retiredUrl} não aceita mais entregas. Atualize os remetentes que ainda a usam para a URL acima.",
   "6ff7edf49c056bb2": "Escolha um endereço"
 }
