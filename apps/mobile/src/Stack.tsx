@@ -147,6 +147,7 @@ import {
 } from "./features/assistants/AssistantScreens";
 import { SettingsAboutRouteScreen } from "./features/settings/SettingsAboutRouteScreen";
 import { SettingsNotificationsRouteScreen } from "./features/settings/SettingsNotificationsRouteScreen";
+import { SettingsRelayRouteScreen } from "./features/settings/SettingsRelayRouteScreen";
 import { SettingsRouteScreen } from "./features/settings/SettingsRouteScreen";
 import {
   SettingsResourceScopeRouteScreen,
@@ -253,6 +254,11 @@ const SETTINGS_SCREENS = {
     screen: SettingsNotificationsRouteScreen,
     linking: "settings/notifications",
     options: settingsPage("Notifications"),
+  }),
+  SettingsRelay: createNativeStackScreen({
+    screen: SettingsRelayRouteScreen,
+    linking: "settings/relay",
+    options: settingsPage("Relay"),
   }),
   SettingsThreads: createNativeStackScreen({
     screen: SettingsThreadsRouteScreen,

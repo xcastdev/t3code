@@ -197,6 +197,13 @@ import {
   PeerLinkSummary,
 } from "./peerLink.ts";
 import {
+  SelfHostedRelayAdminError,
+  SelfHostedRelayAdminRead,
+  SelfHostedRelayAdminReadResult,
+  SelfHostedRelayAdminWrite,
+  SelfHostedRelayAdminWriteResult,
+} from "./selfHostedRelayAdmin.ts";
+import {
   ChatGptReconnectProfileInput,
   ChatGptReconnectProfile,
   ChatGptImportProfileInput,
@@ -844,6 +851,8 @@ export const WS_METHODS = {
   peerLinksLink: "peerLinks.link",
   peerLinksUnlink: "peerLinks.unlink",
   peerLinksAnswerRequest: "peerLinks.answerRequest",
+  relayAdminRead: "relayAdmin.read",
+  relayAdminWrite: "relayAdmin.write",
   serverGetSettings: "server.getSettings",
   serverUpdateSettings: "server.updateSettings",
   serverTestExternalNotification: "server.testExternalNotification",
@@ -1201,6 +1210,18 @@ const WsPeerLinksUnlinkRpc = Rpc.make(WS_METHODS.peerLinksUnlink, {
 const WsPeerLinksAnswerRequestRpc = Rpc.make(WS_METHODS.peerLinksAnswerRequest, {
   payload: PeerLinkRequestAnswerInput,
   error: Schema.Union([PeerLinkRequestError, EnvironmentAuthorizationError]),
+});
+
+const relayAdminError = Schema.Union([SelfHostedRelayAdminError, EnvironmentAuthorizationError]);
+const WsRelayAdminReadRpc = Rpc.make(WS_METHODS.relayAdminRead, {
+  payload: SelfHostedRelayAdminRead,
+  success: SelfHostedRelayAdminReadResult,
+  error: relayAdminError,
+});
+const WsRelayAdminWriteRpc = Rpc.make(WS_METHODS.relayAdminWrite, {
+  payload: SelfHostedRelayAdminWrite,
+  success: SelfHostedRelayAdminWriteResult,
+  error: relayAdminError,
 });
 
 const WsServerTestExternalNotificationRpc = Rpc.make(WS_METHODS.serverTestExternalNotification, {
@@ -3229,6 +3250,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsPeerLinksLinkRpc,
   WsPeerLinksUnlinkRpc,
   WsPeerLinksAnswerRequestRpc,
+  WsRelayAdminReadRpc,
+  WsRelayAdminWriteRpc,
   WsServerDiscoverSourceControlRpc,
   WsServerCheckSecretSourceRpc,
   WsServerSearchAcpRegistryRpc,

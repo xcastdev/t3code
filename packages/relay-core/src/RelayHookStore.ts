@@ -103,7 +103,7 @@ const encodeHeaders = Schema.encodeSync(headerJson);
 const decodeHeaders = Schema.decodeEffect(headerJson);
 
 const make = Effect.gen(function* () {
-  const { sql, relayId } = yield* RelayStore;
+  const { sql, relayId, ensureFrozen } = yield* RelayStore;
   yield* sql
     .withTransaction(
       Effect.gen(function* () {
@@ -162,6 +162,8 @@ const make = Effect.gen(function* () {
       }),
     )
     .pipe(Effect.mapError(storageError));
+  // A move frozen before this table existed must still cover it.
+  yield* ensureFrozen;
 
   const isAuthorized = Effect.fn("RelayHookStore.isAuthorized")(function* (
     target: RelayHookTarget,
@@ -212,6 +214,12 @@ const make = Effect.gen(function* () {
                 AND NOT EXISTS (
                   SELECT 1 FROM relay_hook_active_holds active
                   WHERE active.relay_id = delivery.relay_id AND active.delivery_id = delivery.delivery_id
+                )
+                AND NOT EXISTS (
+                  SELECT 1 FROM relay_hook_policies policy
+                  WHERE policy.environment_id = delivery.environment_id
+                    AND policy.hook_id = delivery.hook_id
+                    AND policy.revision = delivery.revision AND policy.parked = 1
                 )
               ORDER BY delivery.received_at LIMIT ${cleanupBatchSize}
             ) RETURNING delivery_id`;

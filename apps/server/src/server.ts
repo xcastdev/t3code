@@ -36,6 +36,7 @@ import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Option from "effect/Option";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -49,6 +50,8 @@ import * as KeepAwake from "./background/KeepAwake.ts";
 import * as ServerConfig from "./config.ts";
 import { attachRelayProofEnvironment } from "./relay/RelayProofEnvironment.ts";
 import * as SelfHostedActivityPublisher from "./relay/SelfHostedActivityPublisher.ts";
+import * as SelfHostedRelayAdmin from "./relay/SelfHostedRelayAdmin.ts";
+import * as SelfHostedRelayAdminHttp from "./relay/SelfHostedRelayAdminHttp.ts";
 import * as SelfHostedRelayConnector from "./relay/SelfHostedRelayConnector.ts";
 import { resolveServerEnvironmentLabel } from "./environment/ServerEnvironmentLabel.ts";
 import { loadSelfHostedRelayConnectorConfig } from "./relay/SelfHostedRelayForwardingConfig.ts";
@@ -972,6 +975,12 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(RemoteOpenTargets.layer),
   Layer.provideMerge(DirectEndpoints.layer.pipe(Layer.provide(layerServerEnvironment))),
   Layer.provideMerge(ServerLifecycleEvents.layer),
+  Layer.provideMerge(
+    SelfHostedRelayAdmin.layer.pipe(
+      Layer.provide(ServerSecretStore.layer),
+      Layer.provide(FetchHttpClient.layer),
+    ),
+  ),
   // GitVcsDriver.layer is memoized and some of its build sites live outside this file, so the
   // fetch interval goes in context here, before the first build captures it.
   Layer.provideMerge(VcsAutomaticFetchInterval.layer.pipe(Layer.provide(layerServerSettings))),
@@ -1010,6 +1019,7 @@ const layerMakeRoutes = Layer.mergeAll(
       ServerHttp.layerOtlpTracesProxyRoute,
       ServerHttp.layerAssetRoute,
       ServerHttp.layerAttachmentUploadRoute,
+      SelfHostedRelayAdminHttp.layer,
       DeviceHubProxy.layer,
       ServerBrowserStream.routeLayer.pipe(Layer.provide(LocalAssetNavigation.layer)),
       McpCatalogGatewayHttpServer.layer,
@@ -1532,10 +1542,21 @@ const layerMakeServer = Layer.unwrap(
                   );
                 }
               }
-              const { layer } = yield* Effect.promise(
+              const { layerHosted } = yield* Effect.promise(
                 () => import("./relay/SelfHostedRelayApplication.ts"),
               );
-              return layer(relayOptions);
+              const relayAdmin = yield* SelfHostedRelayAdmin.SelfHostedRelayAdmin;
+              return layerHosted({
+                ...relayOptions,
+                onListening: (relay, bootstrapOwner) =>
+                  relayAdmin
+                    .attachEmbedded(relay, bootstrapOwner)
+                    .pipe(
+                      Effect.catch(() =>
+                        Effect.logWarning("Could not link this environment to its embedded relay"),
+                      ),
+                    ),
+              });
             }),
           ).pipe(Layer.provide(ManagedPolicy.layer));
     const layerServerApplication = Layer.mergeAll(
@@ -1572,7 +1593,19 @@ const layerMakeServer = Layer.unwrap(
   }),
 ).pipe(Layer.provide(ProcessRunner.layer));
 
-export const runServer = Layer.launch(
+const launchServer = Layer.launch(
   // For the layers above whose spawner requirement is not met by one of them.
   layerMakeServer.pipe(Layer.provide(NonBlockingSpawner.layer.pipe(Layer.provide(layerSpawner)))),
 );
+
+// Spelled out so callers never re-infer the layer graph: inferred inside the CLI's handler chain
+// it exceeds the checker's depth limits and degrades the CLI's requirements to `unknown`.
+export const runServer: Effect.Effect<
+  never,
+  Cause.YieldableError | Config.ConfigError,
+  | FileSystem.FileSystem
+  | NetService.NetService
+  | Path.Path
+  | SecureRandom.SecureRandom
+  | ServerConfig.ServerConfig
+> = launchServer;

@@ -1,8 +1,14 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Node's HTTP server is the listener boundary.
 import * as NodeHttp from "node:http";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- The remote management listener terminates TLS.
+import * as NodeHttps from "node:https";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import type {
+  SelfHostedRelayId,
+  SelfHostedRelaySessionCredential,
+} from "@t3tools/contracts/selfHostedRelay";
 import * as RelayActivity from "@t3tools/relay-core/RelayActivity";
 import * as RelayDiagnostics from "@t3tools/relay-core/RelayDiagnostics";
 import * as RelayDirectory from "@t3tools/relay-core/RelayDirectory";
@@ -28,6 +34,7 @@ import * as Queue from "effect/Queue";
 
 import { openRelayHomeOriginRegistry } from "./RelayOriginRegistry.ts";
 import * as SelfHostedRelayActivityHttp from "./SelfHostedRelayActivityHttp.ts";
+import * as SelfHostedRelayBackupHttp from "./SelfHostedRelayBackupHttp.ts";
 import * as SelfHostedRelayBrowserAdmission from "./SelfHostedRelayBrowserAdmission.ts";
 import * as SelfHostedRelayHookDelivery from "./SelfHostedRelayHookDelivery.ts";
 import * as SelfHostedRelayHookIngress from "./SelfHostedRelayHookIngress.ts";
@@ -46,14 +53,30 @@ import * as SelfHostedRelayHttp from "./SelfHostedRelayHttp.ts";
 
 const host = "127.0.0.1";
 
-const layerRoutes = (onHookPolicyChanged?: Effect.Effect<void>) =>
+// Remote devices call the TLS listener cross-origin with bearer credentials only.
+const remoteManagementMiddleware = (authority: string) =>
+  Layer.mergeAll(
+    HttpRouter.cors({ allowedHeaders: ["authorization", "content-type"], maxAge: 600 }),
+    HttpRouter.middleware(
+      (effect) => Effect.provideService(effect, SelfHostedRelayHttp.ManagementAuthority, authority),
+      { global: true },
+    ),
+  );
+
+const layerRoutes = (
+  onHookPolicyChanged?: Effect.Effect<void>,
+  authority?: string,
+  pairingOrigin?: string,
+) =>
   HttpRouter.serve(
     Layer.mergeAll(
-      SelfHostedRelayHttp.layer(onHookPolicyChanged),
+      SelfHostedRelayHttp.layer(onHookPolicyChanged, pairingOrigin),
       SelfHostedRelayDirectoryHttp.layer,
       SelfHostedRelayActivityHttp.layer,
       SelfHostedRelayNotificationsHttp.layer,
       SelfHostedRelayPushHttp.layer,
+      SelfHostedRelayBackupHttp.layer,
+      authority === undefined ? Layer.empty : remoteManagementMiddleware(authority),
     ),
     {
       disableLogger: true,
@@ -62,7 +85,22 @@ const layerRoutes = (onHookPolicyChanged?: Effect.Effect<void>) =>
     },
   ).pipe(Layer.provide(Layer.succeed(HttpMiddleware.TracerDisabledWhen, () => true)));
 
-const reportListening = Effect.gen(function* () {
+/**
+ * Tells the hosting environment where its relay listens, with a way to bootstrap the owner that
+ * the environment uses only when it holds no relay link yet.
+ */
+type OnListening = (
+  relay: {
+    readonly origin: string;
+    readonly relayId: SelfHostedRelayId;
+    readonly state: "uninitialized" | "ready";
+  },
+  bootstrapOwner: Effect.Effect<SelfHostedRelaySessionCredential, Error>,
+) => Effect.Effect<void>;
+
+const reportListening = Effect.fn("SelfHostedRelayApplication.reportListening")(function* (
+  onListening?: OnListening,
+) {
   const relay = yield* RelayRuntime;
   const { address } = yield* HttpServer.HttpServer;
   const { relayId, state } = yield* relay.localStatus();
@@ -70,25 +108,54 @@ const reportListening = Effect.gen(function* () {
   yield* Effect.logInfo(`Self-hosted relay listening at ${origin}`).pipe(
     Effect.annotateLogs({ relayId, state }),
   );
+  yield* onListening?.({ origin, relayId, state }, relay.bootstrapOwner()) ?? Effect.void;
 });
 
-const managementLayer = (port: number, onHookPolicyChanged?: Effect.Effect<void>) =>
-  Layer.effectDiscard(reportListening).pipe(
-    Layer.provide(layerRoutes(onHookPolicyChanged)),
+const listenerLayer = (
+  makeServer: () => NodeHttp.Server,
+  listen: { readonly host: string; readonly port: number },
+) =>
+  Layer.unwrap(
+    Effect.acquireRelease(Effect.sync(makeServer), (server) =>
+      Effect.sync(() => server.closeAllConnections()),
+    ).pipe(
+      Effect.map((server) =>
+        NodeHttpServer.layerServer(() => server, { ...listen, gracefulShutdownTimeout: 1_000 }),
+      ),
+    ),
+  );
+
+const managementLayer = (
+  port: number,
+  onHookPolicyChanged?: Effect.Effect<void>,
+  onListening?: OnListening,
+  pairingOrigin?: string,
+) =>
+  Layer.effectDiscard(reportListening(onListening)).pipe(
+    Layer.provide(layerRoutes(onHookPolicyChanged, undefined, pairingOrigin)),
     Layer.provide(
-      Layer.unwrap(
-        Effect.acquireRelease(
-          Effect.sync(() => NodeHttp.createServer({ requestTimeout: 15_000 })),
-          (server) => Effect.sync(() => server.closeAllConnections()),
-        ).pipe(
-          Effect.map((server) =>
-            NodeHttpServer.layerServer(() => server, {
-              host,
-              port,
-              gracefulShutdownTimeout: 1_000,
-            }),
-          ),
-        ),
+      listenerLayer(() => NodeHttp.createServer({ requestTimeout: 15_000 }), { host, port }),
+    ),
+  );
+
+const remoteManagementLayer = (
+  config: NonNullable<SelfHostedRelayForwardingConfig["management"]>,
+  onHookPolicyChanged?: Effect.Effect<void>,
+) =>
+  Layer.effectDiscard(
+    Effect.logInfo(`Self-hosted relay management listening at ${config.origin}`),
+  ).pipe(
+    Layer.provide(layerRoutes(onHookPolicyChanged, new URL(config.origin).host, config.origin)),
+    Layer.provide(
+      listenerLayer(
+        () =>
+          NodeHttps.createServer({
+            cert: config.cert,
+            key: config.key,
+            minVersion: "TLSv1.2",
+            requestTimeout: 15_000,
+          }),
+        config.listen,
       ),
     ),
   );
@@ -155,6 +222,7 @@ export const layer = (options: {
   readonly port: number;
   readonly forwardingConfigPath?: string;
   readonly pushConfigPath?: string;
+  readonly onListening?: OnListening;
 }) =>
   Layer.unwrap(
     Effect.gen(function* () {
@@ -215,8 +283,10 @@ export const layer = (options: {
               Effect.provideContext(activity),
             );
       let notifyHooks: Effect.Effect<void> | undefined;
+      let remoteManagement: SelfHostedRelayForwardingConfig["management"];
       if (options.forwardingConfigPath !== undefined) {
         const config = yield* loadSelfHostedRelayForwardingConfig(options.forwardingConfigPath);
+        remoteManagement = config.management;
         if (registry === undefined) return yield* new SelfHostedRelayConfigError();
         const authority = registry;
         const hookOrigin = config.hookIngress?.origin;
@@ -265,7 +335,12 @@ export const layer = (options: {
           Effect.provideContext(browserAdmission),
         );
       }
-      return managementLayer(options.port, notifyHooks).pipe(
+      return Layer.mergeAll(
+        managementLayer(options.port, notifyHooks, options.onListening, remoteManagement?.origin),
+        remoteManagement === undefined
+          ? Layer.empty
+          : remoteManagementLayer(remoteManagement, notifyHooks),
+      ).pipe(
         Layer.provide(
           RelayDirectory.layer.pipe(
             Layer.provideMerge(
@@ -274,7 +349,20 @@ export const layer = (options: {
                   runtime,
                   Context.merge(
                     diagnostics,
-                    Context.merge(activity, Context.merge(notifications, push)),
+                    Context.merge(
+                      activity,
+                      Context.merge(
+                        notifications,
+                        Context.add(push, SelfHostedRelayBackupHttp.BackupConfig, {
+                          ...(options.forwardingConfigPath === undefined
+                            ? {}
+                            : { forwardingConfigPath: options.forwardingConfigPath }),
+                          ...(options.pushConfigPath === undefined
+                            ? {}
+                            : { pushConfigPath: options.pushConfigPath }),
+                        }),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -283,4 +371,23 @@ export const layer = (options: {
         ),
       );
     }),
+  );
+
+/**
+ * The relay inside a T3 server: a home that moved away or waits for recovery activation disables
+ * only the relay, never the server hosting it.
+ */
+export const layerHosted = (options: Parameters<typeof layer>[0]) =>
+  layer(options).pipe(
+    Layer.catchTag("RelayStorageError", (error) =>
+      error.reason === "moved" || error.reason === "recovery-pending"
+        ? Layer.effectDiscard(
+            Effect.logWarning(
+              error.reason === "moved"
+                ? "Self-hosted relay disabled: it moved to another installation"
+                : "Self-hosted relay disabled: run `t3 relay recovery activate` to finish its restore",
+            ),
+          )
+        : Layer.effectDiscard(Effect.fail(error)),
+    ),
   );

@@ -115,7 +115,8 @@ environment is reachable. **Rotate** replaces the URL token and the old one stop
 working.
 
 A self-hosted relay can provide a separate public URL. The task must opt in, and
-the relay administrator must enable exposure for that task and provide its URL.
+the relay administrator must enable exposure for that task in **Settings → Relay →
+Scheduled task public ingress**, which also shows its URL.
 Enabling a relay does not expose every webhook task. The direct URL remains usable;
 relay access does not replace the task's token or signature check.
 

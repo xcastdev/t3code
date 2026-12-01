@@ -23,6 +23,14 @@
       "types": "./src/selfHostedRelay.ts",
       "import": "./src/selfHostedRelay.ts"
     },
+    "./selfHostedRelayAdmin": {
+      "types": "./src/selfHostedRelayAdmin.ts",
+      "import": "./src/selfHostedRelayAdmin.ts"
+    },
+    "./selfHostedRelayBackup": {
+      "types": "./src/selfHostedRelayBackup.ts",
+      "import": "./src/selfHostedRelayBackup.ts"
+    },
     "./selfHostedRelayActivity": {
       "types": "./src/selfHostedRelayActivity.ts",
       "import": "./src/selfHostedRelayActivity.ts"

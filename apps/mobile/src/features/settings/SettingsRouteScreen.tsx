@@ -155,6 +155,7 @@ function ConfiguredSettingsRouteScreen() {
           label: gt("Notifications"),
           target: "SettingsNotifications",
         },
+        relayRow(gt("Relay")),
       ]}
     />
   );
@@ -165,7 +166,10 @@ function LocalSettingsRouteScreen() {
   const { savedConnectionsById } = useSavedRemoteConnections();
   return (
     <SettingsList
-      connections={[environmentsRow(gt("Environments"), Object.keys(savedConnectionsById).length)]}
+      connections={[
+        environmentsRow(gt("Environments"), Object.keys(savedConnectionsById).length),
+        relayRow(gt("Relay")),
+      ]}
     />
   );
 }
@@ -178,6 +182,15 @@ function environmentsRow(label: string, count: number): SettingsListRow {
     value: `${count}`,
     valuePosition: "trailing",
     target: "SettingsEnvironments",
+  };
+}
+
+function relayRow(label: string): SettingsListRow {
+  return {
+    id: "SettingsRelay",
+    icon: "point.3.connected.trianglepath.dotted",
+    label,
+    target: "SettingsRelay",
   };
 }
 

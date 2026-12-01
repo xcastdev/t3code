@@ -56,6 +56,7 @@ import * as AuthHttp from "../auth/http.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as ProviderInstallation from "../provider/providerInstallation.ts";
+import * as SelfHostedRelayAdmin from "../relay/SelfHostedRelayAdmin.ts";
 import * as TextGenerators from "../textGeneration/TextGenerators.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -258,6 +259,7 @@ export function controlledUpgradeApplicationLayer(
     // The fixture installs no providers and runs no standalone text generators.
     Layer.mock(ProviderInstallation.ProviderInstallation)({}),
     Layer.mock(TextGenerators.TextGenerators)({}),
+    Layer.mock(SelfHostedRelayAdmin.SelfHostedRelayAdmin)({}),
   ).pipe(Layer.provideMerge(base));
   const terminals = layerControlledTerminal(snapshot).pipe(Layer.provideMerge(safeServices));
   const business = layerControlledBusiness(snapshot).pipe(Layer.provideMerge(terminals));

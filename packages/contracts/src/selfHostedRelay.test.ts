@@ -2,11 +2,14 @@ import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  formatSelfHostedRelayPairingLink,
+  parseSelfHostedRelayPairingLink,
   SelfHostedRelayAudience,
   SelfHostedRelayDeviceEntitlement,
   SelfHostedRelayDeviceRegistration,
   SelfHostedRelayEnrolledEnvironment,
   SelfHostedRelayGrant,
+  SelfHostedRelayId,
   SelfHostedRelayIssuePairingInput,
   SelfHostedRelayPairing,
   SelfHostedRelayPairingCredential,
@@ -209,5 +212,32 @@ describe("self-hosted relay v1 contracts", () => {
       environments: [{ ...enrollment, publisherCredential: "secret", upstreamHost: "private" }],
     };
     expect(decodeStatus(rawStatus)).toEqual(status);
+  });
+
+  it("round-trips one https pairing link and rejects anything else", () => {
+    const link = {
+      managementOrigin: "https://relay.tailnet.ts.net:8443",
+      relayId: SelfHostedRelayId.make("relay 1"),
+      credential: "t3-pairing-1.relay.0.a+b/c=",
+    };
+    const formatted = formatSelfHostedRelayPairingLink(link);
+    expect(formatted).toBe(
+      "https://relay.tailnet.ts.net:8443/#relay=relay+1&pairing=t3-pairing-1.relay.0.a%2Bb%2Fc%3D",
+    );
+    expect(parseSelfHostedRelayPairingLink(`  ${formatted}\n`)).toEqual(link);
+    for (const invalid of [
+      formatted.replace("https:", "http:"),
+      formatted.replace("8443/", "8443/pair"),
+      formatted.replace("/#", "/?x=1#"),
+      formatted.replace("https://", "https://user@"),
+      formatted.replace("relay=relay+1&", ""),
+      formatted.replace("relay=relay+1", "relay=+"),
+      `${formatted}&relay=other`,
+      `${formatted}&token=other`,
+      formatted.replace(/pairing=.*$/u, "pairing=has%20space"),
+      "not a link",
+    ]) {
+      expect(parseSelfHostedRelayPairingLink(invalid)).toBeNull();
+    }
   });
 });

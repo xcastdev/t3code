@@ -1,4 +1,5 @@
 import * as Mime from "effect/http/Mime";
+import { SELF_HOSTED_RELAY_ADMIN_BACKUP_ROUTE_PREFIX } from "@t3tools/contracts/selfHostedRelayAdmin";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
@@ -445,8 +446,11 @@ export const layerOtlpTracesProxyRoute = HttpRouter.add(
 
 const UNTRACED_REQUEST_PATHS: ReadonlySet<string> = new Set([OTLP_TRACES_PROXY_PATH]);
 
+// Relay backup downloads also carry a bearer token in the path.
 const isWebhookRequest = (path: string) =>
-  path.startsWith(`${WEBHOOK_ROUTE_PREFIX}/`) || path.startsWith("/api/relay-hooks/");
+  path.startsWith(`${WEBHOOK_ROUTE_PREFIX}/`) ||
+  path.startsWith("/api/relay-hooks/") ||
+  path.startsWith(`${SELF_HOSTED_RELAY_ADMIN_BACKUP_ROUTE_PREFIX}/`);
 
 export const redactWebhookRequestLogs = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>

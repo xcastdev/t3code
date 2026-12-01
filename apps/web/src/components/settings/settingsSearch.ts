@@ -37,6 +37,7 @@ export type SettingsPath =
   | "/settings/worktrees"
   | "/settings/connections"
   | "/settings/access"
+  | "/settings/relay"
   | "/settings/secrets"
   | "/settings/maintenance"
   | "/settings/labs"
@@ -112,6 +113,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/worktrees": msg("Worktrees"),
   "/settings/connections": msg("Environments"),
   "/settings/access": msg("Sharing & access"),
+  "/settings/relay": msg("Relay"),
   "/settings/secrets": msg("Secrets"),
   "/settings/maintenance": msg("Maintenance"),
   "/settings/labs": msg("Labs"),
@@ -162,6 +164,7 @@ export const SETTINGS_NAV_GROUPS: ReadonlyArray<{
     paths: [
       "/settings/connections",
       "/settings/access",
+      "/settings/relay",
       ...(isSecretsFeatureEnabled ? (["/settings/secrets"] as const) : []),
     ],
   },
@@ -1462,6 +1465,62 @@ export const SETTINGS_SEARCH_ITEMS = [
     cloudOnly: true,
   },
   {
+    id: "relay-this-device",
+    title: "Connect this device to a relay",
+    to: "/settings/relay",
+    searchTerms: [
+      "self-hosted relay pairing link discovery environments push notifications disconnect account",
+    ],
+  },
+  {
+    id: "relay-status",
+    title: "Relay administration",
+    to: "/settings/relay",
+    searchTerms: ["self-hosted relay link unlink status owner push lifecycle"],
+  },
+  {
+    id: "relay-environments",
+    title: "Relay enrolled environments",
+    to: "/settings/relay",
+    searchTerms: ["relay forwarding exposure enrolled environments revoke"],
+  },
+  {
+    id: "relay-access",
+    title: "Relay access",
+    to: "/settings/relay",
+    searchTerms: ["relay pairing grants permissions invite device administrator revoke"],
+  },
+  {
+    id: "relay-devices",
+    title: "Relay devices",
+    to: "/settings/relay",
+    searchTerms: ["relay devices entitlement activity push revoke phone"],
+  },
+  {
+    id: "relay-destinations",
+    title: "Relay destinations",
+    to: "/settings/relay",
+    searchTerms: ["relay notifications webhook home assistant destinations test"],
+  },
+  {
+    id: "relay-hooks",
+    title: "Scheduled task public ingress",
+    to: "/settings/relay",
+    searchTerms: ["relay webhook public ingress scheduled tasks hold"],
+  },
+  {
+    id: "relay-history",
+    title: "Relay history",
+    to: "/settings/relay",
+    searchTerms: ["relay diagnostics history delivery log"],
+  },
+  {
+    id: "relay-backup",
+    title: "Relay backup",
+    to: "/settings/relay",
+    searchTerms: ["relay backup export move restore passphrase"],
+  },
+  {
     id: "connections-environment",
     title: "This machine",
     to: "/settings/access",
@@ -1546,6 +1605,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/worktrees": "project-defaults",
   "/settings/connections": "connections",
   "/settings/access": "connections",
+  "/settings/relay": null,
   "/settings/secrets": null,
   "/settings/scheduled-tasks": null,
   "/settings/maintenance": null,

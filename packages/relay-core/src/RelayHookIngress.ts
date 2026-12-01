@@ -53,7 +53,8 @@ export type RelayHookIngressResult =
   | { readonly kind: "held"; readonly status: 202; readonly deliveryId: string }
   | { readonly kind: "rate-limited"; readonly status: 429; readonly retryAfter: string }
   | { readonly kind: "disabled"; readonly status: 404 }
-  | { readonly kind: "capacity" | "storage"; readonly status: 503 }
+  | { readonly kind: "capacity"; readonly status: 503 }
+  | { readonly kind: "storage"; readonly status: 503; readonly retryAfter?: string }
   | { readonly kind: "invalid"; readonly status: 400 | 405 | 413 };
 
 interface Options {
@@ -278,7 +279,12 @@ const make = Effect.fn("RelayHookIngress.make")(function* (options: Options) {
     Effect.catchTags({
       RelayStorageError: (error) =>
         Effect.logWarning("Relay webhook storage unavailable", { reason: error.reason }).pipe(
-          Effect.as({ kind: "storage", status: 503 } as const),
+          Effect.as(
+            // A move freeze lifts only after the relay restarts elsewhere or the move aborts.
+            error.reason === "moving"
+              ? ({ kind: "storage", status: 503, retryAfter: "60" } as const)
+              : ({ kind: "storage", status: 503 } as const),
+          ),
         ),
     }),
   );

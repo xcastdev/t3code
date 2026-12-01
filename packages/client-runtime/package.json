@@ -307,6 +307,14 @@
       "types": "./src/state/relayDiscovery.ts",
       "default": "./src/state/relayDiscovery.ts"
     },
+    "./state/self-hosted-relay-admin": {
+      "types": "./src/state/selfHostedRelayAdmin.ts",
+      "default": "./src/state/selfHostedRelayAdmin.ts"
+    },
+    "./state/self-hosted-relay-account": {
+      "types": "./src/state/selfHostedRelayAccount.ts",
+      "default": "./src/state/selfHostedRelayAccount.ts"
+    },
     "./state/review": {
       "types": "./src/state/review.ts",
       "default": "./src/state/review.ts"

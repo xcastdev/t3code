@@ -9,6 +9,8 @@ import {
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   AuthAccessWriteScope,
+  AuthRelayReadScope,
+  AuthRelayWriteScope,
   DEFAULT_SERVER_SETTINGS,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -264,6 +266,96 @@ it.effect("allows issue reads but requires a source-control grant before comment
     expect(comments).toEqual(["Repro attached."]);
   }).pipe(Effect.scoped),
 );
+
+it.effect("lets relay readers see relay administration but requires relay write to change it", () =>
+  Effect.gen(function* () {
+    const tested = [WS_METHODS.relayAdminRead, WS_METHODS.relayAdminWrite] as const;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof tested)[number]> =>
+          !(tested as ReadonlyArray<string>).includes(tag),
+      ),
+    );
+    const updates: string[] = [];
+    const handlers = Layer.mergeAll(
+      group.toLayerHandler(WS_METHODS.relayAdminRead, () =>
+        Effect.succeed({
+          kind: "overview" as const,
+          overview: { embeddedRelay: false, link: null },
+        }),
+      ),
+      group.toLayerHandler(WS_METHODS.relayAdminWrite, (update) =>
+        Effect.sync(() => {
+          updates.push(update.kind);
+          return { kind: "done" as const };
+        }),
+      ),
+    );
+    const read = { kind: "overview" } as const;
+    const update = {
+      kind: "setForwarding",
+      environmentId: EnvironmentId.make("environment-a"),
+      enabled: false,
+    } as const;
+
+    const none = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationReadScope]))),
+    );
+    expect(yield* none[WS_METHODS.relayAdminRead](read).pipe(Effect.flip)).toMatchObject({
+      requiredPermission: AuthRelayReadScope,
+    });
+
+    const reader = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthRelayReadScope]))),
+    );
+    expect((yield* reader[WS_METHODS.relayAdminRead](read)).kind).toBe("overview");
+    expect(yield* reader[WS_METHODS.relayAdminWrite](update).pipe(Effect.flip)).toMatchObject({
+      _tag: "EnvironmentAuthorizationError",
+      requiredPermission: AuthRelayWriteScope,
+    });
+    expect(updates).toEqual([]);
+
+    const writer = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.merge(handlers, RpcAuthorization.layer([AuthRelayReadScope, AuthRelayWriteScope])),
+      ),
+    );
+    yield* writer[WS_METHODS.relayAdminWrite](update);
+    expect(updates).toEqual(["setForwarding"]);
+    // Handing out or removing relay authority also needs access authority here.
+    for (const write of [
+      { kind: "unlink" },
+      { kind: "exportBackup", passphrase: "a long passphrase" },
+    ] as const) {
+      expect(yield* writer[WS_METHODS.relayAdminWrite](write).pipe(Effect.flip)).toMatchObject({
+        requiredPermission: AuthAccessWriteScope,
+      });
+    }
+    const owner = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.merge(
+          handlers,
+          RpcAuthorization.layer([AuthRelayReadScope, AuthRelayWriteScope, AuthAccessWriteScope]),
+        ),
+      ),
+    );
+    yield* owner[WS_METHODS.relayAdminWrite]({ kind: "unlink" });
+    expect(updates).toEqual(["setForwarding", "unlink"]);
+  }).pipe(Effect.scoped),
+);
+
+it("guards relay administration writes on the client too", () => {
+  expect(CLIENT_GUARDED_RPC_SCOPES[WS_METHODS.relayAdminWrite]).toBe(AuthRelayWriteScope);
+  expect(
+    clientRpcRequiredScopes(WS_METHODS.relayAdminWrite, {
+      kind: "revokeGrant",
+      grantId: "grant",
+      grant: "session",
+    }),
+  ).toEqual([AuthRelayWriteScope, AuthAccessWriteScope]);
+  expect(clientRpcRequiredScopes(WS_METHODS.relayAdminRead, { kind: "overview" })).toEqual([]);
+  expect(requiredScopeForRpcMethod(WS_METHODS.relayAdminRead)).toBe(AuthRelayReadScope);
+});
 
 it.effect.each([WS_METHODS.subscribeVcsBranch, WS_METHODS.subscribeVcsStatus] as const)(
   "enforces read permission on stream %s",

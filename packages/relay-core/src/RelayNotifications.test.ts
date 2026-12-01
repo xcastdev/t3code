@@ -24,9 +24,10 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { RelayActivity, type RelayActivityOccurrence } from "./RelayActivity.ts";
 import * as RelayDiagnostics from "./RelayDiagnostics.ts";
+import * as RelayMove from "./RelayMove.ts";
 import * as RelayNotifications from "./RelayNotifications.ts";
 import * as RelayRuntime from "./RelayRuntime.ts";
-import { RelayStore } from "./RelayStore.ts";
+import * as RelayStore from "./RelayStore.ts";
 
 const environmentA = EnvironmentId.make("environment-a");
 const environmentB = EnvironmentId.make("environment-b");
@@ -38,11 +39,13 @@ interface Sent {
   readonly event: ExternalNotificationEvent | ExternalNotificationTestEvent;
 }
 
-const harness = Effect.fn("RelayNotificationsTest.harness")(function* () {
-  const homeDirectory = yield* Effect.acquireRelease(
-    Effect.promise(() => NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-relay-notify-"))),
-    (home) => Effect.promise(() => NodeFSP.rm(home, { recursive: true, force: true })),
-  );
+const temporaryDirectory = Effect.acquireRelease(
+  Effect.promise(() => NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-relay-notify-"))),
+  (home) => Effect.promise(() => NodeFSP.rm(home, { recursive: true, force: true })),
+);
+
+const harness = Effect.fn("RelayNotificationsTest.harness")(function* (home?: string) {
+  const homeDirectory = home ?? (yield* temporaryDirectory);
   const occurrences = yield* Queue.unbounded<RelayActivityOccurrence>();
   const sends = yield* Queue.unbounded<Sent>();
   const failures = new Map<string, ExternalNotificationError>();
@@ -151,7 +154,7 @@ const occurrence = (
 });
 
 const storedSecrets = Effect.fn("RelayNotificationsTest.storedSecrets")(function* (id: string) {
-  const { sql } = yield* RelayStore;
+  const { sql } = yield* RelayStore.RelayStore;
   const [row] = yield* sql<{ webhook_url: string; signing_key: string | null }>`
     SELECT webhook_url, signing_key FROM relay_external_destinations WHERE destination_id = ${id}`;
   return row;
@@ -300,7 +303,7 @@ it.effect(
         const relay = yield* RelayRuntime.RelayRuntime;
         const notifications = yield* RelayNotifications.RelayNotifications;
         const diagnostics = yield* RelayDiagnostics.RelayDiagnostics;
-        const { sql } = yield* RelayStore;
+        const { sql } = yield* RelayStore.RelayStore;
         const owner = yield* setupOwner([environmentA, environmentB]);
         const scope = (environmentId: EnvironmentId) =>
           ({ kind: "selected", environmentIds: [environmentId] }) as const;
@@ -560,5 +563,45 @@ it.effect("test-sends from an enrolled environment past filters but not past aut
         ],
       );
     }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("sends nothing while frozen and never repeats an uncertain send after a move", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectory;
+    const archive = NodePath.join(root, "move.t3relay");
+    const passphrase = "correct horse battery staple";
+    const source = yield* harness(NodePath.join(root, "source"));
+    yield* Effect.gen(function* () {
+      const notifications = yield* RelayNotifications.RelayNotifications;
+      const owner = yield* setupOwner([environmentA]);
+      yield* notifications.putDestination(owner.credential, destination("hook"));
+      source.failures.set("hook", new ExternalNotificationError({ reason: "timeout" }));
+      yield* notifications.deliver(occurrence(environmentA, "occ-1", 0));
+      assert.deepEqual(
+        (yield* drainSends(source.sends)).map(([id]) => id),
+        ["hook"],
+      );
+      yield* RelayMove.beginMove({ out: archive, passphrase, logN: 14 });
+      yield* Effect.exit(notifications.deliver(occurrence(environmentA, "occ-2", 0)));
+      assert.deepEqual(yield* drainSends(source.sends), []);
+    }).pipe(Effect.provide(source.layer));
+
+    const destinationHome = NodePath.join(root, "destination");
+    const request = yield* RelayMove.stageMove({
+      archive,
+      passphrase,
+      homeDirectory: destinationHome,
+    });
+    const receipt = yield* RelayMove.finalizeMove(request).pipe(
+      Effect.provide(RelayStore.layer(NodePath.join(root, "source"))),
+    );
+    yield* RelayMove.activateMove({ homeDirectory: destinationHome, receipt });
+    const moved = yield* harness(destinationHome);
+    yield* Effect.gen(function* () {
+      const notifications = yield* RelayNotifications.RelayNotifications;
+      yield* notifications.deliver(occurrence(environmentA, "occ-1", 0));
+      assert.deepEqual(yield* drainSends(moved.sends), []);
+    }).pipe(Effect.provide(moved.layer));
   }),
 );

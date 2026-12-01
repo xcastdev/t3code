@@ -193,6 +193,19 @@ it.effect(
     }).pipe(Effect.provide(NodeServices.layer)),
 );
 
+it.effect("loads an optional TLS management listener for its own authority", () =>
+  Effect.gen(function* () {
+    const management = { listen: listen(9556), origin: "https://localhost:9556", ...pair };
+    const { path, cert, key } = yield* fixture(JSON.stringify({ ...manifest, management }));
+    expect((yield* loadSelfHostedRelayForwardingConfig(path)).management).toEqual({
+      listen: management.listen,
+      origin: management.origin,
+      cert: Buffer.from(cert),
+      key: Buffer.from(key),
+    });
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
 it.effect("loads a pinned relay identity and Ed25519 public key into the connector", () =>
   Effect.gen(function* () {
     const files = yield* FileSystem.FileSystem;
@@ -345,6 +358,17 @@ it.effect.each([
       control: { ...manifest.control, origin: "https://private.example:9443" },
     }),
   ],
+  ...[
+    { listen: listen(9556), origin: "https://localhost:9557" },
+    { listen: listen(9443), origin: "https://localhost:9443" },
+    { listen: listen(9556), origin: "https://private.example:9556" },
+  ].map(
+    (management) =>
+      [
+        "management listener with a mismatched, shared or uncovered origin",
+        JSON.stringify({ ...manifest, management: { ...management, ...pair } }),
+      ] as const,
+  ),
   ["ephemeral private tunnel port", JSON.stringify(withBinding({ tunnelListen: listen(0) }))],
   [
     "private listener overlapping control",

@@ -91,17 +91,20 @@ export const AUTH_SCOPE_OPTIONS: ReadonlyArray<{
   {
     scope: AuthAccessWriteScope,
     title: "Manage access",
-    description: "Issue and revoke credentials for other clients.",
+    description:
+      "Issue and revoke credentials for other clients. With relay management, also pair, link and back up the relay.",
   },
   {
     scope: AuthRelayReadScope,
     title: "View relay",
-    description: "Inspect managed relay connectivity.",
+    description:
+      "Inspect managed relay connectivity and the linked relay's status, access and history.",
   },
   {
     scope: AuthRelayWriteScope,
     title: "Manage relay",
-    description: "Change managed tunnel connectivity.",
+    description:
+      "Change managed tunnel connectivity and the linked relay's forwarding, devices and destinations.",
   },
 ];
 

@@ -59,6 +59,21 @@ The relay sends push only when it has a push manifest. Without one, devices stil
 
 Pass the manifest with `t3 relay serve --push-config <path>` for a standalone relay, or set `T3CODE_RELAY_PUSH_CONFIG=<path>` for the relay embedded in a T3 server started with `--relay`. Restart the relay after changing it. Include the manifest and its key files in relay backups.
 
+## Reaching the relay from devices
+
+Phones and browsers connect to the relay's management API over HTTPS only. Add a `management` section to the forwarding manifest to serve it on a TLS listener next to the loopback one:
+
+```json
+"management": {
+  "listen": { "host": "100.64.0.10", "port": 8444 },
+  "origin": "https://relay.example.ts.net:8444",
+  "certPath": "relay.example.ts.net.crt",
+  "keyPath": "relay.example.ts.net.key"
+}
+```
+
+The listener answers only requests whose `Host` is the origin's authority, and allows cross-origin bearer requests so the web app can reach it. On a tailnet, `tailscale cert` issues a trusted certificate for the machine name. A device connects in Settings → Relay with a pairing link of the form `https://<management authority>/#relay=<relay id>&pairing=<pairing credential>`.
+
 ## Inspecting a signed artifact
 
 Record these values for each build and check them against the inputs above.

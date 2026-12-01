@@ -1,8 +1,10 @@
 import {
+  formatSelfHostedRelayPairingLink,
   SelfHostedRelayDeviceEntitlement,
   SelfHostedRelayDeviceRegistration,
   SelfHostedRelayEnrolledEnvironment,
   SelfHostedRelayEnrollEnvironmentInput,
+  SelfHostedRelayGrant,
   SelfHostedRelayIssuePairingInput,
   SelfHostedRelayPairingCredential,
   SelfHostedRelayRegisterDeviceInput,
@@ -15,6 +17,12 @@ import {
   SelfHostedRelaySetDeviceEntitlementInput,
 } from "@t3tools/contracts/selfHostedRelay";
 import {
+  SelfHostedRelayDeviceList,
+  SelfHostedRelayGrantList,
+  SelfHostedRelayHookPolicyList,
+  SelfHostedRelaySetForwardingInput,
+} from "@t3tools/contracts/selfHostedRelayAdmin";
+import {
   SELF_HOSTED_RELAY_HOOK_POLICY_PATH,
   SelfHostedRelayHookPolicyResult,
   SelfHostedRelayHookPolicyV1,
@@ -23,6 +31,7 @@ import {
 import { RelayPush } from "@t3tools/relay-core/RelayPush";
 import { RelayRuntime } from "@t3tools/relay-core/RelayRuntime";
 import * as ByteSize from "effect/ByteSize";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import type * as HttpBody from "effect/http/HttpBody";
@@ -103,6 +112,14 @@ export const json =
   (value: A) =>
     HttpServerResponse.schemaJson(schema)(value, { headers });
 
+/** The `Host` a management listener answers to; null is the loopback listener. */
+export class ManagementAuthority extends Context.Reference<string | null>(
+  "t3/relay/SelfHostedRelayHttp/ManagementAuthority",
+  { defaultValue: () => null },
+) {}
+
+const loopbackHost = /^(?:127\.0\.0\.1|localhost)(?::\d+)?$/i;
+
 const noContent = HttpServerResponse.empty({ status: 204, headers });
 const hookPolicyPath = SELF_HOSTED_RELAY_HOOK_POLICY_PATH.slice(prefix.length);
 const versionedHookTarget = Schema.Struct({
@@ -123,8 +140,14 @@ export const authenticatedRoute = <R>(
     `${prefix}${path}`,
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
-      // A loopback listener can still receive browser requests for a rebound DNS name.
-      if (!/^(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(request.headers.host ?? "")) {
+      const authority = yield* ManagementAuthority;
+      const requestHost = request.headers.host ?? "";
+      // A listener can still receive browser requests for a rebound DNS name.
+      if (
+        authority === null
+          ? !loopbackHost.test(requestHost)
+          : requestHost.toLowerCase() !== authority
+      ) {
         return errorResponse(400, invalid, responseHeaders);
       }
       const credential = /^Bearer ([^\s,]{1,512})$/i.exec(request.headers.authorization ?? "")?.[1];
@@ -158,14 +181,47 @@ const withPushDeliverable = (registration: SelfHostedRelayDeviceRegistration) =>
     pushDeliverable: Option.isSome(push) && push.value.deliverable(registration.push),
   }));
 
-export const layer = (onHookPolicyChanged: Effect.Effect<void> = Effect.void) =>
+const hookEnvironment = Schema.Struct({
+  version: Schema.Literal(1),
+  environmentId: SelfHostedRelayHookTarget.fields.environmentId,
+});
+
+/** `pairingOrigin` is the https management origin remote devices pair through, when configured. */
+export const layer = (
+  onHookPolicyChanged: Effect.Effect<void> = Effect.void,
+  pairingOrigin?: string,
+) =>
   Layer.mergeAll(
     route("GET", "/status", (relay, credential) =>
       relay.status(credential).pipe(Effect.flatMap(json(SelfHostedRelayRuntimeStatus))),
     ),
+    route("GET", "/session", (relay, credential) =>
+      relay.authenticate(credential).pipe(
+        Effect.map((principal) => principal.grant),
+        Effect.flatMap(json(SelfHostedRelayGrant)),
+      ),
+    ),
+    route("GET", "/grants", (relay, credential) =>
+      relay.listGrants(credential).pipe(
+        Effect.map((grants) => ({ version: 1 as const, grants })),
+        Effect.flatMap(json(SelfHostedRelayGrantList)),
+      ),
+    ),
     route("POST", "/pairings", (relay, credential) =>
       readJson(SelfHostedRelayIssuePairingInput).pipe(
         Effect.flatMap((input) => relay.issuePairing(credential, input)),
+        Effect.map((pairing) =>
+          pairingOrigin === undefined
+            ? pairing
+            : {
+                ...pairing,
+                link: formatSelfHostedRelayPairingLink({
+                  managementOrigin: pairingOrigin,
+                  relayId: pairing.relayId,
+                  credential: pairing.credential,
+                }),
+              },
+        ),
         Effect.flatMap(json(SelfHostedRelayPairingCredential)),
       ),
     ),
@@ -195,6 +251,23 @@ export const layer = (onHookPolicyChanged: Effect.Effect<void> = Effect.void) =>
       readJson(SelfHostedRelayEnrollEnvironmentInput).pipe(
         Effect.flatMap((input) => relay.enrollEnvironment(credential, input)),
         Effect.flatMap(json(SelfHostedRelayEnrolledEnvironment)),
+      ),
+    ),
+    route("PUT", "/environments/:environmentId/forwarding", (relay, credential) =>
+      Effect.gen(function* () {
+        const { environmentId } = yield* readPath(SelfHostedRelayRevokeEnvironmentInput);
+        const input = yield* readJson(SelfHostedRelaySetForwardingInput);
+        if (input.environmentId !== environmentId)
+          return yield* Effect.fail<typeof invalid>(invalid);
+        yield* relay.setForwarding(credential, environmentId, input.enabled);
+        return noContent;
+      }),
+    ),
+    route("GET", "/hooks/:environmentId", (relay, credential) =>
+      readPath(hookEnvironment).pipe(
+        Effect.flatMap(({ environmentId }) => relay.listHookPolicies(credential, environmentId)),
+        Effect.map((policies) => ({ version: 1 as const, policies })),
+        Effect.flatMap(json(SelfHostedRelayHookPolicyList)),
       ),
     ),
     route("DELETE", "/environments/:environmentId", (relay, credential) =>
@@ -230,6 +303,22 @@ export const layer = (onHookPolicyChanged: Effect.Effect<void> = Effect.void) =>
         yield* onHookPolicyChanged;
         return yield* json(SelfHostedRelayHookPolicyV1)({ version: 1, ...policy });
       }),
+    ),
+    route("GET", "/devices", (relay, credential) =>
+      relay.listDevices(credential).pipe(
+        Effect.flatMap((devices) =>
+          Effect.forEach(devices, (device) =>
+            device.registration === undefined
+              ? Effect.succeed(device)
+              : Effect.map(withPushDeliverable(device.registration), (registration) => ({
+                  ...device,
+                  registration,
+                })),
+          ),
+        ),
+        Effect.map((devices) => ({ version: 1 as const, devices })),
+        Effect.flatMap(json(SelfHostedRelayDeviceList)),
+      ),
     ),
     route("GET", "/devices/:deviceId", (relay, credential) =>
       readPath(SelfHostedRelayRevokeDeviceInput).pipe(

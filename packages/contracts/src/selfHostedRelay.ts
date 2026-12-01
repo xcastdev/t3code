@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { EnvironmentId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { SelfHostedRelayLifecycle } from "./selfHostedRelayBackup.ts";
 
 const pathIdentifier = Schema.makeFilter(
   (value: string) => {
@@ -81,12 +82,18 @@ export const SelfHostedRelaySubject = Schema.Union([
 ]);
 export type SelfHostedRelaySubject = typeof SelfHostedRelaySubject.Type;
 
+/** A name the issuer gives a pairing so administrators can tell grants apart. */
+export const SelfHostedRelayGrantLabel = TrimmedNonEmptyString.check(Schema.isMaxLength(120));
+
 export const SelfHostedRelayGrant = Schema.Struct({
   version,
   audience: relayAudience,
   grantId: SelfHostedRelayGrantId,
   subject: SelfHostedRelaySubject,
   scope: SelfHostedRelayScope,
+  label: Schema.optionalKey(SelfHostedRelayGrantLabel),
+  /** Epoch milliseconds; grants issued before labels existed omit it. */
+  issuedAt: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 });
 export type SelfHostedRelayGrant = typeof SelfHostedRelayGrant.Type;
 
@@ -130,6 +137,8 @@ export const SelfHostedRelayPairingCredential = Schema.Struct({
   ...credentialFields,
   pairingId: SelfHostedRelayGrantId,
   expiresAt: expirationTimestamp,
+  /** `formatSelfHostedRelayPairingLink` output when the relay has an https management origin. */
+  link: Schema.optionalKey(Schema.String),
 });
 export type SelfHostedRelayPairingCredential = typeof SelfHostedRelayPairingCredential.Type;
 
@@ -139,6 +148,7 @@ export const SelfHostedRelayIssuePairingInput = Schema.Struct({
   scope: SelfHostedRelayScope,
   expiresAt: expirationTimestamp,
   delegation: Schema.optionalKey(Schema.Literal(true)),
+  label: Schema.optionalKey(SelfHostedRelayGrantLabel),
 });
 export type SelfHostedRelayIssuePairingInput = typeof SelfHostedRelayIssuePairingInput.Type;
 
@@ -178,6 +188,8 @@ export type SelfHostedRelayEnrollEnvironmentInput =
 export const SelfHostedRelayEnrolledEnvironment = Schema.Struct({
   ...SelfHostedRelayEnrollEnvironmentInput.fields,
   relayId: SelfHostedRelayId,
+  /** The owner turned off relay forwarding to this environment; enrollment keeps it. */
+  forwardingDisabled: Schema.optionalKey(Schema.Literal(true)),
 });
 export type SelfHostedRelayEnrolledEnvironment = typeof SelfHostedRelayEnrolledEnvironment.Type;
 
@@ -292,5 +304,58 @@ export const SelfHostedRelayRuntimeStatus = Schema.Struct({
   relayId: SelfHostedRelayId,
   state: Schema.Literals(["uninitialized", "ready"]),
   environments: Schema.Array(SelfHostedRelayEnrolledEnvironment),
+  /** Present while a move or a disaster recovery restore shapes what this relay accepts. */
+  lifecycle: Schema.optionalKey(SelfHostedRelayLifecycle),
 });
 export type SelfHostedRelayRuntimeStatus = typeof SelfHostedRelayRuntimeStatus.Type;
+
+/**
+ * A relay pairing as one pasteable link: `https://<management authority>/#relay=<relay id>&pairing=<credential>`.
+ * The credential rides in the fragment so it never reaches a server log or referrer.
+ */
+export interface SelfHostedRelayPairingLink {
+  readonly managementOrigin: string;
+  readonly relayId: SelfHostedRelayId;
+  readonly credential: string;
+}
+
+const PAIRING_LINK_KEYS = ["relay", "pairing"] as const;
+const pairingLinkCredential = /^[!-+\x2d-\x7e]{1,512}$/u;
+const isRelayId = Schema.is(SelfHostedRelayId);
+
+export const formatSelfHostedRelayPairingLink = (link: SelfHostedRelayPairingLink): string =>
+  `${new URL(link.managementOrigin).origin}/#${new URLSearchParams([
+    ["relay", link.relayId],
+    ["pairing", link.credential],
+  ])}`;
+
+/** Null unless the value is exactly one https pairing link. */
+export const parseSelfHostedRelayPairingLink = (
+  value: string,
+): SelfHostedRelayPairingLink | null => {
+  const url = URL.parse(value.trim());
+  if (
+    url === null ||
+    url.protocol !== "https:" ||
+    url.username !== "" ||
+    url.password !== "" ||
+    url.pathname !== "/" ||
+    url.search !== ""
+  ) {
+    return null;
+  }
+  const params = new URLSearchParams(url.hash.slice(1));
+  const keys = [...params.keys()];
+  if (
+    keys.length !== PAIRING_LINK_KEYS.length ||
+    !PAIRING_LINK_KEYS.every((key) => keys.includes(key))
+  ) {
+    return null;
+  }
+  const relayId = params.get("relay");
+  const credential = params.get("pairing");
+  if (!isRelayId(relayId) || credential === null || !pairingLinkCredential.test(credential)) {
+    return null;
+  }
+  return { managementOrigin: url.origin, relayId, credential };
+};

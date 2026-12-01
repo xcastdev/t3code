@@ -11,9 +11,9 @@ import * as Effect from "effect/Effect";
 import * as RelayRuntime from "./RelayRuntime.ts";
 import * as RelayStore from "./RelayStore.ts";
 
-// Older schemas predate the v6 push tables and v5 notification tables.
+// Older schemas predate the v7 lifecycle table, v6 push tables and v5 notification tables.
 const dropNotificationTables =
-  "DROP TABLE relay_device_push; DROP TABLE relay_push_activities; DROP TABLE relay_push_android_cards; DROP TABLE relay_external_destinations; DROP TABLE relay_notification_receipts; DROP TABLE relay_diagnostics;";
+  "DROP TABLE relay_lifecycle; DROP TABLE relay_device_push; DROP TABLE relay_push_activities; DROP TABLE relay_push_android_cards; DROP TABLE relay_external_destinations; DROP TABLE relay_notification_receipts; DROP TABLE relay_diagnostics;";
 
 it.effect(
   "persists scoped hook exposure and retires delivery leases on policy and authority changes",

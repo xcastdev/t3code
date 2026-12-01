@@ -326,3 +326,36 @@ export const withdrawDevice = (
     Effect.withTracerEnabled(false),
   );
 };
+
+/**
+ * Best effort: revokes a session with its own credential, so a forgotten or abandoned session
+ * stops working on the relay. Bounded like a withdrawal because callers may hold the fence.
+ */
+export const revokeSession = (
+  managementOrigin: string,
+  session: { readonly sessionId: string; readonly credential: string },
+  managementFetch: typeof fetch | undefined,
+): Effect.Effect<void> =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => new AbortController()),
+    (controller) =>
+      Effect.promise(() =>
+        (managementFetch ?? globalThis.fetch)(
+          `${managementOrigin}${API_PATH}/sessions/${encodeURIComponent(session.sessionId)}`,
+          {
+            method: "DELETE",
+            headers: { authorization: `Bearer ${session.credential}` },
+            redirect: "error",
+            credentials: "omit",
+            cache: "no-store",
+            referrerPolicy: "no-referrer",
+            signal: controller.signal,
+          },
+        ).catch(() => null),
+      ),
+    (controller) => Effect.sync(() => controller.abort()),
+  ).pipe(
+    Effect.timeoutOrElse({ duration: WITHDRAW_TIMEOUT, orElse: () => Effect.void }),
+    Effect.ignore,
+    Effect.withTracerEnabled(false),
+  );

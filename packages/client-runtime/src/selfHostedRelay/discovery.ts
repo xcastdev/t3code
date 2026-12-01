@@ -1,5 +1,6 @@
 import type { SelfHostedRelayId } from "@t3tools/contracts/selfHostedRelay";
 import { SelfHostedRelayDirectoryDiscovery } from "@t3tools/contracts/selfHostedRelayDirectory";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -10,6 +11,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import { HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { Connectivity } from "../connection/connectivity.ts";
@@ -17,6 +19,8 @@ import * as EnvironmentRegistry from "../connection/registry.ts";
 import {
   accountError,
   prepareAccount,
+  readBoundedText,
+  validateAccountTarget,
   SelfHostedRelayAccountStore,
   SelfHostedRelayManagementFetch,
   type SelfHostedRelayAccountRecord,
@@ -25,7 +29,7 @@ import {
   type SelfHostedRelayAccountError,
   type StoredSelfHostedRelayAccount,
 } from "./account.ts";
-import { withdrawDevice } from "./devices.ts";
+import { revokeSession, withdrawDevice } from "./devices.ts";
 
 const DIRECTORY_PATH = "/api/self-hosted-relay/v1/directory";
 export const MAX_DIRECTORY_BYTES = 1024 * 1024;
@@ -85,31 +89,11 @@ const fetchDirectory = Effect.fn("SelfHostedRelayDirectory.fetch")(
       return yield* accountError("invalid-directory");
     }
 
-    let bytes = new Uint8Array(4096);
-    let size = 0;
-    yield* response.stream.pipe(
-      Stream.mapError(() => accountError("directory-unavailable")),
-      Stream.runForEach((chunk) =>
-        Effect.suspend(() => {
-          const end = size + chunk.byteLength;
-          if (end > MAX_DIRECTORY_BYTES) return accountError("invalid-directory");
-          if (end > bytes.byteLength) {
-            const grown = new Uint8Array(
-              Math.min(MAX_DIRECTORY_BYTES, Math.max(end, bytes.byteLength * 2)),
-            );
-            grown.set(bytes);
-            bytes = grown;
-          }
-          bytes.set(chunk, size);
-          size = end;
-          return Effect.void;
-        }),
+    const text = yield* readBoundedText(response.stream, MAX_DIRECTORY_BYTES).pipe(
+      Effect.mapError((problem) =>
+        accountError(problem === "unavailable" ? "directory-unavailable" : "invalid-directory"),
       ),
     );
-    const text = yield* Effect.try({
-      try: () => new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, size)),
-      catch: () => accountError("invalid-directory"),
-    });
     const snapshot = yield* decodeDirectory(text, { onExcessProperty: "error" }).pipe(
       Effect.mapError(() => accountError("invalid-directory")),
     );
@@ -136,6 +120,26 @@ const fetchDirectory = Effect.fn("SelfHostedRelayDirectory.fetch")(
 
 export type SelfHostedRelayRefresh = "refreshed" | "offline" | "unconfigured" | "superseded";
 
+/** What this client's relay account looks like, for settings surfaces. */
+export interface SelfHostedRelayDirectoryState {
+  readonly account: SelfHostedRelayAccount | null;
+  /** Epoch milliseconds of the last directory snapshot applied for this account. */
+  readonly refreshedAt: number | null;
+  /** The last refresh failure, cleared by the next successful refresh. */
+  readonly error: SelfHostedRelayAccountError["reason"] | null;
+  /** Environments the relay last shared with this client. */
+  readonly environments: ReadonlyArray<
+    Pick<SelfHostedRelayDirectoryDiscovery["environments"][number], "environmentId" | "name">
+  >;
+}
+
+const EMPTY_STATE: SelfHostedRelayDirectoryState = {
+  account: null,
+  refreshedAt: null,
+  error: null,
+  environments: [],
+};
+
 type RefreshRequest = Deferred.Deferred<SelfHostedRelayRefresh, SelfHostedRelayAccountError>;
 
 interface DirectoryAccount {
@@ -156,10 +160,18 @@ export class SelfHostedRelayDirectory extends Context.Service<
   SelfHostedRelayDirectory,
   {
     readonly account: Effect.Effect<SelfHostedRelayAccount | null>;
+    readonly state: Stream.Stream<SelfHostedRelayDirectoryState>;
     readonly configure: (
       input: ConfigureSelfHostedRelayAccount,
     ) => Effect.Effect<void, SelfHostedRelayAccountError>;
     readonly clear: Effect.Effect<void, SelfHostedRelayAccountError>;
+    /** Fails unless `configure` could store an account for this target here, before any redeem. */
+    readonly check: (input: {
+      readonly managementOrigin: string;
+      readonly label: string;
+    }) => Effect.Effect<void, SelfHostedRelayAccountError>;
+    /** False where this client cannot keep an account, such as a browser without Web Locks. */
+    readonly available: Effect.Effect<boolean>;
     readonly refresh: Effect.Effect<SelfHostedRelayRefresh, SelfHostedRelayAccountError>;
     readonly start: Effect.Effect<void>;
   }
@@ -176,6 +188,7 @@ export const makeDirectory = Effect.fn("SelfHostedRelayDirectory.make")(function
   let active: DirectoryAccount | null = null;
   let started = false;
   let knownRelay: SelfHostedRelayId | null = null;
+  const state = yield* SubscriptionRef.make(EMPTY_STATE);
   const closed = () => owner.state._tag === "Closed";
   yield* Scope.addFinalizer(
     owner,
@@ -206,7 +219,10 @@ export const makeDirectory = Effect.fn("SelfHostedRelayDirectory.make")(function
   );
 
   const retire = Effect.fn("SelfHostedRelayDirectory.retire")(function* (lane: DirectoryAccount) {
-    if (active === lane) active = null;
+    if (active === lane) {
+      active = null;
+      yield* SubscriptionRef.set(state, EMPTY_STATE);
+    }
     yield* Scope.close(lane.scope, Exit.void);
   });
 
@@ -256,6 +272,10 @@ export const makeDirectory = Effect.fn("SelfHostedRelayDirectory.make")(function
       }),
     );
     active = lane;
+    yield* SubscriptionRef.set(state, { ...EMPTY_STATE, account: { ...account.metadata } });
+    const record = (
+      update: (current: SelfHostedRelayDirectoryState) => SelfHostedRelayDirectoryState,
+    ) => (active === lane ? SubscriptionRef.update(state, update) : Effect.void);
 
     const dispatch: Dispatch = (url, options) =>
       store.exclusive(
@@ -285,6 +305,16 @@ export const makeDirectory = Effect.fn("SelfHostedRelayDirectory.make")(function
         Effect.gen(function* () {
           if (!(yield* isCurrent(lane))) return "superseded" as const;
           yield* apply(account.metadata.relayId, snapshot);
+          const refreshedAt = yield* Clock.currentTimeMillis;
+          yield* record((current) => ({
+            ...current,
+            refreshedAt,
+            error: null,
+            environments: snapshot.environments.map(({ environmentId, name }) => ({
+              environmentId,
+              name,
+            })),
+          }));
           return "refreshed" as const;
         }).pipe(Effect.uninterruptible),
       );
@@ -293,7 +323,11 @@ export const makeDirectory = Effect.fn("SelfHostedRelayDirectory.make")(function
       const request = yield* Queue.take(queue);
       queued = undefined;
       running = request;
-      const result = yield* Effect.exit(run);
+      const result = yield* Effect.exit(
+        run.pipe(
+          Effect.tapError((error) => record((current) => ({ ...current, error: error.reason }))),
+        ),
+      );
       if (Exit.isFailure(result) && Exit.hasInterrupts(result)) {
         return yield* Effect.failCause(result.cause);
       }
@@ -358,16 +392,34 @@ export const makeDirectory = Effect.fn("SelfHostedRelayDirectory.make")(function
       const committed = yield* finish(record);
       knownRelay = committed.account?.metadata.relayId ?? null;
       yield* startAccount(committed);
+      if (outgoing) {
+        const session = Redacted.value(outgoing.session);
+        if (next === null || Redacted.value(next.session).sessionId !== session.sessionId) {
+          yield* Effect.interruptible(
+            revokeSession(outgoing.metadata.managementOrigin, session, managementFetch),
+          );
+        }
+      }
     },
     (effect) => store.exclusive(effect.pipe(Effect.uninterruptible)),
   );
 
   return SelfHostedRelayDirectory.of({
     account: Effect.sync(() => (closed() || !active ? null : { ...active.account.metadata })),
+    state: SubscriptionRef.changes(state),
     configure: Effect.fn("SelfHostedRelayDirectory.configure")((value) =>
       prepareAccount(value).pipe(Effect.flatMap(change)),
     ),
     clear: change(null),
+    check: Effect.fn("SelfHostedRelayDirectory.check")(function* (input) {
+      yield* validateAccountTarget(input);
+      if (closed()) return yield* accountError("storage-unavailable");
+      yield* store.exclusive(Effect.void);
+    }),
+    available: store.exclusive(Effect.void).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    ),
     refresh: Effect.suspend(() =>
       closed() || !active
         ? Effect.succeed("unconfigured" as const)
@@ -382,8 +434,26 @@ export const makeDirectory = Effect.fn("SelfHostedRelayDirectory.make")(function
             .exclusive(
               Effect.gen(function* () {
                 const lane = active;
-                if (lane && !(yield* isCurrent(lane))) yield* retire(lane);
-              }),
+                const retired =
+                  lane !== null && !(yield* isCurrent(lane)) ? lane.account.metadata.relayId : null;
+                if (lane !== null && retired !== null) yield* retire(lane);
+                if (active || closed()) return;
+                // Another runtime changed the account. Holding the fence, a pending withdrawal
+                // means that runtime stopped mid-transition, so finish it here.
+                const record = yield* read;
+                const current =
+                  record === corrupt || record === null
+                    ? null
+                    : record.withdrawal === null
+                      ? record
+                      : record.revision === null
+                        ? null
+                        : yield* finish({ ...record, revision: record.revision });
+                if (retired !== null && current?.account?.metadata.relayId !== retired) {
+                  yield* apply(retired, EMPTY_SNAPSHOT);
+                }
+                if (current !== null) yield* startAccount(current);
+              }).pipe(Effect.uninterruptible),
             )
             .pipe(Effect.ignore),
         ),

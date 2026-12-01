@@ -9,6 +9,7 @@ import {
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
   AuthProvidersManageScope,
+  AuthRelayWriteScope,
   AuthSettingsWriteScope,
   AuthSourceControlWriteScope,
   AuthTerminalOperateScope,
@@ -16,6 +17,7 @@ import {
 } from "./auth.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
+import { SELF_HOSTED_RELAY_ADMIN_ACCESS_WRITES } from "./selfHostedRelayAdmin.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
@@ -149,6 +151,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.peerLinksUnlink]: AuthAccessWriteScope,
   // A link lets every agent here reach the other environment: Settings' bar.
   [WS_METHODS.peerLinksAnswerRequest]: AuthAccessWriteScope,
+  // Relay writes also need the stored relay grant's authority, which the relay checks.
+  [WS_METHODS.relayAdminWrite]: AuthRelayWriteScope,
 } as const;
 export type ClientGuardedRpcTag =
   | keyof typeof CLIENT_GUARDED_RPC_SCOPES
@@ -192,6 +196,15 @@ export function clientRpcRequiredScopes(
       input.type === "thread.stop"
       ? [AuthOrchestrationOperateScope]
       : [];
+  }
+  if (method === WS_METHODS.relayAdminWrite) {
+    return typeof input === "object" &&
+      input !== null &&
+      "kind" in input &&
+      typeof input.kind === "string" &&
+      SELF_HOSTED_RELAY_ADMIN_ACCESS_WRITES.has(input.kind)
+      ? [AuthRelayWriteScope, AuthAccessWriteScope]
+      : [AuthRelayWriteScope];
   }
   if (method === WS_METHODS.projectWorkDelivery)
     return [AuthSourceControlWriteScope, AuthOrchestrationOperateScope];

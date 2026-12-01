@@ -23,6 +23,10 @@ import {
   type SelfHostedRelaySessionCredential,
   SelfHostedRelaySetDeviceEntitlementInput,
 } from "@t3tools/contracts/selfHostedRelay";
+import type {
+  SelfHostedRelayDeviceSummary,
+  SelfHostedRelayGrantSummary,
+} from "@t3tools/contracts/selfHostedRelayAdmin";
 import {
   SelfHostedRelayRegisterLiveActivityInput,
   type SelfHostedRelayRegisterLiveActivityResult,
@@ -46,6 +50,7 @@ import { isSqlError, type SqlError } from "effect/sql/SqlError";
 import type { Fragment } from "effect/sql/Statement";
 
 import { allowsRelayAccess, coversEnvironments, type RelayAccessOperation } from "./RelayAccess.ts";
+import { holdWindowMs } from "./RelayHookStore.ts";
 import * as Store from "./RelayStore.ts";
 
 export { RelayStorageError } from "./RelayStore.ts";
@@ -95,7 +100,10 @@ type LiveOperation = {
   readonly environmentId: EnvironmentId;
 };
 
-type LocalStatus = Pick<SelfHostedRelayRuntimeStatus, "version" | "relayId" | "state"> & {
+type LocalStatus = Pick<
+  SelfHostedRelayRuntimeStatus,
+  "version" | "relayId" | "state" | "lifecycle"
+> & {
   readonly schemaVersion: Store.RelayStore["Service"]["schemaVersion"];
   readonly storage: Store.RelayStore["Service"]["writerSettings"];
 };
@@ -208,6 +216,24 @@ export class RelayRuntime extends Context.Service<
       credential: string,
       input: RelayHookTarget,
     ) => Effect.Effect<RelayHookPolicy | null, OperationError>;
+    /** The caller's grant and every grant issued beneath it this generation, without secrets. */
+    readonly listGrants: (
+      credential: string,
+    ) => Effect.Effect<ReadonlyArray<SelfHostedRelayGrantSummary>, OperationError>;
+    /** Devices whose entitlement the caller's grant covers; push tokens appear as presence only. */
+    readonly listDevices: (
+      credential: string,
+    ) => Effect.Effect<ReadonlyArray<SelfHostedRelayDeviceSummary>, OperationError>;
+    readonly listHookPolicies: (
+      credential: string,
+      environmentId: EnvironmentId,
+    ) => Effect.Effect<ReadonlyArray<RelayHookPolicy>, OperationError>;
+    /** Turning forwarding off refuses new forwarded streams and closes the environment's live ones. */
+    readonly setForwarding: (
+      credential: string,
+      environmentId: EnvironmentId,
+      enabled: boolean,
+    ) => Effect.Effect<void, OperationError>;
     readonly authorizeHook: (input: RelayHookTarget) => Effect.Effect<
       {
         readonly holdEnabled: boolean;
@@ -292,6 +318,7 @@ interface EnvironmentRow {
 interface LiveStream {
   readonly grantId: SelfHostedRelayGrantId;
   readonly environmentId: EnvironmentId;
+  readonly kind: LiveOperation["kind"];
 }
 
 interface DeviceRow {
@@ -363,6 +390,8 @@ const invalidState = () => new Store.RelayStorageError({ reason: "invalid-state"
 
 type RelayRuntimeOptions = {
   readonly homeDirectory: string;
+  /** Opens a home restored inactive so the owner session can activate it. */
+  readonly recovery?: boolean;
   readonly beforeEnvironmentRevoke?: (
     environmentId: EnvironmentId,
   ) => Effect.Effect<void, Store.RelayStorageError>;
@@ -370,8 +399,30 @@ type RelayRuntimeOptions = {
 
 const make = Effect.fn("RelayRuntime.make")(function* ({
   beforeEnvironmentRevoke,
+  recovery,
 }: RelayRuntimeOptions) {
-  const { sql, relayId, schemaVersion, writerSettings } = yield* Store.RelayStore;
+  const store = yield* Store.RelayStore;
+  const { sql, relayId, schemaVersion, writerSettings } = store;
+  const initialLifecycle = yield* store.lifecycle;
+  if (initialLifecycle?.state === "finalized") {
+    return yield* new Store.RelayStorageError({ reason: "moved" });
+  }
+  if (initialLifecycle?.state === "inactive" && !recovery) {
+    return yield* new Store.RelayStorageError({ reason: "recovery-pending" });
+  }
+  const lifecycleView = Effect.map(store.lifecycle, (lifecycle) =>
+    lifecycle === null
+      ? {}
+      : {
+          lifecycle: {
+            state: lifecycle.state,
+            ...(lifecycle.moveNonce === null ? {} : { moveNonce: lifecycle.moveNonce }),
+          },
+        },
+  );
+  const failIfFrozen = Effect.flatMap(store.isFrozen, (frozen) =>
+    frozen ? Effect.fail(new Store.RelayStorageError({ reason: "moving" })) : Effect.void,
+  );
   const gate = yield* Semaphore.make(1);
   // In memory: a restart starts a new epoch space, and push throttle state restarts with it.
   let accessEpoch = 0;
@@ -492,7 +543,9 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
                 Cause.hasDies(cause) ||
                 cause.reasons.some(
                   (reason) =>
-                    Cause.isFailReason(reason) && reason.error._tag === "RelayStorageError",
+                    Cause.isFailReason(reason) &&
+                    reason.error._tag === "RelayStorageError" &&
+                    reason.error.reason !== "moving",
                 )
                   ? close
                   : Effect.void,
@@ -533,6 +586,24 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
     scope,
   });
 
+  // Restored hooks reopen only when the owner enables them again; until then their unexpired
+  // holds, including attempts the destination may have admitted, wait under the same revision.
+  const parkRestoredHooks = Effect.fn("RelayRuntime.parkRestoredHooks")(function* (
+    previous: number,
+    current: number,
+  ) {
+    yield* sql`UPDATE relay_hook_policies SET generation = ${current}, enabled = 0, parked = 1
+      WHERE generation = ${previous}`;
+    const [deliveries] = yield* sql`
+      SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'relay_hook_deliveries'`;
+    if (!deliveries) return;
+    const now = yield* Clock.currentTimeMillis;
+    yield* sql`UPDATE relay_hook_deliveries SET kind = 'rejected', status = 410, due_at = NULL,
+        method = NULL, raw_target = NULL, headers = NULL, body = NULL, charge = NULL,
+        revision = NULL, attempt_unconfirmed = coalesce(attempt_unconfirmed, 1)
+      WHERE kind = 'held' AND received_at <= ${now - holdWindowMs}`;
+  });
+
   const ownerSession = Effect.fn("RelayRuntime.ownerSession")(function* (
     operation: "owner.bootstrap" | "owner.recover",
   ) {
@@ -555,6 +626,10 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
         );
         const credential = createCredential("session", relayId, current);
         yield* sql`UPDATE relay_identity SET generation = ${current} WHERE singleton = 1`;
+        // Activating a disaster recovery restore is this same generation bump.
+        const restored =
+          yield* sql`DELETE FROM relay_lifecycle WHERE state = 'inactive' RETURNING state`;
+        if (restored.length > 0) yield* parkRestoredHooks(previous, current);
         yield* sql`UPDATE relay_grants SET revoked = 1, pairing_hash = NULL, expires_at = NULL, session_hash = NULL WHERE revoked = 0`;
         yield* insertGrant(grant, current, null, null, null, hash(credential));
         return {
@@ -621,7 +696,11 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
       Effect.gen(function* () {
         const principal = yield* principalFor(credential);
         if (!isPairingInput(input)) return yield* new RelayInputError();
-        const grant = newGrant(input.subject, input.scope);
+        const grant: SelfHostedRelayGrant = {
+          ...newGrant(input.subject, input.scope),
+          issuedAt: yield* Clock.currentTimeMillis,
+          ...(input.label === undefined ? {} : { label: input.label }),
+        };
         yield* requireAccess(principal, {
           kind: input.delegation ? "access.delegate" : "access.manage",
           grant,
@@ -783,11 +862,18 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
           kind: "environment.enroll",
           environmentId: input.environmentId,
         });
+        const [existing] = yield* sql<EnvironmentRow>`
+          SELECT * FROM relay_environments WHERE environment_id = ${input.environmentId}`;
+        const forwardingDisabled =
+          existing === undefined
+            ? undefined
+            : (yield* readEnvironment(existing)).forwardingDisabled;
         const record = {
           version: 1,
           relayId,
           environmentId: input.environmentId,
           name: input.name,
+          ...(forwardingDisabled ? { forwardingDisabled } : {}),
         } satisfies SelfHostedRelayEnrolledEnvironment;
         yield* sql`
         INSERT INTO relay_environments (environment_id, record_json)
@@ -808,6 +894,8 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
       Effect.gen(function* () {
         const principal = yield* principalFor(credential);
         yield* requireAccess(principal, { kind: "environment.revoke", environmentId });
+        // The origin authority sits outside the relay database's freeze.
+        yield* failIfFrozen;
         yield* beforeEnvironmentRevoke?.(environmentId) ?? Effect.void;
         yield* sql`DELETE FROM relay_environments WHERE environment_id = ${environmentId}`;
         return yield* revokeTree(sql`
@@ -1080,8 +1168,14 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
     input: RelayHookTarget,
   ) {
     const current = yield* generation;
-    const [row] = yield* sql<{ enabled: number; hold_enabled: number; revision: string }>`
-      SELECT policy.enabled, policy.hold_enabled, policy.revision FROM relay_hook_policies policy
+    const [row] = yield* sql<{
+      enabled: number;
+      hold_enabled: number;
+      revision: string;
+      parked: number;
+    }>`
+      SELECT policy.enabled, policy.hold_enabled, policy.revision, policy.parked
+      FROM relay_hook_policies policy
       JOIN relay_environments environment ON environment.environment_id = policy.environment_id
       WHERE policy.environment_id = ${input.environmentId} AND policy.hook_id = ${input.hookId}
         AND policy.generation = ${current}
@@ -1092,6 +1186,7 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
           enabled: row.enabled === 1,
           holdEnabled: row.hold_enabled === 1,
           revision: row.revision,
+          parked: row.parked === 1,
         }
       : null;
   });
@@ -1124,10 +1219,13 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
           return { policy: input, changed: false };
         }
         const current = yield* generation;
+        // Unparking keeps the revision so deliveries held before a restore stay deliverable.
+        const revision = previous?.parked ? previous.revision : NodeCrypto.randomUUID();
         yield* sql`INSERT INTO relay_hook_policies (environment_id, hook_id, generation, revision, enabled, hold_enabled)
-        VALUES (${input.environmentId}, ${input.hookId}, ${current}, ${NodeCrypto.randomUUID()}, ${input.enabled ? 1 : 0}, ${input.holdEnabled ? 1 : 0})
+        VALUES (${input.environmentId}, ${input.hookId}, ${current}, ${revision}, ${input.enabled ? 1 : 0}, ${input.holdEnabled ? 1 : 0})
         ON CONFLICT(environment_id, hook_id) DO UPDATE SET generation = excluded.generation,
-          revision = excluded.revision, enabled = excluded.enabled, hold_enabled = excluded.hold_enabled`;
+          revision = excluded.revision, enabled = excluded.enabled, hold_enabled = excluded.hold_enabled,
+          parked = 0`;
         return { policy: input, changed: true };
       }),
       (result) => {
@@ -1176,6 +1274,7 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
     );
     return yield* transaction(
       Effect.gen(function* () {
+        yield* failIfFrozen;
         const policy = yield* readHookPolicy(input);
         return policy?.enabled && !controller.signal.aborted
           ? {
@@ -1188,6 +1287,157 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
       (result) => {
         if (result && !closed && !controller.signal.aborted) hookStreams.set(controller, input);
         else controller.abort();
+      },
+    );
+  });
+
+  const listGrants = Effect.fn("RelayRuntime.listGrants")(function* (credential: string) {
+    return yield* transaction(
+      Effect.gen(function* () {
+        const principal = yield* principalFor(credential);
+        const { permissions } = principal.grant.scope;
+        if (!permissions.includes("access.manage") && !permissions.includes("access.delegate")) {
+          return yield* new RelayAccessDeniedError();
+        }
+        const current = yield* generation;
+        const now = yield* Clock.currentTimeMillis;
+        const rows = yield* sql<GrantRow>`
+          WITH RECURSIVE issued(grant_id) AS (
+            SELECT ${principal.grant.grantId}
+            UNION
+            SELECT child.grant_id FROM relay_grants child JOIN issued parent
+              ON child.parent_grant_id = parent.grant_id
+          )
+          SELECT * FROM relay_grants
+          WHERE generation = ${current} AND grant_id IN (SELECT grant_id FROM issued)
+            AND revoked = 0 AND (session_hash IS NOT NULL OR expires_at > ${now})
+          ORDER BY rowid DESC LIMIT 1000
+        `;
+        return yield* Effect.forEach(rows, (row) =>
+          Effect.map(decodeGrant(row), (grant): SelfHostedRelayGrantSummary => ({
+            grantId: grant.grantId,
+            subject: grant.subject,
+            scope: grant.scope,
+            ...(grant.label === undefined ? {} : { label: grant.label }),
+            ...(grant.issuedAt === undefined ? {} : { issuedAt: grant.issuedAt }),
+            state: row.session_hash !== null ? "active" : "pending",
+            ...(row.expires_at === null ? {} : { expiresAt: row.expires_at }),
+            self: row.grant_id === principal.grant.grantId,
+          })),
+        );
+      }),
+    );
+  });
+
+  const listDevices = Effect.fn("RelayRuntime.listDevices")(function* (credential: string) {
+    return yield* transaction(
+      Effect.gen(function* () {
+        const principal = yield* principalFor(credential);
+        const { subject, scope } = principal.grant;
+        if (
+          subject.kind === "publisher" ||
+          (!scope.permissions.includes("device.manageEntitlement") &&
+            !scope.permissions.includes("status.read"))
+        ) {
+          return yield* new RelayAccessDeniedError();
+        }
+        const pushRows = new Map(
+          (yield* sql<DevicePushRow>`SELECT * FROM relay_device_push`).map((row) => [
+            row.device_id,
+            row,
+          ]),
+        );
+        const devices: Array<SelfHostedRelayDeviceSummary> = [];
+        for (const row of yield* sql<DeviceRow>`
+          SELECT * FROM relay_devices ORDER BY device_id LIMIT 1000
+        `) {
+          const entitlement = yield* readEntitlement(row.device_id, row);
+          // Every scope covers an empty selection, so only relay-wide grants see unentitled devices.
+          if (entitlement === undefined && scope.environments.kind !== "all") continue;
+          const environments = entitlement?.environments ?? emptyEnvironmentScope;
+          if (
+            !allowsRelayAccess(relayId, principal, {
+              kind: "device.manageEntitlement",
+              deviceId: row.device_id,
+              environments,
+            }) &&
+            !allowsRelayAccess(relayId, principal, { kind: "status.read", environments })
+          ) {
+            continue;
+          }
+          const registration =
+            row.registration_json === null
+              ? undefined
+              : withPushView(
+                  yield* readRegistration(row),
+                  yield* readPush(pushRows.get(row.device_id)),
+                );
+          devices.push({
+            deviceId: row.device_id,
+            ...(registration === undefined ? {} : { registration }),
+            ...(entitlement === undefined ? {} : { entitlement: entitlement.environments }),
+          });
+        }
+        return devices;
+      }),
+    );
+  });
+
+  const listHookPolicies = Effect.fn("RelayRuntime.listHookPolicies")(function* (
+    credential: string,
+    environmentId: EnvironmentId,
+  ) {
+    return yield* transaction(
+      Effect.gen(function* () {
+        const principal = yield* principalFor(credential);
+        if (
+          !allowsRelayAccess(relayId, principal, { kind: "status.read", environmentId }) &&
+          !allowsRelayAccess(relayId, principal, { kind: "exposure.write", environmentId })
+        ) {
+          return yield* new RelayAccessDeniedError();
+        }
+        const current = yield* generation;
+        const rows = yield* sql<{ hook_id: string; enabled: number; hold_enabled: number }>`
+          SELECT hook_id, enabled, hold_enabled FROM relay_hook_policies
+          WHERE environment_id = ${environmentId} AND generation = ${current}
+          ORDER BY hook_id LIMIT 1000
+        `;
+        return rows.map((row): RelayHookPolicy => ({
+          environmentId,
+          hookId: row.hook_id,
+          enabled: row.enabled === 1,
+          holdEnabled: row.hold_enabled === 1,
+        }));
+      }),
+    );
+  });
+
+  const setForwarding = Effect.fn("RelayRuntime.setForwarding")(function* (
+    credential: string,
+    environmentId: EnvironmentId,
+    enabled: boolean,
+  ) {
+    yield* transaction(
+      Effect.gen(function* () {
+        const principal = yield* principalFor(credential);
+        yield* requireAccess(principal, { kind: "exposure.write", environmentId });
+        const [row] = yield* sql<EnvironmentRow>`
+          SELECT * FROM relay_environments WHERE environment_id = ${environmentId}`;
+        if (!row) return yield* new RelayAccessDeniedError();
+        const { forwardingDisabled: _previous, ...record } = yield* readEnvironment(row);
+        const next: SelfHostedRelayEnrolledEnvironment = enabled
+          ? record
+          : { ...record, forwardingDisabled: true };
+        yield* sql`UPDATE relay_environments
+          SET record_json = ${yield* encodeEnvironment(next).pipe(Effect.mapError(invalidState))}
+          WHERE environment_id = ${environmentId}`;
+      }),
+      () => {
+        if (!enabled) {
+          abortStreams(
+            (stream) => stream.environmentId === environmentId && stream.kind === "forward",
+          );
+        }
       },
     );
   });
@@ -1215,10 +1465,17 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
       Effect.gen(function* () {
         const principal = yield* principalFor(credential);
         yield* requireAccess(principal, operation);
-        const [row] =
-          yield* sql`SELECT 1 FROM relay_environments WHERE environment_id = ${operation.environmentId}`;
+        const [row] = yield* sql<EnvironmentRow>`
+          SELECT * FROM relay_environments WHERE environment_id = ${operation.environmentId}`;
         if (!row || controller.signal.aborted) return yield* new RelayAccessDeniedError();
-        return { grantId: principal.grant.grantId, environmentId: operation.environmentId };
+        if (operation.kind === "forward" && (yield* readEnvironment(row)).forwardingDisabled) {
+          return yield* new RelayAccessDeniedError();
+        }
+        return {
+          grantId: principal.grant.grantId,
+          environmentId: operation.environmentId,
+          kind: operation.kind,
+        };
       }),
       (stream) => {
         if (!closed && !controller.signal.aborted) streams.set(controller, stream);
@@ -1290,12 +1547,14 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
   const pushHandoff = <A, E, R>(epoch: number, start: Effect.Effect<A, E, R>) =>
     gate.withPermits(1)(
       Effect.uninterruptible(
-        Effect.suspend((): Effect.Effect<Option.Option<A>, E | RelayRuntimeStateError, R> =>
-          closed
-            ? Effect.fail(new RelayRuntimeStateError({ reason: "unavailable" }))
-            : epoch !== accessEpoch
-              ? Effect.succeedNone
-              : Effect.asSome(start),
+        Effect.flatMap(
+          store.isFrozen,
+          (frozen): Effect.Effect<Option.Option<A>, E | RelayRuntimeStateError, R> =>
+            closed || frozen
+              ? Effect.fail(new RelayRuntimeStateError({ reason: "unavailable" }))
+              : epoch !== accessEpoch
+                ? Effect.succeedNone
+                : Effect.asSome(start),
         ),
       ),
     );
@@ -1310,6 +1569,7 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
           state: current ? "ready" : "uninitialized",
           schemaVersion,
           storage: writerSettings,
+          ...(yield* lifecycleView),
         } satisfies LocalStatus;
       }),
     );
@@ -1328,6 +1588,7 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
           relayId,
           state: "ready",
           environments,
+          ...(yield* lifecycleView),
         } satisfies SelfHostedRelayRuntimeStatus;
       }),
     );
@@ -1529,6 +1790,10 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
     setHookPolicy,
     getHookPolicy,
     authorizeHook,
+    listGrants,
+    listDevices,
+    listHookPolicies,
+    setForwarding,
   });
 });
 

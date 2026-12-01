@@ -22,6 +22,8 @@ export class SelfHostedRelayAccountError extends Schema.TaggedError<SelfHostedRe
       "forbidden",
       "invalid-directory",
       "cache-unavailable",
+      "invalid-pairing",
+      "relay-unavailable",
     ]),
   },
 ) {
@@ -32,6 +34,39 @@ export class SelfHostedRelayAccountError extends Schema.TaggedError<SelfHostedRe
 
 export const accountError = (reason: SelfHostedRelayAccountError["reason"]) =>
   new SelfHostedRelayAccountError({ reason });
+
+/** Collects a response body of at most `maxBytes` and decodes it as strict UTF-8. */
+export const readBoundedText = <E>(
+  body: Stream.Stream<Uint8Array, E>,
+  maxBytes: number,
+): Effect.Effect<string, "unavailable" | "too-large" | "invalid-text"> =>
+  Effect.suspend(() => {
+    let bytes = new Uint8Array(Math.min(4096, maxBytes));
+    let size = 0;
+    return body.pipe(
+      Stream.mapError(() => "unavailable" as const),
+      Stream.runForEach((chunk) =>
+        Effect.suspend(() => {
+          const end = size + chunk.byteLength;
+          if (end > maxBytes) return Effect.fail("too-large" as const);
+          if (end > bytes.byteLength) {
+            const grown = new Uint8Array(Math.min(maxBytes, Math.max(end, bytes.byteLength * 2)));
+            grown.set(bytes);
+            bytes = grown;
+          }
+          bytes.set(chunk, size);
+          size = end;
+          return Effect.void;
+        }),
+      ),
+      Effect.flatMap(() =>
+        Effect.try({
+          try: () => new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, size)),
+          catch: () => "invalid-text" as const,
+        }),
+      ),
+    );
+  });
 
 const managementOrigin = Schema.String.check(
   Schema.isMaxLength(512),
@@ -57,6 +92,18 @@ const metadata = Schema.Struct({
   deviceId: Schema.optionalKey(SelfHostedRelayDeviceId),
 });
 export type SelfHostedRelayAccount = typeof metadata.Type;
+
+const decodeConnectTarget = Schema.decodeUnknownEffect(Schema.Struct({ managementOrigin, label }));
+
+/** Fails with `invalid-account` unless the origin and label would make a storable account. */
+export const validateAccountTarget = (input: {
+  readonly managementOrigin: string;
+  readonly label: string;
+}) =>
+  decodeConnectTarget({ managementOrigin: input.managementOrigin, label: input.label.trim() }).pipe(
+    Effect.asVoid,
+    Effect.mapError(() => accountError("invalid-account")),
+  );
 
 export interface ConfigureSelfHostedRelayAccount {
   readonly managementOrigin: string;

@@ -14,6 +14,18 @@ const SETTINGS_SEARCH_TERMS = {
     "tailscale",
   ],
   SettingsNotifications: ["push", "alerts", "live activity", "agent activity"],
+  SettingsRelay: [
+    "self-hosted relay",
+    "pairing link",
+    "discovery",
+    "disconnect",
+    "push",
+    "relay administration",
+    "forwarding",
+    "relay access",
+    "relay devices",
+    "relay history",
+  ],
   SettingsAppearance: [
     "theme",
     "dark mode",

@@ -22,6 +22,7 @@ import {
   DEFAULT_EXTERNAL_NOTIFICATION_EVENTS,
   type EnvironmentId,
   type ExternalNotificationDestination,
+  type ExternalNotificationSettings,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { ChevronDownIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
@@ -37,7 +38,7 @@ import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popov
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
-import { searchableSetting } from "./settingsSearch";
+import { searchableSetting, type SettingsSearchItemId } from "./settingsSearch";
 import { useSettingsScope } from "./SettingsScopeContext";
 
 const EMPTY: ReadonlyArray<ExternalNotificationDestination> = [];
@@ -77,6 +78,103 @@ function DestinationsEditor({
   readonly supportsWebhookOptions: boolean;
 }) {
   const gt = useGT();
+  const registry = useContext(RegistryContext);
+  const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
+  const canSave = useAtomValue(
+    externalNotificationsEnvironment.updateSettings.permissionAtom(environmentId, PERMISSION_INPUT),
+  );
+  const canTest = useAtomValue(externalNotificationsEnvironment.test.permissionAtom(environmentId));
+  return (
+    <DestinationListEditor
+      notifications={settings === null ? null : settings.externalNotifications}
+      supportsWebhookOptions={supportsWebhookOptions}
+      canSave={canSave}
+      canTest={canTest}
+      searchId="external-notifications"
+      title={gt("External notifications")}
+      description={
+        supportsWebhookOptions
+          ? gt(
+              "Choose where this environment sends notifications and which events each destination receives.",
+            )
+          : gt("Home Assistant")
+      }
+      onSave={async (current, snapshot) => {
+        const result = await externalNotificationsEnvironment.updateSettings.run(registry, {
+          environmentId,
+          input: {
+            patch: {
+              externalNotifications: {
+                destinations: destinationsPatch(
+                  current,
+                  snapshot?.destinations ?? EMPTY,
+                  supportsWebhookOptions,
+                ),
+                ...(snapshot?.revision === undefined ? {} : { revision: snapshot.revision }),
+              },
+            },
+          },
+        });
+        if (result._tag === "Success") return "saved";
+        return isAtomCommandInterrupted(result)
+          ? null
+          : describeExternalNotificationCommandFailure(squashAtomCommandFailure(result));
+      }}
+      onTest={async (destinationId) => {
+        const result = await externalNotificationsEnvironment.test.run(registry, {
+          environmentId,
+          input: { destinationId },
+        });
+        if (result._tag === "Success") {
+          const outcome = describeTestResult(result.value);
+          return { text: outcome.message, ok: outcome.delivered };
+        }
+        return isAtomCommandInterrupted(result)
+          ? null
+          : {
+              text: describeExternalNotificationCommandFailure(squashAtomCommandFailure(result)),
+              ok: false,
+            };
+      }}
+    />
+  );
+}
+
+type TestOutcome = ReturnType<typeof describeTestResult>["message"];
+type CommandFailure = ReturnType<typeof describeExternalNotificationCommandFailure>;
+
+/**
+ * Edits a list of notification destinations. The environment's settings and the relay's
+ * destinations both use it; `onSave` and `onTest` resolve to null when interrupted.
+ */
+export function DestinationListEditor({
+  notifications,
+  supportsWebhookOptions,
+  canSave,
+  canTest,
+  searchId,
+  title,
+  description,
+  onSave,
+  onTest,
+}: {
+  /** Null while loading. */
+  readonly notifications: ExternalNotificationSettings | null | undefined;
+  readonly supportsWebhookOptions: boolean;
+  readonly canSave: boolean;
+  readonly canTest: boolean;
+  readonly searchId?: SettingsSearchItemId;
+  readonly title: string;
+  readonly description: string;
+  readonly onSave: (
+    current: ReadonlyArray<DestinationDraft>,
+    snapshot: ExternalNotificationSettings | undefined,
+  ) => Promise<"saved" | CommandFailure | null>;
+  readonly onTest: (
+    destinationId: string,
+  ) => Promise<{ readonly text: TestOutcome | CommandFailure; readonly ok: boolean } | null>;
+}) {
+  const gt = useGT();
   const adapterLabels = {
     "home-assistant": gt("Home Assistant"),
     "generic-webhook": gt("Generic webhook"),
@@ -110,19 +208,14 @@ function DestinationsEditor({
     offline: gt("The environment is offline. Reconnect to save or test."),
     "command-failed": gt("The action could not be confirmed. Check the destination and try again."),
   };
-  const registry = useContext(RegistryContext);
-  const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
-  const notifications = settings?.externalNotifications;
+  const loading = notifications === null;
+  const stored = notifications ?? undefined;
   const [drafts, setDrafts] = useState<DestinationEditorDraft | null>(null);
-  const snapshot = drafts === null ? notifications : drafts.original;
+  const snapshot = drafts === null ? stored : drafts.original;
   const saved = snapshot?.destinations ?? EMPTY;
   const current = drafts?.destinations ?? destinationDrafts(saved);
   const dirty = drafts !== null;
   const error = destinationDraftsError(current);
-  const canSave = useAtomValue(
-    externalNotificationsEnvironment.updateSettings.permissionAtom(environmentId, PERMISSION_INPUT),
-  );
-  const canTest = useAtomValue(externalNotificationsEnvironment.test.permissionAtom(environmentId));
   const [pending, setPending] = useState<string | null>(null);
   const [message, setMessage] = useState<{
     readonly id: string;
@@ -132,7 +225,7 @@ function DestinationsEditor({
   const locked = pending !== null;
 
   const edit = (next: ReadonlyArray<DestinationDraft> | null) => {
-    setDrafts((previous) => updateDestinationEditorDraft(previous, notifications, next));
+    setDrafts((previous) => updateDestinationEditorDraft(previous, stored, next));
     setMessage(null);
   };
   const update = (id: string, change: Partial<DestinationDraft>) =>
@@ -142,27 +235,13 @@ function DestinationsEditor({
     if (error !== null || !dirty || locked) return;
     setPending("save");
     setMessage(null);
-    const result = await externalNotificationsEnvironment.updateSettings.run(registry, {
-      environmentId,
-      input: {
-        patch: {
-          externalNotifications: {
-            destinations: destinationsPatch(current, saved, supportsWebhookOptions),
-            ...(snapshot?.revision === undefined ? {} : { revision: snapshot.revision }),
-          },
-        },
-      },
-    });
+    const outcome = await onSave(current, snapshot);
     setPending(null);
-    if (result._tag === "Success") {
+    if (outcome === "saved") {
       setDrafts(null);
       setMessage({ id: "save", text: "saved", ok: true });
-    } else if (!isAtomCommandInterrupted(result)) {
-      setMessage({
-        id: "save",
-        text: describeExternalNotificationCommandFailure(squashAtomCommandFailure(result)),
-        ok: false,
-      });
+    } else if (outcome !== null) {
+      setMessage({ id: "save", text: outcome, ok: false });
     }
   };
 
@@ -170,40 +249,22 @@ function DestinationsEditor({
     if (locked) return;
     setPending(destinationId);
     setMessage(null);
-    const result = await externalNotificationsEnvironment.test.run(registry, {
-      environmentId,
-      input: { destinationId },
-    });
+    const outcome = await onTest(destinationId);
     setPending(null);
-    if (result._tag === "Success") {
-      const outcome = describeTestResult(result.value);
-      setMessage({ id: destinationId, text: outcome.message, ok: outcome.delivered });
-    } else if (!isAtomCommandInterrupted(result)) {
-      setMessage({
-        id: destinationId,
-        text: describeExternalNotificationCommandFailure(squashAtomCommandFailure(result)),
-        ok: false,
-      });
-    }
+    if (outcome !== null) setMessage({ id: destinationId, ...outcome });
   };
 
   return (
     <>
       <SettingsRow
-        {...searchableSetting("external-notifications")}
-        title={gt("External notifications")}
-        description={
-          supportsWebhookOptions
-            ? gt(
-                "Choose where this environment sends notifications and which events each destination receives.",
-              )
-            : gt("Home Assistant")
-        }
+        {...(searchId === undefined ? {} : searchableSetting(searchId))}
+        title={title}
+        description={description}
         control={
           <Button
             size="xs"
             variant="outline"
-            disabled={settings === null || current.length >= MAX_DESTINATIONS || locked}
+            disabled={loading || !canSave || current.length >= MAX_DESTINATIONS || locked}
             onClick={() =>
               edit([...current, newDestinationDraft(randomUUID(), gt("New destination"))])
             }

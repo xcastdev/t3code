@@ -87,6 +87,10 @@ const decodeForwarding = Schema.decodeUnknownSync(
     hookIngress: Schema.optionalKey(
       Schema.Struct({ listen: Listen, origin: dnsOrigin, ...pemPaths, signingKeyPath: filePath }),
     ),
+    /** A TLS listener serving the management API to remote devices at `origin` only. */
+    management: Schema.optionalKey(
+      Schema.Struct({ listen: Listen, origin: dnsOrigin, ...pemPaths }),
+    ),
     bindings: Schema.Array(Binding).check(Schema.isMinLength(1), Schema.isMaxLength(MAX_BINDINGS)),
   }),
   { onExcessProperty: "error" },
@@ -148,6 +152,10 @@ export interface SelfHostedRelayForwardingConfig {
     readonly listen: SelfHostedRelayListen;
     readonly origin: string;
     readonly signingKey: string;
+  };
+  readonly management?: PemPair & {
+    readonly listen: SelfHostedRelayListen;
+    readonly origin: string;
   };
 }
 
@@ -353,12 +361,13 @@ function listenerConflict(left: SelfHostedRelayListen, right: SelfHostedRelayLis
 }
 
 function validateForwarding(config: ReturnType<typeof decodeForwarding>): void {
-  const { ingress, control, bindings, hookIngress } = config;
+  const { ingress, control, bindings, hookIngress, management } = config;
   const names = ingress.certificates.flatMap(({ serverNames }) => serverNames);
   const listen = [
     ingress.listen,
     control.listen,
     ...(hookIngress ? [hookIngress.listen] : []),
+    ...(management ? [management.listen] : []),
     ...bindings.map((binding) => binding.tunnelListen),
   ];
   if (
@@ -369,6 +378,13 @@ function validateForwarding(config: ReturnType<typeof decodeForwarding>): void {
         bindings.some(
           ({ publicOrigin, canonicalOrigin }) =>
             publicOrigin === hookIngress.origin || canonicalOrigin === hookIngress.origin,
+        ))) ||
+    (management !== undefined &&
+      (originPort(new URL(management.origin)) !== management.listen.port ||
+        [control.origin, hookIngress?.origin].includes(management.origin) ||
+        bindings.some(
+          ({ publicOrigin, canonicalOrigin }) =>
+            publicOrigin === management.origin || canonicalOrigin === management.origin,
         ))) ||
     !unique(names) ||
     !unique(bindings.map(({ environmentId }) => environmentId)) ||
@@ -452,11 +468,25 @@ export const loadSelfHostedRelayForwardingConfig = Effect.fn(
           listen: hooks.listen,
           origin: hooks.origin,
         };
+  const managementConfig = config.management;
+  const management =
+    managementConfig === undefined
+      ? undefined
+      : {
+          ...(yield* readPair(
+            resolve(managementConfig.certPath),
+            resolve(managementConfig.keyPath),
+            [new URL(managementConfig.origin).hostname],
+          )),
+          listen: managementConfig.listen,
+          origin: managementConfig.origin,
+        };
   return {
     ingress: { listen: config.ingress.listen, certificates },
     control: { ...controlPair, listen: control.listen, origin: control.origin },
     bindings,
     ...(hookIngress === undefined ? {} : { hookIngress }),
+    ...(management === undefined ? {} : { management }),
   };
 });
 

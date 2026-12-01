@@ -5,12 +5,14 @@
   "type": "module",
   "exports": {
     "./RelayAccess": "./src/RelayAccess.ts",
+    "./RelayArchive": "./src/RelayArchive.ts",
     "./RelayActivity": "./src/RelayActivity.ts",
     "./RelayDiagnostics": "./src/RelayDiagnostics.ts",
     "./RelayDirectory": "./src/RelayDirectory.ts",
     "./RelayForwarding": "./src/RelayForwarding.ts",
     "./RelayHookIngress": "./src/RelayHookIngress.ts",
     "./RelayHookStore": "./src/RelayHookStore.ts",
+    "./RelayMove": "./src/RelayMove.ts",
     "./RelayNotifications": "./src/RelayNotifications.ts",
     "./RelayPush": "./src/RelayPush.ts",
     "./RelayPushAlerts": "./src/RelayPushAlerts.ts",
@@ -18,6 +20,7 @@
     "./RelayPushFcm": "./src/RelayPushFcm.ts",
     "./RelayPushPayloads": "./src/RelayPushPayloads.ts",
     "./RelayRuntime": "./src/RelayRuntime.ts",
+    "./RelayStore": "./src/RelayStore.ts",
     "./RelayTunnelTransport": "./src/RelayTunnelTransport.ts"
   },
   "scripts": {

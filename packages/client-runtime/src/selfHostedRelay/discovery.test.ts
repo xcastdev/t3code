@@ -5,10 +5,12 @@ import {
   SelfHostedRelayGrantId,
   SelfHostedRelayId,
 } from "@t3tools/contracts/selfHostedRelay";
+import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Exit from "effect/Exit";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Semaphore from "effect/Semaphore";
@@ -100,11 +102,23 @@ function fixture(
           ),
       }),
     );
-    const openWithFetch = open.pipe(Effect.provideService(SelfHostedRelayManagementFetch, fetch));
+    // Session self-revocation is answered here so directory mocks only see directory traffic.
+    const revoked: Array<string | null> = [];
+    const routed =
+      (impl: typeof globalThis.fetch): typeof globalThis.fetch =>
+      (url, options) => {
+        if (options?.method !== "DELETE") return impl(url, options);
+        revoked.push(`${String(url)} ${new Headers(options.headers).get("authorization")}`);
+        return Promise.resolve(new Response(null, { status: 204 }));
+      };
+    const openWithFetch = open.pipe(
+      Effect.provideService(SelfHostedRelayManagementFetch, routed(fetch)),
+    );
     return {
       open: openWithFetch,
+      revoked,
       openWith: (override: typeof fetch) =>
-        open.pipe(Effect.provideService(SelfHostedRelayManagementFetch, override)),
+        open.pipe(Effect.provideService(SelfHostedRelayManagementFetch, routed(override))),
       store,
       applied,
       failWritesAfter: (count: number) => {
@@ -268,9 +282,17 @@ it.effect("preserves the cached snapshot for offline, refused, partial and inval
     yield* directory.start;
     yield* directory.configure(account);
     expect(yield* directory.refresh).toBe("offline");
+    const state = Stream.runHead(directory.state).pipe(Effect.map(Option.getOrThrow));
+    expect(yield* state).toMatchObject({ account: { relayId }, refreshedAt: null, error: null });
     responses.push(() => json(snapshot));
     yield* test.network(false);
     yield* Queue.take(test.applied);
+    const refreshed = {
+      refreshedAt: yield* Clock.currentTimeMillis,
+      error: null,
+      environments: [{ environmentId: row.environmentId, name: row.name }],
+    };
+    expect(yield* state).toMatchObject(refreshed);
     const oversized = () =>
       new Response(new Uint8Array(MAX_DIRECTORY_BYTES + 1), {
         headers: { "content-type": "application/json" },
@@ -294,11 +316,20 @@ it.effect("preserves the cached snapshot for offline, refused, partial and inval
     ] as const) {
       responses.push(reply);
       expect(yield* directory.refresh.pipe(Effect.flip)).toMatchObject({ reason });
+      expect(yield* state).toMatchObject({ ...refreshed, error: reason });
     }
     expect(yield* Queue.size(test.applied)).toBe(0);
     responses.push(() => json(snapshot));
     yield* TestClock.adjust("30 seconds");
     expect((yield* Queue.take(test.applied)).snapshot).toEqual(snapshot);
+    expect(yield* state).toMatchObject({ error: null });
+    yield* directory.clear;
+    expect(yield* state).toEqual({
+      account: null,
+      refreshedAt: null,
+      error: null,
+      environments: [],
+    });
   }),
 );
 
@@ -647,6 +678,31 @@ it.effect("checks the stored revision before sending the next request from an id
     expect(yield* Queue.take(test.applied)).toMatchObject({ snapshot: emptySnapshot });
     expect(yield* first.refresh).toBe("superseded");
     expect(credentials).toEqual(["Bearer private-session-token"]);
+    expect(test.revoked).toEqual([
+      "https://management.example.test/api/self-hosted-relay/v1/sessions/session-one Bearer private-session-token",
+    ]);
+  }),
+);
+
+it.effect("follows an account another runtime connects or disconnects", () =>
+  Effect.gen(function* () {
+    const test = yield* fixture(
+      async () => json(snapshot),
+      () => Effect.void,
+      true,
+    );
+    const first = yield* test.open;
+    const second = yield* test.open;
+    yield* first.start;
+    yield* second.configure(account);
+    yield* Queue.take(test.applied);
+    yield* Queue.take(test.applied);
+    expect(yield* first.account).toMatchObject({ relayId, label: "Private relay" });
+    yield* second.clear;
+    // Both runtimes drop the relay's environments from their own registries.
+    expect(yield* Queue.take(test.applied)).toMatchObject({ snapshot: emptySnapshot });
+    expect(yield* Queue.take(test.applied)).toMatchObject({ snapshot: emptySnapshot });
+    expect(yield* first.account).toBeNull();
   }),
 );
 

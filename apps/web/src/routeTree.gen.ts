@@ -35,6 +35,7 @@ import { Route as ChatSettingsSnapShotRouteImport } from './routes/_chat.setting
 import { Route as ChatSettingsSecretsRouteImport } from './routes/_chat.settings.secrets'
 import { Route as ChatSettingsScheduledTasksRouteImport } from './routes/_chat.settings.scheduled-tasks'
 import { Route as ChatSettingsResourcesRouteImport } from './routes/_chat.settings.resources'
+import { Route as ChatSettingsRelayRouteImport } from './routes/_chat.settings.relay'
 import { Route as ChatSettingsProvidersRouteImport } from './routes/_chat.settings.providers'
 import { Route as ChatSettingsProjectsRouteImport } from './routes/_chat.settings.projects'
 import { Route as ChatSettingsPluginsRouteImport } from './routes/_chat.settings.plugins'
@@ -192,6 +193,11 @@ const ChatSettingsScheduledTasksRoute =
 const ChatSettingsResourcesRoute = ChatSettingsResourcesRouteImport.update({
   id: '/resources',
   path: '/resources',
+  getParentRoute: () => ChatSettingsRoute,
+} as any)
+const ChatSettingsRelayRoute = ChatSettingsRelayRouteImport.update({
+  id: '/relay',
+  path: '/relay',
   getParentRoute: () => ChatSettingsRoute,
 } as any)
 const ChatSettingsProvidersRoute = ChatSettingsProvidersRouteImport.update({
@@ -368,6 +374,7 @@ export interface FileRoutesByFullPath {
   '/settings/plugins': typeof ChatSettingsPluginsRoute
   '/settings/projects': typeof ChatSettingsProjectsRoute
   '/settings/providers': typeof ChatSettingsProvidersRoute
+  '/settings/relay': typeof ChatSettingsRelayRoute
   '/settings/resources': typeof ChatSettingsResourcesRoute
   '/settings/scheduled-tasks': typeof ChatSettingsScheduledTasksRoute
   '/settings/secrets': typeof ChatSettingsSecretsRoute
@@ -421,6 +428,7 @@ export interface FileRoutesByTo {
   '/settings/plugins': typeof ChatSettingsPluginsRoute
   '/settings/projects': typeof ChatSettingsProjectsRoute
   '/settings/providers': typeof ChatSettingsProvidersRoute
+  '/settings/relay': typeof ChatSettingsRelayRoute
   '/settings/resources': typeof ChatSettingsResourcesRoute
   '/settings/scheduled-tasks': typeof ChatSettingsScheduledTasksRoute
   '/settings/secrets': typeof ChatSettingsSecretsRoute
@@ -476,6 +484,7 @@ export interface FileRoutesById {
   '/_chat/settings/plugins': typeof ChatSettingsPluginsRoute
   '/_chat/settings/projects': typeof ChatSettingsProjectsRoute
   '/_chat/settings/providers': typeof ChatSettingsProvidersRoute
+  '/_chat/settings/relay': typeof ChatSettingsRelayRoute
   '/_chat/settings/resources': typeof ChatSettingsResourcesRoute
   '/_chat/settings/scheduled-tasks': typeof ChatSettingsScheduledTasksRoute
   '/_chat/settings/secrets': typeof ChatSettingsSecretsRoute
@@ -531,6 +540,7 @@ export interface FileRouteTypes {
     | '/settings/plugins'
     | '/settings/projects'
     | '/settings/providers'
+    | '/settings/relay'
     | '/settings/resources'
     | '/settings/scheduled-tasks'
     | '/settings/secrets'
@@ -584,6 +594,7 @@ export interface FileRouteTypes {
     | '/settings/plugins'
     | '/settings/projects'
     | '/settings/providers'
+    | '/settings/relay'
     | '/settings/resources'
     | '/settings/scheduled-tasks'
     | '/settings/secrets'
@@ -638,6 +649,7 @@ export interface FileRouteTypes {
     | '/_chat/settings/plugins'
     | '/_chat/settings/projects'
     | '/_chat/settings/providers'
+    | '/_chat/settings/relay'
     | '/_chat/settings/resources'
     | '/_chat/settings/scheduled-tasks'
     | '/_chat/settings/secrets'
@@ -852,6 +864,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatSettingsResourcesRouteImport
       parentRoute: typeof ChatSettingsRoute
     }
+    '/_chat/settings/relay': {
+      id: '/_chat/settings/relay'
+      path: '/relay'
+      fullPath: '/settings/relay'
+      preLoaderRoute: typeof ChatSettingsRelayRouteImport
+      parentRoute: typeof ChatSettingsRoute
+    }
     '/_chat/settings/providers': {
       id: '/_chat/settings/providers'
       path: '/providers'
@@ -1058,6 +1077,7 @@ interface ChatSettingsRouteChildren {
   ChatSettingsPluginsRoute: typeof ChatSettingsPluginsRoute
   ChatSettingsProjectsRoute: typeof ChatSettingsProjectsRoute
   ChatSettingsProvidersRoute: typeof ChatSettingsProvidersRoute
+  ChatSettingsRelayRoute: typeof ChatSettingsRelayRoute
   ChatSettingsResourcesRoute: typeof ChatSettingsResourcesRoute
   ChatSettingsScheduledTasksRoute: typeof ChatSettingsScheduledTasksRoute
   ChatSettingsSecretsRoute: typeof ChatSettingsSecretsRoute
@@ -1090,6 +1110,7 @@ const ChatSettingsRouteChildren: ChatSettingsRouteChildren = {
   ChatSettingsPluginsRoute: ChatSettingsPluginsRoute,
   ChatSettingsProjectsRoute: ChatSettingsProjectsRoute,
   ChatSettingsProvidersRoute: ChatSettingsProvidersRoute,
+  ChatSettingsRelayRoute: ChatSettingsRelayRoute,
   ChatSettingsResourcesRoute: ChatSettingsResourcesRoute,
   ChatSettingsScheduledTasksRoute: ChatSettingsScheduledTasksRoute,
   ChatSettingsSecretsRoute: ChatSettingsSecretsRoute,

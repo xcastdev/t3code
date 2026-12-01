@@ -32,6 +32,7 @@ const spawn = Effect.fn("RelayCliTest.spawn")(function* (
   environmentHome: string,
   args: ReadonlyArray<string>,
   preload?: string,
+  stdin?: string,
 ) {
   const path = yield* Path.Path;
   const entrypoint = yield* path.fromFileUrl(new URL("../bin.ts", import.meta.url));
@@ -48,6 +49,7 @@ const spawn = Effect.fn("RelayCliTest.spawn")(function* (
       ],
       {
         env: { T3CODE_HOME: environmentHome },
+        ...(stdin === undefined ? {} : { stdin: Stream.make(new TextEncoder().encode(stdin)) }),
       },
     ),
   );
@@ -57,8 +59,9 @@ const run = Effect.fn("RelayCliTest.run")(function* (
   environmentHome: string,
   args: ReadonlyArray<string>,
   preload?: string,
+  stdin?: string,
 ) {
-  const child = yield* spawn(environmentHome, args, preload);
+  const child = yield* spawn(environmentHome, args, preload, stdin);
   return yield* Effect.all(
     {
       stdout: child.stdout.pipe(Stream.decodeText(), Stream.mkString),
@@ -463,5 +466,118 @@ it.live("provisions and retires origins in an isolated authority under the relay
     assert.notEqual(Number((yield* command("init")).exitCode), 0);
     assert.notEqual(Number((yield* command("register", ...operands)).exitCode), 0);
     assert.isFalse(yield* fs.exists(authority));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.live("moves, backs up and recovers a relay home with passphrases kept off argv", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-relay-move-cli-" });
+    const environmentHome = path.join(root, "environment");
+    const source = path.join(root, "embedded");
+    const destination = path.join(root, "standalone");
+    const passphrase = "correct horse battery staple";
+    const passphraseFile = path.join(root, "passphrase");
+    yield* fs.writeFileString(passphraseFile, `${passphrase}\n`, { mode: 0o600 });
+    const ok = Effect.fn("RelayCliTest.ok")(function* (
+      args: ReadonlyArray<string>,
+      stdin?: string,
+    ) {
+      const result = yield* run(environmentHome, ["relay", ...args], undefined, stdin);
+      assert.equal(Number(result.exitCode), 0, result.stderr);
+      assert.notInclude(result.stdout + result.stderr, passphrase);
+      return result.stdout;
+    });
+
+    const owner = decodeOwner(yield* ok(["bootstrap-owner", "--home-dir", source]));
+    const backup = path.join(root, "backup.t3relay");
+    yield* ok(["export", "--home-dir", source, "--out", backup], passphrase);
+
+    const archive = path.join(root, "move.t3relay");
+    const began = JSON.parse(
+      yield* ok([
+        "move",
+        "begin",
+        "--home-dir",
+        source,
+        "--out",
+        archive,
+        "--passphrase-file",
+        passphraseFile,
+      ]),
+    );
+    const request = path.join(root, "request.json");
+    yield* fs.writeFileString(
+      request,
+      yield* ok([
+        "move",
+        "stage",
+        "--home-dir",
+        destination,
+        "--archive",
+        archive,
+        "--passphrase-file",
+        passphraseFile,
+      ]),
+    );
+    assert.include(yield* fs.readFileString(request), began.archiveDigest);
+    const receipt = path.join(root, "receipt.json");
+    yield* fs.writeFileString(
+      receipt,
+      yield* ok(["move", "finalize", "--home-dir", source, "--request", request]),
+    );
+    const abort = yield* run(environmentHome, ["relay", "move", "abort", "--home-dir", source]);
+    assert.notEqual(Number(abort.exitCode), 0);
+    assert.include(abort.stderr, "This relay already finalized its move.");
+    const restart = yield* run(environmentHome, ["relay", "recover-owner", "--home-dir", source]);
+    assert.include(
+      restart.stderr,
+      "This relay moved to another installation and must stay stopped.",
+    );
+    yield* ok(["move", "activate", "--home-dir", destination, "--receipt", receipt]);
+    const moved = yield* withServer(environmentHome, destination, async (origin, signal) => {
+      const response = await fetch(`${origin}${prefix}/status`, {
+        headers: { authorization: `Bearer ${owner.credential}` },
+        signal,
+      });
+      assert.equal(response.status, 200);
+      assert.deepInclude(decodeStatus(await response.json()), {
+        relayId: owner.relayId,
+        lifecycle: { state: "arrived", moveNonce: began.nonce },
+      });
+    });
+    assert.notInclude(moved, passphrase);
+
+    const wrong = yield* run(
+      environmentHome,
+      ["relay", "restore", "--home-dir", path.join(root, "wrong"), "--archive", backup],
+      undefined,
+      "not the right passphrase",
+    );
+    assert.include(wrong.stderr, "Could not decrypt the archive.");
+    const recovered = path.join(root, "recovered");
+    yield* ok(["restore", "--home-dir", recovered, "--archive", backup], passphrase);
+    const pending = yield* run(environmentHome, [
+      "relay",
+      "recover-owner",
+      "--home-dir",
+      recovered,
+    ]);
+    assert.include(pending.stderr, "t3 relay recovery activate");
+    const fresh = decodeOwner(yield* ok(["recovery", "activate", "--home-dir", recovered]));
+    assert.equal(fresh.relayId, owner.relayId);
+    yield* withServer(environmentHome, recovered, async (origin, signal) => {
+      for (const [credential, status] of [
+        [owner.credential, 401],
+        [fresh.credential, 200],
+      ] as const) {
+        const response = await fetch(`${origin}${prefix}/status`, {
+          headers: { authorization: `Bearer ${credential}` },
+          signal,
+        });
+        assert.equal(response.status, status);
+      }
+    });
   }).pipe(Effect.provide(NodeServices.layer)),
 );

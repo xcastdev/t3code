@@ -41,6 +41,7 @@ import * as Cause from "effect/Cause";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
+import * as SelfHostedRelayAdmin from "./relay/SelfHostedRelayAdmin.ts";
 
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -893,6 +894,16 @@ const pluginRpcMethods = [
   WS_METHODS.pluginsSubscribe,
   WS_METHODS.pluginsResolveReference,
 ] as const;
+// Kept out of the core group, whose handler map is at the size its types can infer.
+const relayAdminRpcMethods = [WS_METHODS.relayAdminRead, WS_METHODS.relayAdminWrite] as const;
+const RelayAdminServerWsRpcGroup = ServerWsRpcGroup.omit(
+  ...[...ServerWsRpcGroup.requests.keys()].filter(
+    (
+      tag,
+    ): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof relayAdminRpcMethods)[number]> =>
+      !(relayAdminRpcMethods as ReadonlyArray<string>).includes(tag),
+  ),
+);
 const PluginServerWsRpcGroup = ServerWsRpcGroup.omit(
   ...[...ServerWsRpcGroup.requests.keys()].filter(
     (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof pluginRpcMethods)[number]> =>
@@ -900,6 +911,7 @@ const PluginServerWsRpcGroup = ServerWsRpcGroup.omit(
   ),
 );
 export const CoreServerWsRpcGroup = ServerWsRpcGroup.omit(
+  ...relayAdminRpcMethods,
   ...pullRequestRpcMethods,
   ...issueRpcMethods,
   ...pluginRpcMethods,
@@ -4450,6 +4462,14 @@ export const layerWsRpc = (
             mcpCatalog.oauthDisconnect(input, currentSessionId),
         });
       }),
+    ),
+    RelayAdminServerWsRpcGroup.toLayer(
+      Effect.map(SelfHostedRelayAdmin.SelfHostedRelayAdmin, (relayAdmin) =>
+        RelayAdminServerWsRpcGroup.of({
+          [WS_METHODS.relayAdminRead]: (input) => relayAdmin.read(input),
+          [WS_METHODS.relayAdminWrite]: (input) => relayAdmin.write(input),
+        }),
+      ),
     ),
     PluginServerWsRpcGroup.toLayer(
       Effect.gen(function* () {
