@@ -84,7 +84,7 @@ export interface CatalogSessionRequest {
 }
 export interface CatalogApplicationInput extends CatalogSessionRequest {
   readonly revision: number;
-  readonly status: "applied" | "failed" | "restart-required";
+  readonly status: "applied" | "failed" | "pending" | "restart-required";
   readonly reason?: string;
 }
 const fail = (message: string) => new McpCatalogOperationError({ message });
@@ -570,17 +570,19 @@ const make = Effect.gen(function* () {
               ? { applied: snapshot.desired, appliedRevision: input.revision }
               : {}),
             application:
-              input.status === "applied"
-                ? { status: "applied", revision: input.revision, appliedAt: now }
-                : {
-                    status: input.status,
-                    revision: input.revision,
-                    failedAt: now,
-                    reason: (input.reason ?? "MCP catalog application requires attention.").slice(
-                      0,
-                      512,
-                    ),
-                  },
+              input.status === "pending"
+                ? undefined
+                : input.status === "applied"
+                  ? { status: "applied", revision: input.revision, appliedAt: now }
+                  : {
+                      status: input.status,
+                      revision: input.revision,
+                      failedAt: now,
+                      reason: (input.reason ?? "MCP catalog application requires attention.").slice(
+                        0,
+                        512,
+                      ),
+                    },
           },
           input.status !== "applied",
         );

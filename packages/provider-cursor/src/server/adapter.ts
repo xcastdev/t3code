@@ -138,6 +138,7 @@ export const CursorProviderCapabilitiesV2 = {
     emitsToolOutput: true,
     supportsMcpTools: true,
     supportsDynamicToolCallbacks: false,
+    appliesMcpCatalogOnTurn: true,
     supportsBackgroundWait: true,
   },
   approvals: {
@@ -3263,7 +3264,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               return {
                 sdkRun,
                 hasT3Mcp,
-                sentCatalog: !blocked.has(T3_CATALOG_MCP_SERVER),
+                sentCatalog: !compacted && Object.hasOwn(turnMcpServers, T3_CATALOG_MCP_SERVER),
                 hasDeviceTools,
                 message,
                 prompt,
@@ -3295,7 +3296,11 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                   Effect.andThen(sendWithout(blocked)),
                   // Kept only once a turn starts without them, so a failed retry still warns next time.
                   Effect.tap(() =>
-                    Ref.set(blockedMcpServers, blocked).pipe(
+                    // Recheck the managed catalog next turn so it can recover from a policy change.
+                    Ref.set(
+                      blockedMcpServers,
+                      new Set([...blocked].filter((name) => name !== T3_CATALOG_MCP_SERVER)),
+                    ).pipe(
                       Effect.andThen(
                         Effect.sync(() => {
                           noticeServers = servers;
@@ -3312,14 +3317,17 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                 }),
               ),
             );
-            // A successful send can acknowledge only the catalog captured when this agent opened.
+            // The send can apply a newer revision, but the native agent must still own the catalog.
             if (
               sentCatalog &&
-              agent.mcpSession?.catalogEndpoint !== undefined &&
-              agent.mcpSession.catalogEndpoint === mcpSession?.catalogEndpoint &&
+              mcpSession?.catalogEndpoint !== undefined &&
+              mcpSession.catalogRevision !== undefined &&
+              agent.mcpSession?.providerSessionId === mcpSession.providerSessionId &&
+              agent.mcpSession.nativeRuntimeId === mcpSession.nativeRuntimeId &&
+              agent.mcpSession.catalogEndpoint === mcpSession.catalogEndpoint &&
               agent.mcpSession.authorizationHeader === mcpSession.authorizationHeader
             ) {
-              yield* mcpSessions.acknowledgeCatalogEndpoint(agent.mcpSession);
+              yield* mcpSessions.acknowledgeCatalogEndpoint(mcpSession);
             }
             if (resume === undefined) {
               if (instructionSnapshot && !compacted) {

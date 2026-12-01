@@ -2501,6 +2501,44 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 
+  it.effect("ignores a legacy t3_catalog server while retaining its settings on disk", () =>
+    Effect.gen(function* () {
+      const { settingsPath } = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const reserved = { command: "legacy-mcp" };
+      const projectId = ProjectId.make("project-a");
+      yield* fileSystem.writeFileString(
+        settingsPath,
+        JSON.stringify({
+          defaultRuntimeMode: "full-access",
+          mcpServers: { t3_catalog: reserved, linear: { command: "linear-mcp" } },
+          projectSettingsOverrides: {
+            [projectId]: {
+              defaultAutoPull: false,
+              mcpServers: { t3_catalog: { enabled: false } },
+            },
+          },
+        }),
+      );
+
+      const settings = yield* serverSettings.getSettings;
+      assert.equal(settings.defaultRuntimeMode, "full-access");
+      assert.equal(settings.mcpServers.linear?.transport.type, "stdio");
+      assert.isUndefined(settings.mcpServers.t3_catalog);
+      assert.isUndefined(settings.projectSettingsOverrides[projectId]?.mcpServers?.t3_catalog);
+      assert.isFalse(settings.projectSettingsOverrides[projectId]?.defaultAutoPull);
+
+      yield* serverSettings.updateSettings({ defaultRuntimeMode: "auto" });
+      const saved = JSON.parse(yield* fileSystem.readFileString(settingsPath));
+      assert.deepEqual(saved.mcpServers.t3_catalog, reserved);
+      assert.deepEqual(saved.projectSettingsOverrides[projectId].mcpServers.t3_catalog, {
+        enabled: false,
+      });
+      assert.equal((yield* serverSettings.getSettings).defaultRuntimeMode, "auto");
+    }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
+
   it.effect("shows a hand-renamed MCP server's secret as missing in settings.json", () =>
     Effect.gen(function* () {
       const serverConfig = yield* ServerConfig.ServerConfig;

@@ -498,12 +498,56 @@ function readMcpServerSnippet(entry: unknown): unknown {
 const withoutUndefined = (value: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(value).filter(([, field]) => field !== undefined));
 
+const isReservedCatalogName = (name: string) => name.trim() === "t3_catalog";
+
+function storedReservedCatalogServers(section: unknown): Array<[string, unknown]> {
+  return Predicate.isObject(section) && Predicate.isObject(section.mcpServers)
+    ? Object.entries(section.mcpServers).filter(([name]) => isReservedCatalogName(name))
+    : [];
+}
+
+// Keep old definitions available for manual rename without exposing them to providers or clients.
+function restoreReservedCatalogServers(encoded: string, stored: unknown): string {
+  const global = storedReservedCatalogServers(stored);
+  const projects =
+    Predicate.isObject(stored) && Predicate.isObject(stored.projectSettingsOverrides)
+      ? Object.entries(stored.projectSettingsOverrides).flatMap(([id, section]) => {
+          const servers = storedReservedCatalogServers(section);
+          return servers.length > 0 ? [[id, servers] as const] : [];
+        })
+      : [];
+  if (global.length === 0 && projects.length === 0) return encoded;
+  const next = JSON.parse(encoded) as {
+    mcpServers?: Record<string, unknown>;
+    projectSettingsOverrides?: Record<string, { mcpServers?: Record<string, unknown> }>;
+  };
+  if (global.length > 0) next.mcpServers = { ...next.mcpServers, ...Object.fromEntries(global) };
+  if (projects.length > 0) {
+    const overrides = (next.projectSettingsOverrides ??= {});
+    next.projectSettingsOverrides = {
+      ...overrides,
+      ...Object.fromEntries(
+        projects.map(([id, servers]) => [
+          id,
+          {
+            ...overrides[id],
+            mcpServers: { ...overrides[id]?.mcpServers, ...Object.fromEntries(servers) },
+          },
+        ]),
+      ),
+    };
+  }
+  return JSON.stringify(next, null, 2);
+}
+
 function readMcpServerSnippets(file: unknown): unknown {
   if (!Predicate.isObject(file)) return file;
   const servers = (value: unknown) =>
     Predicate.isObject(value)
       ? Object.fromEntries(
-          Object.entries(value).map(([name, entry]) => [name, readMcpServerSnippet(entry)]),
+          Object.entries(value)
+            .filter(([name]) => !isReservedCatalogName(name))
+            .map(([name, entry]) => [name, readMcpServerSnippet(entry)]),
         )
       : value;
   const projects = file.projectSettingsOverrides;
@@ -879,7 +923,7 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  // The file before this write, parsed; only read when policy defaults need it.
+  // The file before this write, parsed, for settings that must stay on disk.
   const readStoredSettings = Effect.gen(function* () {
     if (!(yield* readConfigExists)) return undefined;
     const parsed = decodeSettingsFileJsonExit(yield* readRawConfig);
@@ -889,17 +933,16 @@ const make = Effect.gen(function* () {
   const writeSettingsAtomically = Effect.fnUntraced(
     function* (settings: ServerSettings) {
       const stripped = stripDefaultServerSettings(settings, managed.defaults) ?? {};
+      const stored = yield* readStoredSettings;
       const sparseSettingsJson = yield* encodeServerSettingsJson(
         managed.keepStored === undefined
           ? stripped
-          : managed.keepStored(stripped, settings, yield* readStoredSettings, (key) =>
-              ATOMIC_SETTINGS_KEYS.has(key),
-            ),
+          : managed.keepStored(stripped, settings, stored, (key) => ATOMIC_SETTINGS_KEYS.has(key)),
       );
 
       return yield* writeFileStringAtomically({
         filePath: settingsPath,
-        contents: `${sparseSettingsJson}\n`,
+        contents: `${restoreReservedCatalogServers(sparseSettingsJson, stored)}\n`,
       }).pipe(
         Effect.provideService(FileSystem.FileSystem, fs),
         Effect.provideService(Path.Path, pathService),

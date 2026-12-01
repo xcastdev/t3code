@@ -3537,18 +3537,22 @@ export const layerWithOptions = (
               let instructionRevisionReplaced = false;
               if (existing !== undefined) {
                 yield* checkDriver(target, existing.runtime.driver);
-                const catalogNeedsRestart = Option.isSome(mcpCatalogApplications)
-                  ? yield* projectionStore.getThread(input.threadId).pipe(
-                      Effect.flatMap((thread) =>
-                        mcpCatalogApplications.value.requiresRestart({
-                          threadId: input.threadId,
-                          projectId: thread.projectId,
-                          providerInstanceId: input.modelSelection.instanceId,
-                        }),
-                      ),
-                      Effect.orElseSucceed(() => false),
-                    )
-                  : false;
+                const appliesCatalogOnTurn =
+                  existing.runtime.providerSession.capabilities.tools.appliesMcpCatalogOnTurn ===
+                    true && existing.runtime.instanceId === input.modelSelection.instanceId;
+                const catalogNeedsRestart =
+                  !appliesCatalogOnTurn && Option.isSome(mcpCatalogApplications)
+                    ? yield* projectionStore.getThread(input.threadId).pipe(
+                        Effect.flatMap((thread) =>
+                          mcpCatalogApplications.value.requiresRestart({
+                            threadId: input.threadId,
+                            projectId: thread.projectId,
+                            providerInstanceId: input.modelSelection.instanceId,
+                          }),
+                        ),
+                        Effect.orElseSucceed(() => false),
+                      )
+                    : false;
                 const instructionDecision = instructionDeliveryDecision({
                   capabilities: existing.runtime.providerSession.capabilities,
                   previousSnapshot: existing.instructionSnapshot,
@@ -3691,7 +3695,13 @@ export const layerWithOptions = (
                       ? {}
                       : { nativeRuntimeId: mcpConfig.nativeRuntimeId }),
                   },
-                  { ...mcpConfig, nativeRuntimeId: instructionRuntimeId },
+                  {
+                    ...mcpConfig,
+                    nativeRuntimeId: instructionRuntimeId,
+                    ...(capabilities.tools.appliesMcpCatalogOnTurn === true
+                      ? { appliesMcpCatalogOnTurn: true }
+                      : {}),
+                  },
                 );
               if (Option.isSome(mcpCatalogApplications)) {
                 const thread = yield* projectionStore.getThread(input.threadId).pipe(Effect.orDie);

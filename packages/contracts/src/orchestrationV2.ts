@@ -403,6 +403,8 @@ export const OrchestrationV2ToolCapabilities = Schema.Struct({
   emitsToolOutput: Schema.Boolean,
   supportsMcpTools: Schema.Boolean,
   supportsDynamicToolCallbacks: Schema.Boolean,
+  /** The adapter supplies the current MCP catalog when sending a prompt. */
+  appliesMcpCatalogOnTurn: Schema.optional(Schema.Boolean),
   /** The agent can mark background work it resumes from, so the thread holds as waiting. */
   supportsBackgroundWait: Schema.optional(Schema.Boolean),
 });

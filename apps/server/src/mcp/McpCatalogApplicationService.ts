@@ -80,14 +80,19 @@ const make = Effect.gen(function* () {
       receipt?.nativeRuntimeId === config.nativeRuntimeId &&
       receipt.providerSessionId === config.providerSessionId &&
       receipt.catalogRevision === snapshot.desiredRevision;
+    const status = applied
+      ? "applied"
+      : config?.appliesMcpCatalogOnTurn
+        ? "pending"
+        : "restart-required";
     yield* catalog.recordApplication({
       threadId: snapshot.threadId,
       mcpCatalogSessionId: snapshot.catalogSessionId,
       revision: snapshot.desiredRevision,
-      status: applied ? "applied" : "restart-required",
-      ...(applied
-        ? {}
-        : { reason: "Restart the provider session to load the current MCP catalog." }),
+      status,
+      ...(status === "restart-required"
+        ? { reason: "Restart the provider session to load the current MCP catalog." }
+        : {}),
     });
   });
   const reconcile = Effect.fn("McpCatalogApplicationService.reconcile")(function* () {

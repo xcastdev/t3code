@@ -76,9 +76,11 @@ describe("CursorAdapterV2", () => {
     "failure",
     "stale",
     "stale-revision",
+    "stale-authorization",
     "revised-before-send",
+    "compacted",
     "blocked",
-  ] as const)("acknowledges the captured catalog config only after native send: %s", (outcome) =>
+  ] as const)("acknowledges the catalog revision sent to the native SDK: %s", (outcome) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const workspace = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cursor-catalog-" });
@@ -98,6 +100,7 @@ describe("CursorAdapterV2", () => {
         browserToolsAvailable: false,
       };
       yield* mcpSessions.set(config);
+      let teamBlocksCatalog = outcome === "blocked";
       const nativeOpened = yield* Deferred.make<void>();
       const completeOpen = yield* Deferred.make<void>();
       const nativeSending = yield* Deferred.make<void>();
@@ -119,8 +122,9 @@ describe("CursorAdapterV2", () => {
                 close: Effect.void,
                 send: (input) =>
                   Effect.gen(function* () {
+                    assert.strictEqual(input.summarize, outcome === "compacted");
                     const servers = input.options?.mcpServers;
-                    if (outcome === "blocked" && servers?.t3_catalog !== undefined) {
+                    if (teamBlocksCatalog && servers?.t3_catalog !== undefined) {
                       return yield* new CursorAgentSdk.CursorAgentSdkRunnerError({
                         method: "run.start",
                         cause: Object.assign(new Error("Blocked by team policy"), {
@@ -135,7 +139,7 @@ describe("CursorAdapterV2", () => {
                         url: config.endpoint,
                         headers: { Authorization: config.authorizationHeader },
                       },
-                      ...(outcome === "blocked"
+                      ...(teamBlocksCatalog
                         ? {}
                         : {
                             t3_catalog: {
@@ -156,7 +160,13 @@ describe("CursorAdapterV2", () => {
                     return {
                       runId: "catalog-run",
                       agentId: "native-catalog",
-                      wait: Effect.never,
+                      wait: Effect.succeed({
+                        id: "catalog-run",
+                        requestId: "catalog-request",
+                        status: "finished",
+                        model: { id: "composer-2.5" },
+                        durationMs: 1,
+                      }),
                       cancel: Effect.void,
                     };
                   }),
@@ -186,62 +196,85 @@ describe("CursorAdapterV2", () => {
       const providerThread = yield* Fiber.join(opening).pipe(Effect.flatten);
       assert.isUndefined(yield* mcpSessions.readCatalogEndpointReceipt(threadId));
       const now = yield* DateTime.now;
-      if (outcome === "revised-before-send")
-        yield* mcpSessions.set({ ...config, catalogRevision: 2 });
-      const starting = yield* runtime
-        .startTurn({
-          threadId,
-          providerThread,
+      const sentConfig =
+        outcome === "revised-before-send" || outcome === "compacted"
+          ? { ...config, catalogRevision: 2 }
+          : config;
+      if (sentConfig !== config) yield* mcpSessions.set(sentConfig);
+      const turnInput: ProviderAdapter.ProviderAdapterV2TurnInput = {
+        threadId,
+        providerThread,
+        modelSelection,
+        runtimePolicy,
+        runId: RunId.make("cursor-lifecycle-run"),
+        runOrdinal: 1,
+        providerTurnOrdinal: 1,
+        attemptId: RunAttemptId.make("cursor-lifecycle-attempt"),
+        rootNodeId: NodeId.make("cursor-lifecycle-root"),
+        appThread: {
+          id: threadId,
+          projectId: ProjectId.make("cursor-lifecycle-project"),
+          createdBy: "user",
+          creationSource: "web",
+          title: "Cursor lifecycle",
+          providerInstanceId: instanceId,
           modelSelection,
-          runtimePolicy,
-          runId: RunId.make("cursor-lifecycle-run"),
-          runOrdinal: 1,
-          providerTurnOrdinal: 1,
-          attemptId: RunAttemptId.make("cursor-lifecycle-attempt"),
-          rootNodeId: NodeId.make("cursor-lifecycle-root"),
-          appThread: {
-            id: threadId,
-            projectId: ProjectId.make("cursor-lifecycle-project"),
-            createdBy: "user",
-            creationSource: "web",
-            title: "Cursor lifecycle",
-            providerInstanceId: instanceId,
-            modelSelection,
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            branch: null,
-            worktreePath: null,
-            activeProviderThreadId: providerThread.id,
-            lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
-            forkedFrom: null,
-            createdAt: now,
-            updatedAt: now,
-            archivedAt: null,
-            settledOverride: null,
-            settledAt: null,
-            lastVisitedAt: null,
-            deletedAt: null,
-          },
-          message: {
-            messageId: MessageId.make("cursor-lifecycle-message"),
-            createdBy: "user",
-            creationSource: "web",
-            text: "Review the code.",
-            attachments: [],
-          },
-        })
-        .pipe(Effect.exit, Effect.forkScoped);
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          activeProviderThreadId: providerThread.id,
+          lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+          forkedFrom: null,
+          createdAt: now,
+          updatedAt: now,
+          archivedAt: null,
+          settledOverride: null,
+          settledAt: null,
+          lastVisitedAt: null,
+          deletedAt: null,
+        },
+        message: {
+          messageId: MessageId.make("cursor-lifecycle-message"),
+          createdBy: "user",
+          creationSource: "web",
+          text: outcome === "compacted" ? "/compress" : "Review the code.",
+          attachments: [],
+        },
+      };
+      const starting = yield* runtime.startTurn(turnInput).pipe(Effect.exit, Effect.forkScoped);
       yield* Deferred.await(nativeSending);
       assert.isUndefined(yield* mcpSessions.readCatalogEndpointReceipt(threadId));
       if (outcome === "stale")
         yield* mcpSessions.set({ ...config, nativeRuntimeId: "replacement-runtime" });
       if (outcome === "stale-revision") yield* mcpSessions.set({ ...config, catalogRevision: 2 });
+      if (outcome === "stale-authorization")
+        yield* mcpSessions.set({ ...config, authorizationHeader: "Bearer replacement-token" });
       yield* Deferred.succeed(completeSend, undefined);
       const result = yield* Fiber.join(starting);
       assert.strictEqual(result._tag, outcome === "failure" ? "Failure" : "Success");
       const receipt = yield* mcpSessions.readCatalogEndpointReceipt(threadId);
-      if (outcome === "success") assert.strictEqual(receipt, config);
+      if (outcome === "success" || outcome === "revised-before-send")
+        assert.strictEqual(receipt, sentConfig);
       else assert.isUndefined(receipt);
+
+      if (outcome === "blocked") {
+        yield* runtime.events.pipe(
+          Stream.filter((event) => event.type === "turn.terminal"),
+          Stream.runHead,
+        );
+        teamBlocksCatalog = false;
+        yield* runtime.startTurn({
+          ...turnInput,
+          runId: RunId.make("catalog-retry-run"),
+          runOrdinal: 2,
+          providerTurnOrdinal: 2,
+          attemptId: RunAttemptId.make("catalog-retry-attempt"),
+          rootNodeId: NodeId.make("catalog-retry-root"),
+          message: { ...turnInput.message, messageId: MessageId.make("catalog-retry-message") },
+        });
+        assert.strictEqual(yield* mcpSessions.readCatalogEndpointReceipt(threadId), config);
+      }
     }).pipe(
       Effect.scoped,
       Effect.provide(

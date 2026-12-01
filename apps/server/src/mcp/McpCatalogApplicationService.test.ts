@@ -480,6 +480,7 @@ it.effect(
               catalogEndpoint: "http://127.0.0.1/mcp/catalog/" + threadId,
               authorizationHeader: "Bearer fixture",
               browserToolsAvailable: false,
+              appliesMcpCatalogOnTurn: threadId === threadIds[0],
             });
             yield* application.prepareNativeRuntime({
               threadId,
@@ -489,6 +490,14 @@ it.effect(
             });
             const config = yield* sessions.read(threadId);
             assert.ok(config);
+            yield* application.drain();
+            const staged = yield* catalog.activeSessionForThread(threadId);
+            assert.ok(staged);
+            assert.equal(
+              staged.application?.status,
+              config.appliesMcpCatalogOnTurn ? undefined : "restart-required",
+            );
+            assert.equal(staged.appliedRevision, 0);
             yield* sessions.acknowledgeCatalogEndpoint(config);
           }
           const retained = yield* catalog.retainedSessions();

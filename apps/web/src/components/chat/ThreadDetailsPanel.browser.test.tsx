@@ -1,6 +1,7 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   AuthSourceControlWriteScope,
+  DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
   ProjectId,
   ThreadId,
@@ -62,6 +63,7 @@ vi.mock(import("~/state/entities"), async (importOriginal) => {
                 EnvironmentId.make("environment"),
                 {
                   scratchWorkspaceRoot: SCRATCH_ROOT,
+                  settings: { offeredSourceControlProviders: [] },
                   environment: { capabilities: { pullRequests: true } },
                 },
               ],
@@ -131,6 +133,7 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
 
 import { render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
+import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { PopoverCreateHandle } from "../ui/popover";
 import { ChatCanvasContext } from "./ChatCanvasContext";
@@ -216,6 +219,7 @@ function Panel({
   worktreePath,
   isGitRepo = false,
   forceNewWorktree = false,
+  height = placement.height,
 }: {
   fixture: ReturnType<typeof setup>;
   draftId?: DraftId;
@@ -224,6 +228,7 @@ function Panel({
   worktreePath?: string | null;
   isGitRepo?: boolean;
   forceNewWorktree?: boolean;
+  height?: number;
 }) {
   const noop = () => {};
   return (
@@ -237,7 +242,7 @@ function Panel({
         measureDetailsCard: noop,
         detailsCardTopInset: 0,
         preferredDetailsCard: placement,
-        detailsCardPlacement: placement,
+        detailsCardPlacement: { ...placement, height },
       }}
     >
       <ThreadDetailsPanel
@@ -311,6 +316,54 @@ it("shows a linked pull request in a folder that is not a git repository", async
   await expect.element(page.getByText("#27513")).toBeVisible();
   await expect.element(page.getByRole("button", { name: "Initialize Git" })).toBeVisible();
 });
+
+it("hides Initialize Git when Git actions are disabled", async () => {
+  using fixture = setup({ workspaceRoot: "/work/plain", folder: "/work/plain" });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    threadDetailsItems: { gitActions: false },
+  });
+  try {
+    await using _screen = await render(<Panel fixture={fixture} />);
+    await expect.element(page.getByRole("region", { name: "Thread details" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Initialize Git" }))
+      .not.toBeInTheDocument();
+  } finally {
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  }
+});
+
+it.each(["gitActions", "changes"] as const)(
+  "hides only the disabled version control item: %s",
+  async (hiddenItem) => {
+    using fixture = setup({
+      workspaceRoot: "/work/version-control-repo",
+      folder: "/work/version-control-repo",
+      repo: { currentBranch: "feature", refs: [] },
+    });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      threadDetailsItems: { [hiddenItem]: false },
+    });
+    try {
+      await using _screen = await render(
+        <Panel fixture={fixture} worktreePath={null} isGitRepo height={800} />,
+      );
+      const actions = page.getByRole("group", { name: "Git actions for plain", exact: true });
+      const changes = page.getByRole("button", { name: /^Changes/ });
+      if (hiddenItem === "gitActions") {
+        await expect.element(changes).toBeVisible();
+        await expect.element(actions).not.toBeInTheDocument();
+      } else {
+        await expect.element(actions).toBeVisible();
+        await expect.element(changes).not.toBeInTheDocument();
+      }
+    } finally {
+      __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    }
+  },
+);
 
 it("offers no Initialize Git before the server config says where No project lives", async () => {
   using fixture = setup({

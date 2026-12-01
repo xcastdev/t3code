@@ -7138,9 +7138,9 @@ it.effect("a delayed logical-thread attachment cannot rewind a successor generat
   }),
 );
 
-it.effect(
-  "catalog revision drift replaces the native process and stages before its next open",
-  () =>
+it.effect.each(["session", "turn"] as const)(
+  "catalog revision drift is handled by the provider's MCP delivery mode: %s",
+  (deliveryMode) =>
     Effect.gen(function* () {
       const state = yield* Ref.make(emptyState);
       const restart = yield* Ref.make(false);
@@ -7186,6 +7186,14 @@ it.effect(
           modelSelection,
           runtimePolicy,
         });
+        if (deliveryMode === "turn") {
+          assert.strictEqual(next, first);
+          assert.equal((yield* Ref.get(state)).openCount, 1);
+          assert.equal((yield* Ref.get(state)).closeCount, 0);
+          assert.deepEqual(calls, ["stage", "native-open"]);
+          assert.strictEqual(yield* configs.read(threadId), firstConfig);
+          return;
+        }
         assert.notStrictEqual(next, first);
         assert.equal((yield* Ref.get(state)).openCount, 2);
         assert.equal((yield* Ref.get(state)).closeCount, 1);
@@ -7204,6 +7212,15 @@ it.effect(
             state,
             idleTimeoutMs: 60000,
             catalogApplicationLayer: coordinator,
+            ...(deliveryMode === "turn"
+              ? {
+                  capabilities: {
+                    ...CodexCapabilities,
+                    tools: { ...CodexCapabilities.tools, appliesMcpCatalogOnTurn: true },
+                    instructionDelivery: { mode: "turn", supportsSessionReplacement: false },
+                  },
+                }
+              : {}),
             beforeOpen: () =>
               Effect.sync(() => {
                 calls.push("native-open");

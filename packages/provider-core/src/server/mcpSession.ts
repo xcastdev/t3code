@@ -54,6 +54,7 @@ export interface McpProviderSessionConfig {
   readonly endpoint: string;
   readonly catalogEndpoint?: string;
   readonly catalogRevision?: number;
+  readonly appliesMcpCatalogOnTurn?: boolean;
   readonly nativeRuntimeId?: string;
   readonly authorizationHeader: string;
   /** Omit preview_* instructions when the user withholds agent browser access. */

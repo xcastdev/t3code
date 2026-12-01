@@ -300,6 +300,7 @@ const make = Effect.gen(function* () {
           actual?.providerSessionId === config.providerSessionId &&
           actual.nativeRuntimeId === config.nativeRuntimeId &&
           actual.catalogEndpoint === config.catalogEndpoint &&
+          actual.authorizationHeader === config.authorizationHeader &&
           actual.catalogRevision === config.catalogRevision,
         );
         if (matches) catalogReceipts.set(config.threadId, config);
