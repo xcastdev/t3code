@@ -374,10 +374,10 @@ const make = Effect.gen(function* () {
         ...(input.label === undefined ? {} : { label: input.label }),
       },
     }).pipe(Effect.flatMap(decode(SelfHostedRelayPairingCredential)));
-    // A loopback relay's link only works on this machine, which is still useful for its CLI.
+    // A loopback link only links another environment on this machine; devices need https.
     const link =
       pairing.link ??
-      (new URL(origin).protocol === "http:"
+      (new URL(origin).protocol === "http:" && input.subject.kind === "operator"
         ? formatSelfHostedRelayPairingLink({
             managementOrigin: origin,
             relayId: pairing.relayId,

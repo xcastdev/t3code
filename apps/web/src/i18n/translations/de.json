@@ -164,7 +164,7 @@
   "3ba72ce1225ff08b": "Wird erstellt…",
   "02b5f965d33d8688": "Kopplung erstellen",
   "482e7bd72fbb48ea": "Neue Kopplung",
-  "ca51883901aa3759": "Dieses Relay hat keine https-Adresse. Gib die Zugangsdaten daher mit `t3 relay` auf dem Relay-Rechner weiter. Wird nur einmal angezeigt.",
+  "c91c4d3aa15aacea": "Dieses Relay hat keine https-Verwaltungsadresse, daher können Geräte noch keinen Kopplungslink verwenden. Füge eine im Weiterleitungsmanifest des Relays hinzu. Wird nur einmal angezeigt.",
   "8935cdaf3f4078bd": "Öffne oder füge diesen Link vor {time} auf dem Gerät ein. Wird nur einmal angezeigt.",
   "166661f94b300f5b": "Fertig",
   "d917c9de1e1a00ad": "Kopplungslink",

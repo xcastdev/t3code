@@ -164,7 +164,7 @@
   "3ba72ce1225ff08b": "Émission…",
   "02b5f965d33d8688": "Émettre l’association",
   "482e7bd72fbb48ea": "Nouvelle association",
-  "ca51883901aa3759": "Ce relais n’a pas d’adresse https ; partagez donc l’identifiant avec `t3 relay` sur la machine du relais. Affiché une seule fois.",
+  "c91c4d3aa15aacea": "Ce relais n'a pas d'adresse d'administration https, les appareils ne peuvent donc pas encore utiliser de lien d'appairage. Ajoutez-en une dans le manifeste de transfert du relais. Affiché une seule fois.",
   "8935cdaf3f4078bd": "Ouvrez ou collez ce lien sur l’appareil avant {time}. Affiché une seule fois.",
   "166661f94b300f5b": "Terminé",
   "d917c9de1e1a00ad": "Lien d’association",

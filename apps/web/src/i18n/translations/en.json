@@ -164,7 +164,7 @@
   "3ba72ce1225ff08b": "Issuing…",
   "02b5f965d33d8688": "Issue pairing",
   "482e7bd72fbb48ea": "New pairing",
-  "ca51883901aa3759": "This relay has no https address, so share the credential with `t3 relay` on the relay machine. Shown once.",
+  "c91c4d3aa15aacea": "This relay has no https management address, so devices cannot use a pairing link yet. Add one to the relay's forwarding manifest. Shown once.",
   "8935cdaf3f4078bd": "Open or paste this link on the device before {time}. Shown once.",
   "166661f94b300f5b": "Done",
   "d917c9de1e1a00ad": "Pairing link",

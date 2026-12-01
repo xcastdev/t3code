@@ -164,7 +164,7 @@
   "3ba72ce1225ff08b": "Emitindo…",
   "02b5f965d33d8688": "Emitir pareamento",
   "482e7bd72fbb48ea": "Novo pareamento",
-  "ca51883901aa3759": "Este relay não tem endereço https, então compartilhe a credencial com `t3 relay` na máquina do relay. Exibido uma única vez.",
+  "c91c4d3aa15aacea": "Este relay não tem um endereço de gerenciamento https, então os dispositivos ainda não podem usar um link de pareamento. Adicione um no manifesto de encaminhamento do relay. Exibido apenas uma vez.",
   "8935cdaf3f4078bd": "Abra ou cole este link no dispositivo antes de {time}. Exibido uma única vez.",
   "166661f94b300f5b": "Concluir",
   "d917c9de1e1a00ad": "Link de pareamento",

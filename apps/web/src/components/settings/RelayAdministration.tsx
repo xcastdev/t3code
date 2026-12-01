@@ -673,7 +673,7 @@ function RelayAccessSection({ environmentId, grant, canAccess, environments }: S
           description={
             issued.link === undefined
               ? gt(
-                  "This relay has no https address, so share the credential with `t3 relay` on the relay machine. Shown once.",
+                  "This relay has no https management address, so devices cannot use a pairing link yet. Add one to the relay's forwarding manifest. Shown once.",
                 )
               : gt("Open or paste this link on the device before {time}. Shown once.", {
                   time: formatDayAwareTimestamp(issued.expiresAt, "locale"),

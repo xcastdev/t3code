@@ -135,13 +135,24 @@ it.effect("bootstraps and follows the embedded relay without handing its owner e
     });
     assert.equal(issued.kind, "pairing");
     if (issued.kind !== "pairing") return;
-    // A loopback relay's link is still usable on this machine.
+    // Clients and devices need https, so a loopback relay hands them no link.
+    assert.isUndefined(issued.pairing.link);
+    const operator = yield* admin.write({
+      kind: "issuePairing",
+      subject: { kind: "operator" },
+      permissions: ["status.read"],
+      environments: { kind: "all" },
+      expiresInMinutes: 10,
+    });
+    assert.equal(operator.kind, "pairing");
+    if (operator.kind !== "pairing") return;
+    // An operator link is still usable by another environment on this machine.
     assert.equal(
-      issued.pairing.link,
+      operator.pairing.link,
       formatSelfHostedRelayPairingLink({
         managementOrigin: origin,
         relayId,
-        credential: issued.pairing.credential,
+        credential: operator.pairing.credential,
       }),
     );
 

@@ -164,7 +164,7 @@
   "3ba72ce1225ff08b": "Emitiendo…",
   "02b5f965d33d8688": "Emitir emparejamiento",
   "482e7bd72fbb48ea": "Nuevo emparejamiento",
-  "ca51883901aa3759": "Este relé no tiene dirección https, así que comparte la credencial con `t3 relay` en la máquina del relé. Se muestra una sola vez.",
+  "c91c4d3aa15aacea": "Este relay no tiene una dirección de administración https, así que los dispositivos aún no pueden usar un enlace de emparejamiento. Añade una en el manifiesto de reenvío del relay. Se muestra una sola vez.",
   "8935cdaf3f4078bd": "Abre o pega este enlace en el dispositivo antes de {time}. Se muestra una sola vez.",
   "166661f94b300f5b": "Hecho",
   "d917c9de1e1a00ad": "Enlace de emparejamiento",
