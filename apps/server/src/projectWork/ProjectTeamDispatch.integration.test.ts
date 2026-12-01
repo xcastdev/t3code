@@ -430,6 +430,7 @@ const multiRepository = () => {
               input.repositories.some((entry) => entry.path === folder.path),
           ),
           trackedRepositories: repositories.map((folder) => folder.path),
+          laysOutFolder: false,
         };
       }),
     create: (input) =>

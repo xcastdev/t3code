@@ -2,8 +2,8 @@
 
 This fork tracks [pingdotgg/t3code](https://github.com/pingdotgg/t3code).
 
-**Last merged upstream commit:** `4faed2aec0605078f6f7bf74b8c5f67a6906818a`
-(`fix(server): Antigravity skill list includes skills.json from the instance profile (#46439)`, 2026-11-30).
+**Last merged upstream commit:** `eca5cb0c0f51c33faeb75d7fc7115729a7f20e28`
+(`fix(opencode): republish models when a catalog change only affects legacy flags (#46677)`, 2026-12-01).
 The next integration starts from this commit. Update this line and the table below
 in every integration.
 
@@ -17,6 +17,7 @@ in every integration.
 | 2026-11-24       | `6ef2c05410b43a06eea6493a0dc66c1c92f5592f` | `fb04b4d1994c776e374aea8b051459dbd55b68c1` | `09b04a5d492430296be9738698630debecc3239d` |
 | 2026-11-25       | `fb04b4d1994c776e374aea8b051459dbd55b68c1` | `7d8c03fd999467843c70178fe655e05eeab2aeb5` | `701f7e1477d7f02137f3bb0a4906a9b8838427a2` |
 | 2026-11-30       | `7d8c03fd999467843c70178fe655e05eeab2aeb5` | `4faed2aec0605078f6f7bf74b8c5f67a6906818a` | `34fdfebd8fbea61264f26882f7662e4ee3fbe027` |
+| 2026-12-01       | `4faed2aec0605078f6f7bf74b8c5f67a6906818a` | `eca5cb0c0f51c33faeb75d7fc7115729a7f20e28` | `552cec1c50dbb906e322a0620c8a4b4efb4ddf3e` |
 
 ## Rule: nothing changes without a decision
 
@@ -146,6 +147,25 @@ perf job, so leave it out. Remove the fork-check worktree when done.
 
 ## Included upstream changes
 
+- MCP servers can use an OAuth client the user registered, and GitCafe issues can be
+  browsed. Workflow runs open in the resizable right panel.
+- OpenCode no longer stalls the server on large events. ACP sessions opened by an MCP
+  initialize still in flight disconnect. Delegated worktrees in multi-repository folders
+  keep the parent's repositories and branch. Workflow deadlines hold across agent restarts,
+  and Codex goals stay eligible to resume after a failed wake.
+- `pull_request_create` no longer reports failure after it opened or pushed, `device_open`
+  no longer hands out a device an idle thread still holds, and an unlinked pull request
+  stays unlinked. Sidebar cards no longer show a pin button on hover.
+- Context menus stop key presses from reaching the layers beneath them. Prompt stash,
+  Find in Thread, webhook parsing, scheduled tasks, voice model downloads, shell
+  highlighting, and GitLab, Forgejo and Bitbucket each get fixes. Cursor SDK 1.5.3 and
+  core migration 122 (opened workflow run receipts).
+
+The [upstream comparison](https://github.com/pingdotgg/t3code/compare/4faed2aec0605078f6f7bf74b8c5f67a6906818a...eca5cb0c0f51c33faeb75d7fc7115729a7f20e28)
+contains 120 commits for this integration.
+
+### Previous integration
+
 - Ordinary threads can move to linked environments with their conversation and working
   changes. Workflows gain subject lookup and fixes to queues, cancellation and recovery.
 - Grok Build moves from ACP to the bundled Cursor SDK 1.5.2. MCP servers and skill
@@ -160,28 +180,7 @@ perf job, so leave it out. Remove the fork-check worktree when done.
   reachability errors and feedback deduplication. A relay migration records deletion notices.
 
 The [upstream comparison](https://github.com/pingdotgg/t3code/compare/7d8c03fd999467843c70178fe655e05eeab2aeb5...4faed2aec0605078f6f7bf74b8c5f67a6906818a)
-contains 1,667 commits for this integration.
-
-### Previous integration
-
-- Workflow pools that cap concurrent runs and queue the rest; questions with described
-  choices, required reasons, links, kinds and a recorded answerer; withdrawing a waiting
-  question; run tags; indexed run queries.
-- Command palette thread actions (settle, pin, snooze and more), dragging the sidebar to
-  hide or restore it, quoted-phrase search, terminal cycling keybindings and
-  user-hosted HTTP quota sources.
-- Worktree layout commands that need a person's approval, deleted threads whose content
-  is purged after deletion, startup migration progress, and checkpoint captures that
-  reuse a per-thread index.
-- Privacy fixes: `DO_NOT_TRACK`, no account ids or caller addresses in analytics and
-  relay traces, per-device Android push hashes, and relay data deleted with the account.
-- Many attachment-text, Esc/IME, emoji and Pi, OpenCode and Antigravity fixes; Expo SDK
-  58 patches, react-native-screens 5.0.0-beta.2 and vite-plus 1.8.0.
-- Core migrations 112–118 (layout command approvals, skipped runs, run indexes and tags,
-  fork history membership, mail sender, pools).
-
-The [upstream comparison](https://github.com/pingdotgg/t3code/compare/fb04b4d1994c776e374aea8b051459dbd55b68c1...7d8c03fd999467843c70178fe655e05eeab2aeb5)
-contains 358 commits since the previous integration.
+contains 1,667 commits since the previous integration.
 
 ## Fork integration decisions
 
@@ -375,6 +374,39 @@ that instance's own account, limits or pool beside them, never another account o
 same provider.
 
 ## Validation
+
+### Integration through `eca5cb0c0f` (2026-12-01)
+
+Git reported 26 conflicted paths, including one modify/delete: upstream described usage
+rows to screen readers in `ThreadDetailsUsage.tsx`, which the fork had split. The fork's
+usage bar rows now take the tooltip as a title and detail strings, so the screen-reader
+description and the tooltip come from one list. The preservation audit reviewed 21 files,
+41 upstream and 55 fork lines. Upstream lines classify as 7 ported and 34 noise; fork
+lines as 32 ported and 23 noise. Every flagged translation key is present in the merged
+catalogs; the rest are count artifacts where both sides reformatted the same union.
+
+Git did not mark five breaks. Upstream's Codex goal resume passed `dispatchCommandWithReceipt`
+arguments by position, which the fork's added owner-deadline and exact-stop parameters
+shifted. Upstream's workflow run panel passed terminal props the fork's right panel no
+longer has. Four tests and test helpers needed the other side's new `RunAdmission`,
+`SourceControlDrivers`, `laysOutFolder` or `interruptRunFollowingRestart`. Upstream's
+second Mod+T test assumed an empty right panel shows the Add menu; in the fork it shows
+the launcher rail, so the test keeps a tab open, and it fails without upstream's guard.
+Upstream removed the sidebar card's hover pin button, and the fork's other row call follows.
+
+The merged contracts keep the `t3_catalog` reservation, which also covers upstream's new
+MCP OAuth settings. The model-visible tool list grows 426 bytes to 108,881, all from
+`t3_mcp_server_update` advertising an `oauth` client. Codex context shrinks 3 bytes to
+7,980. An isolated server applied core migration 122 to a pruned copy of real data, and a
+dark-mode Replay turn completed after approval.
+
+All 47 workspace typechecks and `evals` pass, along with formatting, lint, Knip and the
+translation catalog check. Web passes 6,756 unit tests and 2,248 of 2,249 browser tests.
+Mobile passes 4,225, desktop 1,376 with one skipped, client runtime 3,314, shared 2,725
+with five skipped, and contracts 307. Provider packages pass 1,729 of 1,731. Orchestration
+passes all 3,917 tests, and the rest of the server passes 8,503 of 8,521 with 17 skipped.
+The four failures (upward file preview drag, ACP Registry readiness, OpenCode in-place
+upgrade, background Git fetch) fail identically on the pre-merge fork. No paid eval ran.
 
 ### Integration through `4faed2aec0` (2026-11-30)
 

@@ -285,6 +285,7 @@ describe("openCodeToolTurnItem", () => {
     );
     expect(item).toMatchObject({
       type: "file_search",
+      title: "Searched files *.ts in src",
       results: [
         {
           fileName: "/workspace/src",

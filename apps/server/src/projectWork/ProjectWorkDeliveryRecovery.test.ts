@@ -235,6 +235,7 @@ it.effect(
             listOlderSettledThreads: unused,
             findGuestShareThreadId: unused,
             stopExactRun: unused,
+            interruptRunFollowingRestart: unused,
             stopOwnedRun: unused,
             resumeQueuedRuns: Effect.die("unused"),
             recoverDelegatedTasks: Effect.die("unused"),

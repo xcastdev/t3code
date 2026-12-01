@@ -65,6 +65,7 @@ import {
   TerminalSquare,
   Volume2Icon,
   VolumeOffIcon,
+  WorkflowIcon,
 } from "lucide-react";
 import { WORK_SECTION_LABELS, WORK_SECTIONS, type WorkSection } from "../routes/-workSearch";
 import {
@@ -264,6 +265,7 @@ const LAUNCHER_SHORTCUT_BLOCKING_LAYERS = [
   "autocomplete-popup",
 ]
   .map((slot) => `[data-slot="${slot}"]:is([data-open],[data-ending-style])`)
+  .concat('[data-context-menu="true"]')
   .join(",");
 
 const SURFACE_UNAVAILABLE_HINTS = {
@@ -862,6 +864,8 @@ function surfaceTitle(
     case "thread":
       // Until the thread's own title loads.
       return resolve(msg("Thread"));
+    case "workflow-run":
+      return surface.title;
     case "linked-thread":
       return linkedThreadTitle(
         surface,
@@ -971,6 +975,8 @@ function SurfaceIcon({
       return <PluginSurfaceIcon panelKey={surface.panelKey} />;
     case "linked-thread":
       return <MessagesSquare className="size-3 shrink-0" />;
+    case "workflow-run":
+      return <WorkflowIcon className="size-3 shrink-0" />;
     case "device":
       return surface.target?.platform === "ios" ? (
         <AppleIcon className="size-3 shrink-0" />
@@ -1618,7 +1624,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     if (addSurfaceMenuBlocked()) return;
     event.preventDefault();
     event.stopPropagation();
-    if (event.repeat) return;
+    if (event.repeat || addSurfaceMenuOpen) return;
     if (railLayout) {
       document.querySelector<HTMLElement>(RAIL_FIRST_ACTION_SELECTOR)?.focus();
       return;

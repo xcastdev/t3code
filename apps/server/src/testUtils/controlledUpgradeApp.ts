@@ -89,6 +89,7 @@ import {
   assertPreparedUpgradeSnapshot,
   type UpgradeSnapshot,
 } from "./prepareUpgradeSnapshot.ts";
+import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import { upgradeValidationBaseRuntime } from "./upgradeValidationRuntime.ts";
 import { layerControlledFixtureBoundaries } from "./controlledFixtureBoundaries.ts";
 import { buildPairingUrl } from "../startupAccess.ts";
@@ -238,6 +239,8 @@ export function controlledUpgradeApplicationLayer(
         Effect.die(new Error("External HTTP is disabled in the controlled fixture")),
       ),
     ),
+    // Proxied source-control media needs a forge; the fixture has none to reach.
+    Layer.succeed(BuiltInDrivers.SourceControlDrivers, []),
     Layer.mock(OwnerDeadline.OwnerDeadlineControl)({}),
     Layer.mock(Cleanup.ResourceCleanupService)({}),
     // The fixture runs no plugin workers and serves no plugin panels.

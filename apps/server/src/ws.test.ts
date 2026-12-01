@@ -107,6 +107,7 @@ import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
+import * as BuiltInDrivers from "./sourceControl/builtInDrivers.ts";
 import * as CodexInstallation from "./provider/CodexInstallation.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
@@ -982,6 +983,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
     Layer.mock(ProcessDiagnostics.ProcessDiagnostics)({}),
   ),
   Layer.mergeAll(
+    Layer.succeed(BuiltInDrivers.SourceControlDrivers, []),
     Layer.mock(ProcessResourceMonitor.ProcessResourceMonitor)({}),
     Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({}),
     Layer.mock(ProjectService.ProjectService)({}),

@@ -21,7 +21,7 @@ import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { shortPlanLabel, usageSummaryWindows } from "@t3tools/client-runtime/state/thread-details";
 import { Link } from "@tanstack/react-router";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { type ReactNode, useState } from "react";
+import { useId, useState } from "react";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useEnvironmentSettings, usePrimarySettings } from "~/hooks/useSettings";
@@ -105,9 +105,12 @@ function UsageBarRow(props: {
   readonly resetsIn: string | null;
   /** Time left in the window, where the bar would sit at an even pace. */
   readonly tick?: number | null;
-  readonly tooltip: ReactNode;
+  readonly title: string;
+  /** Tooltip details a screen reader announces after the row's name. */
+  readonly description: readonly string[];
 }) {
   const gt = useGT();
+  const descriptionId = useId();
   const tick = props.tick ?? null;
   return (
     <Tooltip>
@@ -115,6 +118,7 @@ function UsageBarRow(props: {
         render={
           <Link
             to="/usage"
+            aria-describedby={props.description.length > 0 ? descriptionId : undefined}
             aria-label={
               props.resetsIn
                 ? gt("{label}: {left}% left, resets in {resetsIn}", {
@@ -153,10 +157,20 @@ function UsageBarRow(props: {
             />
           ) : null}
         </span>
+        {props.description.length > 0 ? (
+          <span id={descriptionId} hidden>
+            {props.description.join(". ")}
+          </span>
+        ) : null}
       </TooltipTrigger>
       <TooltipPopup side="left" sideOffset={16}>
         <div className="flex flex-col gap-0.5">
-          {props.tooltip}
+          <span className="text-foreground">{props.title}</span>
+          {props.description.map((detail) => (
+            <span key={detail} className="text-muted-foreground">
+              {detail}
+            </span>
+          ))}
           <span className="text-muted-foreground">{gt("Open usage")}</span>
         </div>
       </TooltipPopup>
@@ -180,6 +194,18 @@ function LimitWindowRow(props: {
   const resetsAt = window.resetsAt ? Date.parse(window.resetsAt) : Number.NaN;
   const resetsIn =
     window.resetsAt && resetsAt > props.now ? formatDuration(resetsAt - props.now, m) : null;
+  const details = [
+    props.accountLabel || null,
+    pace && timeLeft !== null
+      ? `${m(PACE_LABEL[pace])} · ${gt("{timeLeft}% of the window left", { timeLeft })}`
+      : null,
+    window.resetsAt && resetsIn
+      ? gt("Resets in {duration} · {time}", {
+          duration: resetsIn,
+          time: formatUpcomingTimestamp(window.resetsAt, timestampFormat, props.now, undefined, m),
+        })
+      : null,
+  ].filter((detail) => detail !== null);
   return (
     <UsageBarRow
       label={window.label}
@@ -187,35 +213,8 @@ function LimitWindowRow(props: {
       color={props.color}
       resetsIn={resetsIn}
       tick={timeLeft}
-      tooltip={
-        <>
-          <span className="text-foreground">
-            {gt("{label}: {left}% left", { label: window.label, left })}
-          </span>
-          {props.accountLabel ? (
-            <span className="text-muted-foreground">{props.accountLabel}</span>
-          ) : null}
-          {pace && timeLeft !== null ? (
-            <span className="text-muted-foreground">
-              {m(PACE_LABEL[pace])} · {gt("{timeLeft}% of the window left", { timeLeft })}
-            </span>
-          ) : null}
-          {window.resetsAt && resetsIn ? (
-            <span className="text-muted-foreground">
-              {gt("Resets in {duration} · {time}", {
-                duration: resetsIn,
-                time: formatUpcomingTimestamp(
-                  window.resetsAt,
-                  timestampFormat,
-                  props.now,
-                  undefined,
-                  m,
-                ),
-              })}
-            </span>
-          ) : null}
-        </>
-      }
+      title={gt("{label}: {left}% left", { label: window.label, left })}
+      description={details}
     />
   );
 }
@@ -243,6 +242,15 @@ function PoolWindowRow(props: {
           time: formatUpcomingTimestamp(resetsAt, timestampFormat, props.now, undefined, m),
         }
       : null;
+  const details = [
+    window.pace ? m(PACE_LABEL[window.pace]) : null,
+    next && reset
+      ? accounts > 1
+        ? gt("+{percent}% in {duration} · {time}", { percent: next.restoresPercent, ...reset })
+        : gt("Resets in {duration} · {time}", reset)
+      : null,
+    sourceLabels.length > 0 ? gt("From {sources}", { sources: sourceLabels.join(", ") }) : null,
+  ].filter((detail) => detail !== null);
   return (
     <UsageBarRow
       label={window.label}
@@ -250,37 +258,16 @@ function PoolWindowRow(props: {
       tick={window.paceRemainingPercent}
       color={props.color}
       resetsIn={reset?.duration ?? null}
-      tooltip={
-        <>
-          <span className="text-foreground">
-            {accounts > 1
-              ? gt("{label}: {left}% left across {accounts} accounts", {
-                  label: window.label,
-                  left,
-                  accounts,
-                })
-              : gt("{label}: {left}% left", { label: window.label, left })}
-          </span>
-          {window.pace ? (
-            <span className="text-muted-foreground">{m(PACE_LABEL[window.pace])}</span>
-          ) : null}
-          {next && reset ? (
-            <span className="text-muted-foreground">
-              {accounts > 1
-                ? gt("+{percent}% in {duration} · {time}", {
-                    percent: next.restoresPercent,
-                    ...reset,
-                  })
-                : gt("Resets in {duration} · {time}", reset)}
-            </span>
-          ) : null}
-          {sourceLabels.length > 0 ? (
-            <span className="text-muted-foreground">
-              {gt("From {sources}", { sources: sourceLabels.join(", ") })}
-            </span>
-          ) : null}
-        </>
+      title={
+        accounts > 1
+          ? gt("{label}: {left}% left across {accounts} accounts", {
+              label: window.label,
+              left,
+              accounts,
+            })
+          : gt("{label}: {left}% left", { label: window.label, left })
       }
+      description={details}
     />
   );
 }
