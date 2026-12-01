@@ -2,8 +2,8 @@
 
 This fork tracks [pingdotgg/t3code](https://github.com/pingdotgg/t3code).
 
-**Last merged upstream commit:** `7d8c03fd999467843c70178fe655e05eeab2aeb5`
-(`fix(terminal): keep other input out of large bracketed pastes (#42948)`, 2026-11-25).
+**Last merged upstream commit:** `4faed2aec0605078f6f7bf74b8c5f67a6906818a`
+(`fix(server): Antigravity skill list includes skills.json from the instance profile (#46439)`, 2026-11-30).
 The next integration starts from this commit. Update this line and the table below
 in every integration.
 
@@ -16,6 +16,7 @@ in every integration.
 | 2026-11-17       | `40dcbc5f6a8c4039f5f8f0dceb1bfa17ad0e3961` | `6ef2c05410b43a06eea6493a0dc66c1c92f5592f` | `93ffae9b0350dd67dfd90b727c703ab28d63a0d1` |
 | 2026-11-24       | `6ef2c05410b43a06eea6493a0dc66c1c92f5592f` | `fb04b4d1994c776e374aea8b051459dbd55b68c1` | `09b04a5d492430296be9738698630debecc3239d` |
 | 2026-11-25       | `fb04b4d1994c776e374aea8b051459dbd55b68c1` | `7d8c03fd999467843c70178fe655e05eeab2aeb5` | `701f7e1477d7f02137f3bb0a4906a9b8838427a2` |
+| 2026-11-30       | `7d8c03fd999467843c70178fe655e05eeab2aeb5` | `4faed2aec0605078f6f7bf74b8c5f67a6906818a` | `34fdfebd8fbea61264f26882f7662e4ee3fbe027` |
 
 ## Rule: nothing changes without a decision
 
@@ -145,6 +146,24 @@ perf job, so leave it out. Remove the fork-check worktree when done.
 
 ## Included upstream changes
 
+- Ordinary threads can move to linked environments with their conversation and working
+  changes. Workflows gain subject lookup and fixes to queues, cancellation and recovery.
+- Grok Build moves from ACP to the bundled Cursor SDK 1.5.2. MCP servers and skill
+  overrides can be scoped to a project or thread. Provider usage reads require consent.
+- Jira Cloud and Jira Service Management, GitLab CI job reads and retries, Forgejo
+  auto-merge, and cross-worktree pull request creation.
+- Custom thread rows, indefinite snooze, multi-select right-panel tabs, image annotations,
+  file downloads, protected previews, browser capture attachments, and Polish localization.
+  Mobile 2.4.0 adds model favorites, font settings, sharing, and Android inspector surfaces.
+- Effect 4.1.6 and its command proxy, BetterOffice updates, a faster shell sync, and
+  less mobile background traffic. Core migrations 119–121 cover workflow subjects, peer
+  reachability errors and feedback deduplication. A relay migration records deletion notices.
+
+The [upstream comparison](https://github.com/pingdotgg/t3code/compare/7d8c03fd999467843c70178fe655e05eeab2aeb5...4faed2aec0605078f6f7bf74b8c5f67a6906818a)
+contains 1,667 commits for this integration.
+
+### Previous integration
+
 - Workflow pools that cap concurrent runs and queue the rest; questions with described
   choices, required reasons, links, kinds and a recorded answerer; withdrawing a waiting
   question; run tags; indexed run queries.
@@ -165,6 +184,17 @@ The [upstream comparison](https://github.com/pingdotgg/t3code/compare/fb04b4d199
 contains 358 commits since the previous integration.
 
 ## Fork integration decisions
+
+Grok Build uses upstream's Cursor SDK driver. Fork skill deployment uses that driver's
+supported Cursor locations. Old ACP conversations remain readable and can continue through
+a new provider session. Previously deployed ACP skills can be redeployed to Grok Build.
+
+Cross-machine handoff accepts ordinary threads. Work-bound and assistant-owned threads stay
+on their original environment. The source checks ownership before offering, starting or
+sending a move, and the event store checks again before recording a pending or departing move.
+
+The fork's built-in resource gateway retains the `t3_catalog` name. Upstream's configurable
+MCP servers reserve that name alongside the existing built-in names.
 
 Work, teams, knowledge, guided approvals, guarded publication, assistants, private
 memory, managed resources, shared project terminals, Home Assistant notifications,
@@ -345,6 +375,62 @@ that instance's own account, limits or pool beside them, never another account o
 same provider.
 
 ## Validation
+
+### Integration through `4faed2aec0` (2026-11-30)
+
+Git reported 138 conflicted paths. The preservation audit reviewed 127 paths, including
+434 upstream and 331 fork line differences. The upstream differences classify as 179
+ported, 9 decision, 1 superseded and 245 noise. The fork differences classify as 237
+ported, 12 decision, 2 superseded and 80 noise. The audit also covered five removed
+files: three behaviors moved to their replacement UI and two old Grok ACP
+files were superseded by the approved SDK switch. The line review caught the missing
+OMP policy check gate and the slim sidebar's missing Assistant Home settlement guard.
+
+The integrated contracts retain all 361 prior RPC method names and all 96 prior server
+settings fields. Fork routes, mobile screens, the OMP provider and the feature ledger
+remain registered. An isolated web server reached readiness with core migrations through
+121 and the fork's feature migrations through 20. A dark-mode Replay turn completed
+after approval. Thread details showed the checklist, MCP, usage and context. The native
+device panel offered no simulator or emulator, and the Mac host timed out over SSH.
+
+The MCP inventory retains all 111 fork tools and registers four more:
+`t3_thread_handoff`, `t3_thread_import`, `t3_mcp_servers_read` and
+`t3_mcp_server_update`. The model-visible budget measures 108,455 bytes. The Claude
+system append measures 6,414 bytes and Codex context measures 7,983 bytes.
+
+- `comment_on_issue` grows 335 bytes for the Jira Service Management audience.
+- `create_threads`, `delegate_task` and `t3_project_work_write` each shrink 176 bytes
+  when the advertised provider options become an object. The decoder still accepts arrays.
+- `t3_project_create`, `t3_project_update`, `t3_thread_configure` and `t3_thread_launch`
+  each grow 15 bytes as the schema explicitly advertises an options object.
+- `html_preview` keeps the same byte count with revised theme wording.
+  `preview_status` shrinks 37 bytes with shorter instructions.
+  `preview_dialog` shrinks 5 bytes overall after adding the HTTP auth challenge ID.
+- `pull_request_create` grows 149 bytes for explicit heads and labels.
+  `t3_environment_read` grows 108 bytes for machine load guidance.
+  `t3_workflow` grows 85 bytes for subject lookup.
+
+The review added an import-side guard before checkout preparation so an ordinary thread
+can never create an unrelated root in an Assistant backing project. Focused handoff and
+toolkit tests cover the allowed and refused paths. The test suite also caught the
+provider-session replacement race, browser draft fixtures that leaked across suites,
+and the three fork shortcuts missing labels.
+
+All 47 workspace typechecks pass, along with formatting, lint, Knip and the translation catalog check. Web passes 6,729 unit tests and 2,214 of 2,215 browser tests. The upward file
+preview drag fails identically on the pre-merge fork. Mobile passes 4,215 tests and
+desktop passes 1,375 with one skipped. Client runtime passes 3,282 tests, shared
+passes 2,684 with five skipped, and the eval unit suite passes 1,057. The contracts
+suite passed 300 tests and the subsequent reservation regression passed in the
+focused schema run. Provider packages pass 1,724 of 1,726. The ACP Registry
+readiness check and OpenCode in-place upgrade fail identically on the pre-merge
+fork. Orchestration passes all 3,899 tests, with the subsequent destination guard
+covered by the focused import, handoff and MCP toolkit rerun. No paid eval ran.
+
+The full non-orchestration server run passed 8,461 of 8,482 tests with 17 skipped.
+The two skill target failures came from running across the SDK skill-root edit and
+passed in a clean rerun. A usage fixture now grants Pi consent and points it at the
+shared transcript directory. All 76 usage tests passed after the fix. The remaining
+background Git fetch test fails identically on the pre-merge fork.
 
 ### Initial integration (2026-11-15)
 

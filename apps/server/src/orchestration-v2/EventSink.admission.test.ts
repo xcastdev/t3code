@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -77,7 +78,7 @@ const makeEvent = (
 const layerDatabase = Sqlite.layerMemory;
 const layerStores = Layer.mergeAll(
   EventStore.layer,
-  ProjectionStore.layer,
+  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
   ProjectStore.layer,
   CommandReceiptStore.layer,
   EffectOutbox.layer,

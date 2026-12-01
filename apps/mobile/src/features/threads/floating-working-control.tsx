@@ -395,9 +395,10 @@ export function LiveBar(props: LiveBarProps) {
       ) : null}
       {props.queuedCount > 0 ? (
         <Segment
-          accessibilityLabel={gt("{count, plural, other {Open queue, {count} messages}}", {
-            count: props.queuedCount,
-          })}
+          accessibilityLabel={gt(
+            "{count, plural, one {Open queue, {count} message} other {Open queue, {count} messages}}",
+            { count: props.queuedCount },
+          )}
           accessibilityHint={gt("Opens queued messages to send now, edit, or remove")}
           onPress={props.onOpenQueue}
         >
@@ -466,6 +467,7 @@ export function LiveBar(props: LiveBarProps) {
         </View>
       </Animated.View>
 
+      {/* Scroll to end can hide this view. Act on release to avoid dropping the next tap. */}
       <Animated.View
         pointerEvents={placement === "hidden" ? "none" : "box-none"}
         accessibilityElementsHidden={placement === "hidden"}
@@ -482,7 +484,6 @@ export function LiveBar(props: LiveBarProps) {
           >
             <ControlPill
               accessibilityLabel={gt("Scroll to end")}
-              activateOnPressIn
               className="h-11 w-11 bg-transparent"
               disabled={placement === "hidden"}
               icon={{ ios: "chevron.down", android: "keyboard_arrow_down" }}
@@ -492,7 +493,6 @@ export function LiveBar(props: LiveBarProps) {
         ) : (
           <ControlPill
             accessibilityLabel={gt("Scroll to end")}
-            activateOnPressIn
             className="h-11 w-11 border border-border bg-glass-fallback shadow-md shadow-black/10"
             disabled={placement === "hidden"}
             icon={{ ios: "chevron.down", android: "keyboard_arrow_down" }}

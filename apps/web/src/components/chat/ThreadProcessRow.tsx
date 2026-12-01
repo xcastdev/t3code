@@ -2,6 +2,7 @@ import { CableIcon, SquareIcon, Trash2Icon } from "lucide-react";
 import { type MouseEvent, type ReactNode, useState } from "react";
 
 import { cn } from "../../lib/utils";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
@@ -111,36 +112,35 @@ function RowActionButton(props: {
   const [pending, setPending] = useState(false);
   const { action } = props;
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <ThreadDetailsControl
-            size="icon-xs"
-            variant="ghost"
-            part="icon"
-            {...(action.icon === "forward"
-              ? { "aria-pressed": action.active === true }
-              : { tone: "destructive" as const })}
-            aria-label={action.label}
-            disabled={pending}
-            onClick={() => {
-              setPending(true);
-              void action.onAction().finally(() => setPending(false));
-            }}
-          />
-        }
-      >
-        {pending ? (
-          <Spinner aria-hidden size="xs" />
-        ) : action.icon === "forward" ? (
-          <CableIcon aria-hidden className={cn("size-3.5", action.active && "text-primary")} />
-        ) : action.icon === "stop" ? (
-          <SquareIcon aria-hidden className="size-3 fill-current" />
-        ) : (
-          <Trash2Icon aria-hidden className="size-3" />
-        )}
-      </TooltipTrigger>
-      <TooltipPopup side="left">{action.tooltip}</TooltipPopup>
-    </Tooltip>
+    <SharedTooltipTrigger
+      label={action.tooltip}
+      side="left"
+      render={
+        <ThreadDetailsControl
+          size="icon-xs"
+          variant="ghost"
+          part="icon"
+          {...(action.icon === "forward"
+            ? { "aria-pressed": action.active === true }
+            : { tone: "destructive" as const })}
+          aria-label={action.label}
+          disabled={pending}
+          onClick={() => {
+            setPending(true);
+            void action.onAction().finally(() => setPending(false));
+          }}
+        />
+      }
+    >
+      {pending ? (
+        <Spinner aria-hidden size="xs" />
+      ) : action.icon === "forward" ? (
+        <CableIcon aria-hidden className={cn("size-3.5", action.active && "text-primary")} />
+      ) : action.icon === "stop" ? (
+        <SquareIcon aria-hidden className="size-3 fill-current" />
+      ) : (
+        <Trash2Icon aria-hidden className="size-3" />
+      )}
+    </SharedTooltipTrigger>
   );
 }

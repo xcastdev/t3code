@@ -211,6 +211,7 @@ describe("resolveThreadUsage", () => {
     remainingPercent: 90,
     usedPercent: 10,
     pace: null,
+    paceRemainingPercent: null,
     resets: [],
   };
   const quota = {

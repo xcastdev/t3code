@@ -102,7 +102,7 @@ const PROJECT_AGENTS_READERS = [
   kind("cursor"),
   kind("antigravity"),
 ];
-const USER_AGENTS_READERS = [kind("codex"), kind("opencode"), kind("cursor"), kind("grok")];
+const USER_AGENTS_READERS = [kind("codex"), kind("opencode"), kind("cursor")];
 
 function homeFor(environment: NodeJS.ProcessEnv): string {
   return environment.HOME?.trim() || environment.USERPROFILE?.trim() || NodeOS.homedir();
@@ -135,8 +135,7 @@ export function skillInstallTargets(input: {
   }
   const home = homeFor(input.environment);
   const openCodeConfigDir = input.environment.OPENCODE_CONFIG_DIR?.trim();
-  if (!["claudeAgent", "codex", "cursor", "grok", "opencode", "antigravity"].includes(provider))
-    return [];
+  if (!["claudeAgent", "codex", "cursor", "opencode", "antigravity"].includes(provider)) return [];
   const native = (() => {
     switch (provider) {
       case "claudeAgent":
@@ -151,7 +150,7 @@ export function skillInstallTargets(input: {
               NodePath.resolve(input.nativeUserRoot) !== NodePath.resolve(home, ".claude")) ||
             input.environment.CLAUDE_CONFIG_DIR?.trim()
               ? [kind("claudeAgent")]
-              : [kind("claudeAgent"), kind("opencode"), kind("cursor"), kind("grok")],
+              : [kind("claudeAgent"), kind("opencode"), kind("cursor")],
         };
       case "opencode":
         return {
@@ -172,8 +171,6 @@ export function skillInstallTargets(input: {
           user: NodePath.join(home, ".cursor"),
           readers: [kind("cursor")],
         };
-      case "grok":
-        return { project: ".grok", user: NodePath.join(home, ".grok"), readers: [kind("grok")] };
       case "antigravity":
         return {
           project: ".agents",
@@ -192,7 +189,7 @@ export function skillInstallTargets(input: {
         root: NodePath.join(input.projectRoot, native.project, "skills"),
         readers:
           provider === "claudeAgent"
-            ? [kind("claudeAgent"), kind("opencode"), kind("cursor"), kind("grok")]
+            ? [kind("claudeAgent"), kind("opencode"), kind("cursor")]
             : native.readers,
       });
     if (PROJECT_AGENTS_READERS.some((reader) => reader === input.driverKind))

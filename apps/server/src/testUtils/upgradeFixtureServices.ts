@@ -64,6 +64,9 @@ export const layerFixtureServicesForMode = (mode: "preservation" | "controlled-f
         ProviderSessionManager.ProviderSessionManagerV2,
         ProviderSessionManager.ProviderSessionManagerV2.of({
           shutdown: Effect.void,
+          checkCompatible: Effect.fn(
+            "ProviderSessionManager.ProviderSessionManagerV2.checkCompatible",
+          )(() => refuse("provider.checkCompatible")),
           open: Effect.fn("ProviderSessionManager.ProviderSessionManagerV2.open")(() =>
             refuse("provider.open"),
           ),

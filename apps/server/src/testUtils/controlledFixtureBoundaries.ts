@@ -79,6 +79,7 @@ import * as FeedbackStore from "../feedback/FeedbackStore.ts";
 import * as McpSignIn from "../mcpApps/McpSignIn.ts";
 import * as PeerClientPairing from "../peer/PeerClientPairing.ts";
 import * as PeerThreadRelay from "../peer/PeerThreadRelay.ts";
+import * as ThreadHandoff from "../peer/handoff/ThreadHandoff.ts";
 import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
 import * as WorkflowRuntime from "../workflows/WorkflowRuntime.ts";
 import * as Workflows from "../workflows/Workflows.ts";
@@ -167,6 +168,7 @@ export const layerControlledFixtureBoundaries = Layer.mergeAll(
   Layer.mock(McpSignIn.McpSignIn)({}),
   Layer.mock(PeerClientPairing.PeerClientPairing)({}),
   Layer.mock(PeerThreadRelay.PeerThreadRelay)({}),
+  Layer.mock(ThreadHandoff.ThreadHandoff)({}),
   Layer.mock(ThreadIssueService.ThreadIssueService)({}),
   Layer.mock(WorkflowRuntime.WorkflowDefinitions)({}),
   Workflows.layerDisabled,

@@ -9,6 +9,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeHttp from "node:http";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { layerFixtureFilesystem, mapUpgradeFixturePath } from "./upgradeFixtureFilesystem.ts";
 import { assert, expect, it } from "@effect/vitest";
@@ -219,6 +220,7 @@ it.effect(
           Effect.provide(
             EventSink.layer.pipe(
               Layer.provide(Layer.mergeAll(EventStore.layer, ProjectionStore.layer)),
+              Layer.provide(NodeCrypto.layerDigest),
               Layer.provideMerge(NodeSqliteClient.layer({ filename: dbPath })),
             ),
           ),
@@ -684,6 +686,7 @@ it.live(
           Effect.provide(
             EventSink.layer.pipe(
               Layer.provide(Layer.mergeAll(EventStore.layer, ProjectionStore.layer)),
+              Layer.provide(NodeCrypto.layerDigest),
               Layer.provideMerge(NodeSqliteClient.layer({ filename: dbPath })),
             ),
           ),

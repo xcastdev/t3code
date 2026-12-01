@@ -73,12 +73,11 @@ describe("skill install locations", () => {
     expect(project?.root).toBe("/tmp/example/.agents/skills");
     expect(project?.readers).toEqual(["codex", "opencode", "cursor", "antigravity"]);
     expect(user?.root).toBe("/tmp/person/.agents/skills");
-    expect(user?.readers).toEqual(["codex", "opencode", "cursor", "grok"]);
+    expect(user?.readers).toEqual(["codex", "opencode", "cursor"]);
     expect(project?.readers).not.toContain("claudeAgent");
     expect(user?.readers).not.toContain("claudeAgent");
     expect(targets("claudeAgent").some((target) => target.id.startsWith("agents-"))).toBe(false);
     expect(targets("antigravity").some((target) => target.id === "agents-user")).toBe(false);
-    expect(targets("grok").some((target) => target.id === "agents-project")).toBe(false);
   });
 
   it("provides native project and user installs for every provider with native directories", () => {
@@ -97,11 +96,6 @@ describe("skill install locations", () => {
         .filter((target) => target.id.startsWith("provider-"))
         .map((target) => target.root),
     ).toEqual(["/tmp/example/.cursor/skills", "/tmp/person/.cursor/skills"]);
-    expect(
-      targets("grok")
-        .filter((target) => target.id.startsWith("provider-"))
-        .map((target) => target.root),
-    ).toEqual(["/tmp/example/.grok/skills", "/tmp/person/.grok/skills"]);
     expect(
       targets("antigravity")
         .filter((target) => target.id.startsWith("provider-"))
@@ -151,7 +145,8 @@ describe("skill install locations", () => {
     );
   });
 
-  it("does not advertise install locations for unknown provider drivers", () => {
+  it("does not advertise install locations for retired or unknown provider drivers", () => {
+    expect(targets("grok")).toEqual([]);
     expect(targets("customProvider")).toEqual([]);
   });
 });

@@ -19,8 +19,16 @@ import { type EnvMode } from "../BranchToolbar.logic";
 import { BranchToolbar } from "../BranchToolbar";
 import BaseGitActionsControl, { useChangesTotals } from "../GitActionsControl";
 import { GitBranchIcon, SlidersHorizontalIcon } from "lucide-react";
-import { T, useGT } from "gt-react";
-import { lazy, memo, Suspense, useState, type ComponentProps, type MouseEvent } from "react";
+import { T } from "gt-react";
+import {
+  lazy,
+  memo,
+  Suspense,
+  useState,
+  type ComponentProps,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useProject, useServerConfigs } from "../../state/entities";
 import { filesystemEnvironment } from "../../state/filesystem";
@@ -35,14 +43,14 @@ import {
   ThreadDetailsAgentStatusSection,
   type ThreadDetailsAgent,
 } from "./ThreadDetailsAgentSections";
+import { ThreadDetailsBlocks } from "./ThreadDetailsBlocks";
+import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
+import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
+import type { TaskListPlan } from "../../session-logic";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { ThreadDetailsItemsMenuItems } from "./ThreadDetailsItemsMenu";
-import {
-  ThreadDetailsAutoCollapse,
-  ThreadDetailsSection,
-  ThreadDetailsSummary,
-} from "./ThreadDetailsSection";
+import { ThreadDetailsAutoCollapse, ThreadDetailsSummary } from "./ThreadDetailsSection";
 import {
   ThreadDetailsProcessesSection,
   ThreadDetailsContextSection,
@@ -52,7 +60,12 @@ import {
 import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 import { ThreadRepositorySections } from "./ThreadRepositorySections";
-import { resolveThreadDetailsVisibility, THREAD_DETAILS_ITEMS } from "./threadDetailsItems";
+import {
+  resolveThreadDetailsOrder,
+  resolveThreadDetailsVisibility,
+  THREAD_DETAILS_ITEMS,
+  type ThreadDetailsBlockId,
+} from "./threadDetailsItems";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LABEL_CLASS,
@@ -104,6 +117,7 @@ export interface ThreadDetailsPanelProps extends Pick<
   pendingBackgroundTasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>;
   /** An agent's home chat gets a status and schedule view instead of the project's. */
   agent?: ThreadDetailsAgent | null;
+  taskList: TaskListPlan | null;
 }
 
 /** Branch plus the same line totals the expanded Changes row shows. */
@@ -155,7 +169,7 @@ function VersionControlSummary(props: {
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   const serverThread = props.isServerThread && !props.draftId;
   const visible = useClientSettings(resolveThreadDetailsVisibility);
-  const gt = useGT();
+  const order = useClientSettings(resolveThreadDetailsOrder);
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
   const activeThreadRef = { environmentId: props.environmentId, threadId: props.threadId };
   const project = useProject(scopeProjectRef(props.environmentId, props.projectId));
@@ -227,9 +241,9 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
       threadRef={{ environmentId: props.environmentId, threadId: props.threadId }}
       anchor={props.anchor}
       handle={props.handle}
-      contentKey={THREAD_DETAILS_ITEMS.filter((item) => visible[item.id])
+      contentKey={`${order.join()}:${THREAD_DETAILS_ITEMS.filter((item) => visible[item.id])
         .map((item) => item.id)
-        .join(",")}
+        .join(",")}`}
       // An agent home shows its own sections, which the item choices do not cover.
       {...(props.agent
         ? {}
@@ -254,147 +268,11 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             },
           })}
     >
-      {(density) =>
-        props.agent ? (
-          <>
-            <ThreadDetailsAgentStatusSection agent={props.agent} />
-            {serverThread ? (
-              <ThreadDetailsAutoCollapse collapsed={density === "essential"}>
-                <ThreadDetailsTasksSection
-                  environmentId={props.environmentId}
-                  threadId={props.threadId}
-                  plans={props.plans}
-                  runs={props.runs}
-                />
-              </ThreadDetailsAutoCollapse>
-            ) : null}
-            {serverThread ? (
-              <ThreadDetailsAutoCollapse collapsed={density === "essential"}>
-                <ThreadDetailsProcessesSection
-                  environmentId={props.environmentId}
-                  threadId={props.threadId}
-                  projectId={props.projectId}
-                  pendingBackgroundTasks={props.pendingBackgroundTasks}
-                  showTerminals={visible.terminals}
-                  showServers={!props.draftId && visible.servers}
-                />
-              </ThreadDetailsAutoCollapse>
-            ) : null}
-            <ThreadDetailsAutoCollapse collapsed={density === "essential"}>
-              <ThreadDetailsAgentActivitySection agent={props.agent} />
-            </ThreadDetailsAutoCollapse>
-            <ThreadDetailsAutoCollapse collapsed={density === "essential"}>
-              <ThreadDetailsAgentRoutinesSection agent={props.agent} />
-            </ThreadDetailsAutoCollapse>
-            <ThreadDetailsAutoCollapse collapsed={density !== "full"}>
-              <ThreadDetailsContextSection {...props.context} separated />
-            </ThreadDetailsAutoCollapse>
-            <ThreadDetailsAutoCollapse collapsed={density !== "full"}>
-              <Suspense fallback={null}>
-                <ThreadDetailsUsageSection
-                  environmentId={props.environmentId}
-                  providers={props.providers}
-                  usageLimitSources={props.usageLimitSources}
-                  providerInstanceId={props.usageProviderInstanceId}
-                  model={props.usageModel}
-                />
-              </Suspense>
-            </ThreadDetailsAutoCollapse>
-          </>
-        ) : (
-          <>
-            <div className="group/details-items">
-              <ThreadDetailsContextSection {...props.context} />
-
-              <ThreadDetailsAutoCollapse collapsed={density === "essential"}>
-                <Suspense fallback={null}>
-                  <ThreadDetailsUsageSection
-                    environmentId={props.environmentId}
-                    providers={props.providers}
-                    usageLimitSources={props.usageLimitSources}
-                    providerInstanceId={props.usageProviderInstanceId}
-                    model={props.usageModel}
-                  />
-                </Suspense>
-              </ThreadDetailsAutoCollapse>
-
-              {showVersionControl.branch ||
-              showVersionControl.pullRequests ||
-              showVersionControl.git ||
-              (showVersionControl.repositories && density !== "essential") ? (
-                <ThreadDetailsSection
-                  headingId="thread-details-version-control-heading"
-                  title={gt("Version Control")}
-                  collapsedSummary={
-                    <VersionControlSummary
-                      threadRef={activeThreadRef}
-                      gitCwd={offersGit && folderIsRepo && visible.changes ? props.gitCwd : null}
-                      workspaceMutationId={props.workspaceMutationId}
-                      branch={visible.branch ? props.branch : null}
-                    />
-                  }
-                >
-                  <div className="flex flex-col">
-                    {showVersionControl.branch ? (
-                      <BranchToolbar
-                        layout="panel"
-                        panelSection="branch"
-                        {...branchToolbarProps}
-                        onOpenSourceControl={props.onOpenSourceControl}
-                      />
-                    ) : null}
-                    {showVersionControl.pullRequests ? (
-                      <ThreadDetailsThreadPrRows
-                        threadRef={activeThreadRef}
-                        project={project}
-                        composerTarget={props.composerDraftTarget}
-                      />
-                    ) : null}
-                    {showVersionControl.git && props.gitCwd ? (
-                      <GitActionsControl
-                        displayMode="panel"
-                        showActions={false}
-                        showChanges={visible.changes}
-                        compact={density !== "full"}
-                        gitCwd={props.gitCwd}
-                        name={props.activeProjectName ?? ""}
-                        workspaceMutationId={props.workspaceMutationId}
-                        activeThreadRef={activeThreadRef}
-                        {...(props.draftId ? { draftId: props.draftId } : {})}
-                        {...(props.onOpenChanges ? { onOpenChanges: props.onOpenChanges } : {})}
-                      />
-                    ) : null}
-                    {showVersionControl.repositories && density !== "essential" ? (
-                      <ThreadRepositorySections
-                        environmentId={props.environmentId}
-                        threadId={props.threadId}
-                        projectId={props.projectId}
-                        isServerThread={props.isServerThread}
-                        threadCwd={props.gitCwd}
-                        taskFolder={taskFolder}
-                        reachesTracked={
-                          props.worktreePath === null ? tracksFolders : taskFolder !== null
-                        }
-                        onTaskFolderChange={taskFolderQuery.refresh}
-                        explainsEmpty={!folderIsRepo}
-                        showActions={visible.gitActions}
-                      />
-                    ) : null}
-                  </div>
-                </ThreadDetailsSection>
-              ) : null}
-
-              {!props.draftId && (visible.lineage || visible.sideChats) ? (
-                <ThreadDetailsAutoCollapse collapsed={density !== "full"}>
-                  <ThreadRelationshipsPanel
-                    environmentId={props.environmentId}
-                    threadId={props.threadId}
-                    showLineage={visible.lineage}
-                    showSideChats={visible.sideChats}
-                  />
-                </ThreadDetailsAutoCollapse>
-              ) : null}
-
+      {(density) => {
+        if (props.agent)
+          return (
+            <>
+              <ThreadDetailsAgentStatusSection agent={props.agent} />
               {serverThread ? (
                 <ThreadDetailsAutoCollapse collapsed={density === "essential"}>
                   <ThreadDetailsTasksSection
@@ -405,9 +283,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                   />
                 </ThreadDetailsAutoCollapse>
               ) : null}
-
               {serverThread ? (
-                <ThreadDetailsAutoCollapse collapsed={density !== "full"}>
+                <ThreadDetailsAutoCollapse collapsed={density === "essential"}>
                   <ThreadDetailsProcessesSection
                     environmentId={props.environmentId}
                     threadId={props.threadId}
@@ -418,31 +295,179 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                   />
                 </ThreadDetailsAutoCollapse>
               ) : null}
-
-              {serverThread ? (
-                <ThreadDetailsAutoCollapse collapsed={density !== "full"}>
-                  <Suspense fallback={null}>
-                    <ThreadDetailsMcpSection
-                      environmentId={props.environmentId}
-                      projectId={props.projectId}
-                      threadId={props.threadId}
-                      providerInstanceId={props.providerInstanceId}
-                    />
-                  </Suspense>
-                </ThreadDetailsAutoCollapse>
-              ) : null}
-
-              {!props.draftId && visible.automations ? (
-                <ThreadDetailsAutoCollapse collapsed={density !== "full"}>
-                  <ThreadAutomationsPanel
+              <ThreadDetailsAutoCollapse collapsed={density === "essential"}>
+                <ThreadDetailsAgentActivitySection agent={props.agent} />
+              </ThreadDetailsAutoCollapse>
+              <ThreadDetailsAutoCollapse collapsed={density === "essential"}>
+                <ThreadDetailsAgentRoutinesSection agent={props.agent} />
+              </ThreadDetailsAutoCollapse>
+              <ThreadDetailsAutoCollapse collapsed={density !== "full"}>
+                <ThreadDetailsContextSection {...props.context} separated />
+              </ThreadDetailsAutoCollapse>
+              <ThreadDetailsAutoCollapse collapsed={density !== "full"}>
+                <Suspense fallback={null}>
+                  <ThreadDetailsUsageSection
                     environmentId={props.environmentId}
-                    threadId={props.threadId}
+                    providers={props.providers}
+                    usageLimitSources={props.usageLimitSources}
+                    providerInstanceId={props.usageProviderInstanceId}
+                    model={props.usageModel}
                   />
-                </ThreadDetailsAutoCollapse>
-              ) : null}
-
+                </Suspense>
+              </ThreadDetailsAutoCollapse>
+            </>
+          );
+        const blocks: Record<ThreadDetailsBlockId, ReactNode> = {
+          environment: null,
+          openIn: null,
+          scripts: null,
+          branch:
+            showVersionControl.branch || showVersionControl.pullRequests ? (
+              <>
+                {showVersionControl.branch ? (
+                  <BranchToolbar
+                    layout="panel"
+                    panelSection="branch"
+                    {...branchToolbarProps}
+                    onOpenSourceControl={props.onOpenSourceControl}
+                  />
+                ) : null}
+                {showVersionControl.pullRequests ? (
+                  <ThreadDetailsThreadPrRows
+                    threadRef={activeThreadRef}
+                    project={project}
+                    composerTarget={props.composerDraftTarget}
+                  />
+                ) : null}
+              </>
+            ) : null,
+          git:
+            showVersionControl.git && props.gitCwd ? (
+              <GitActionsControl
+                displayMode="panel"
+                showActions={false}
+                showChanges={visible.changes}
+                compact={density !== "full"}
+                gitCwd={props.gitCwd}
+                name={props.activeProjectName ?? ""}
+                workspaceMutationId={props.workspaceMutationId}
+                activeThreadRef={activeThreadRef}
+                {...(props.draftId ? { draftId: props.draftId } : {})}
+                {...(props.onOpenChanges ? { onOpenChanges: props.onOpenChanges } : {})}
+              />
+            ) : null,
+          repositories:
+            showVersionControl.repositories && density !== "essential" ? (
+              <ThreadRepositorySections
+                environmentId={props.environmentId}
+                threadId={props.threadId}
+                projectId={props.projectId}
+                isServerThread={props.isServerThread}
+                threadCwd={props.gitCwd}
+                taskFolder={taskFolder}
+                reachesTracked={props.worktreePath === null ? tracksFolders : taskFolder !== null}
+                onTaskFolderChange={taskFolderQuery.refresh}
+                explainsEmpty={!folderIsRepo}
+                showActions={visible.gitActions}
+              />
+            ) : null,
+          relationships:
+            !props.draftId && (visible.lineage || visible.sideChats) ? (
+              <ThreadDetailsAutoCollapse collapsed={density !== "full"}>
+                <ThreadRelationshipsPanel
+                  environmentId={props.environmentId}
+                  threadId={props.threadId}
+                  showLineage={visible.lineage}
+                  showSideChats={visible.sideChats}
+                />
+              </ThreadDetailsAutoCollapse>
+            ) : null,
+          servers: serverThread ? (
+            <ThreadDetailsAutoCollapse collapsed={density !== "full"}>
+              <ThreadDetailsProcessesSection
+                environmentId={props.environmentId}
+                threadId={props.threadId}
+                projectId={props.projectId}
+                pendingBackgroundTasks={props.pendingBackgroundTasks}
+                showTerminals={visible.terminals}
+                showServers={!props.draftId && visible.servers}
+              />
+            </ThreadDetailsAutoCollapse>
+          ) : null,
+          automations:
+            !props.draftId && visible.automations ? (
+              <ThreadDetailsAutoCollapse collapsed={density !== "full"}>
+                <ThreadAutomationsPanel
+                  environmentId={props.environmentId}
+                  threadId={props.threadId}
+                />
+              </ThreadDetailsAutoCollapse>
+            ) : null,
+          mcp: serverThread ? (
+            <ThreadDetailsAutoCollapse collapsed={density !== "full"}>
+              <Suspense fallback={null}>
+                <ThreadDetailsMcpSection
+                  environmentId={props.environmentId}
+                  projectId={props.projectId}
+                  threadId={props.threadId}
+                  providerInstanceId={props.providerInstanceId}
+                />
+              </Suspense>
+            </ThreadDetailsAutoCollapse>
+          ) : null,
+          plans: serverThread ? (
+            <ThreadDetailsAutoCollapse collapsed={density === "essential"}>
+              <ThreadDetailsTasksSection
+                environmentId={props.environmentId}
+                threadId={props.threadId}
+                plans={props.plans}
+                runs={props.runs}
+              />
+            </ThreadDetailsAutoCollapse>
+          ) : null,
+          tasks:
+            visible.tasks && props.taskList ? (
+              <ThreadDetailsTasks plan={props.taskList} compact={density !== "full"} />
+            ) : null,
+          machineLoad: visible.machineLoad ? (
+            <ThreadDetailsMachineLoad environmentId={props.environmentId} />
+          ) : null,
+          usage: visible.usage ? (
+            <ThreadDetailsAutoCollapse collapsed={density === "essential"}>
+              <Suspense fallback={null}>
+                <ThreadDetailsUsageSection
+                  environmentId={props.environmentId}
+                  providers={props.providers}
+                  usageLimitSources={props.usageLimitSources}
+                  providerInstanceId={props.usageProviderInstanceId}
+                  model={props.usageModel}
+                />
+              </Suspense>
+            </ThreadDetailsAutoCollapse>
+          ) : null,
+          context:
+            props.context.snapshot && visible.context ? (
+              <ThreadDetailsContextSection {...props.context} />
+            ) : null,
+        };
+        return (
+          <>
+            <div className="group/details-items">
+              <ThreadDetailsBlocks
+                order={order}
+                blocks={blocks}
+                density={density}
+                versionControlSummary={
+                  <VersionControlSummary
+                    threadRef={activeThreadRef}
+                    gitCwd={offersGit && folderIsRepo && visible.changes ? props.gitCwd : null}
+                    workspaceMutationId={props.workspaceMutationId}
+                    branch={visible.branch ? props.branch : null}
+                  />
+                }
+              />
               {/* Shown only when no section above has content, so an emptied card can be refilled. */}
-              <div className="p-2 group-has-[>section>:last-child:not(:empty)]/details-items:hidden">
+              <div className="p-2 group-has-[[data-thread-details-block]:not(:empty)]/details-items:hidden">
                 <ThreadDetailsControl
                   size="xs"
                   variant="ghost"
@@ -481,8 +506,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               </MenuPopup>
             </Menu>
           </>
-        )
-      }
+        );
+      }}
     </ThreadDetailsCard>
   );
 }

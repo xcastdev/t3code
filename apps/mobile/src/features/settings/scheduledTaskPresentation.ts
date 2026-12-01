@@ -140,12 +140,15 @@ export function describeSchedule(
     : resolve(msg("{days} at {time} {zone}", { days, time, zone }));
 }
 
+// A stored wall time names no date or zone, so format it in UTC where nothing can shift it.
 export function formatTime(value: string): string {
   const [hours, minutes] = value.split(":").map(Number);
   if (!Number.isInteger(hours) || !Number.isInteger(minutes)) return value;
-  const time = new Date();
-  time.setHours(hours ?? 9, minutes ?? 0, 0, 0);
-  return time.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return new Date(Date.UTC(2000, 0, 1, hours ?? 9, minutes ?? 0)).toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "UTC",
+  });
 }
 
 export function formatRunAtDate(value: Date): string {

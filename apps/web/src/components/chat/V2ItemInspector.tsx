@@ -5,10 +5,13 @@ import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import type {
   EnvironmentId,
   OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2TurnItem,
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import {
+  fileSearchFailureText,
   isJsonToolText,
+  toolArgumentLanguage,
   toolCallLines,
   turnItemDetailRevision,
   turnItemNeedsDetailFetch,
@@ -16,7 +19,6 @@ import {
   turnItemOutputText,
 } from "@t3tools/client-runtime/work-log/item-detail";
 import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
-import { isJavaScriptReplTool } from "@t3tools/shared/toolActivity";
 import { ExternalLinkIcon } from "lucide-react";
 import { memo, type ReactNode, Suspense, use, useState } from "react";
 
@@ -28,7 +30,6 @@ import { cn } from "../../lib/utils";
 import { resolveDiffThemeName } from "../../lib/diffRendering";
 import { getSyntaxHighlighterPromise } from "../../lib/syntaxHighlighting";
 import { useTurnItemDetail } from "../../state/queries";
-import { formatWorkspaceRelativePath } from "../../filePathDisplay";
 import { Button } from "../ui/button";
 import ChatMarkdown from "../ChatMarkdown";
 import { ChatMarkdownAssetImage } from "./ChatMarkdownMedia";
@@ -51,10 +52,10 @@ import {
   isFilePathArg,
   toolArgsFilePath,
 } from "./ToolCallDetail.logic";
-import { useInitialOutputReady, type TurnItemSource } from "./timelineRowContext";
+import type { TurnItemSource } from "./timelineRowContext";
+import { fileChangeInspectorPaths } from "./V2ItemInspector.logic";
 
 interface V2ItemInspectorProps {
-  readonly onInitialOutputReady?: (() => void) | undefined;
   readonly projectedItem: OrchestrationV2ProjectedTurnItem;
   readonly environmentId: EnvironmentId;
   readonly cwd?: string | undefined;
@@ -62,6 +63,19 @@ interface V2ItemInspectorProps {
   readonly onOpenToolDiff?: ((target: ToolCallDiffTarget) => void) | undefined;
   readonly onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
   readonly source?: TurnItemSource | undefined;
+}
+
+function jsonWithWrapPoints(text: string): ReactNode {
+  if (!/[,:]/u.test(text)) return text;
+  const parts: ReactNode[] = [];
+  let start = 0;
+  for (const { index } of text.matchAll(/[,:](?!\s)/gu)) {
+    const end = index + 1;
+    parts.push(text.slice(start, end), <wbr key={end} />);
+    start = end;
+  }
+  parts.push(text.slice(start));
+  return parts;
 }
 
 function SyntaxTokens({
@@ -81,7 +95,7 @@ function SyntaxTokens({
     lineIndex > 0 ? "\n" : "",
     ...line.map((token) => (
       <span key={token.offset} style={{ color: token.color }}>
-        {token.content}
+        {language === "json" ? jsonWithWrapPoints(token.content) : token.content}
       </span>
     )),
   ]);
@@ -95,34 +109,40 @@ function StructuredValue({
   highlightJson = false,
   language,
   bare = false,
+  inline = false,
 }: {
   readonly value: unknown;
   readonly highlightJson?: boolean;
   readonly language?: "typescript" | "html" | "json";
   /** Inside a tool pane, which already scrolls and sets the type. */
   readonly bare?: boolean;
+  readonly inline?: boolean;
 }) {
   const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
-  const isJson = highlightJson && isJsonToolText(text);
   if (!text) return null;
+  const syntax = language ?? (highlightJson && isJsonToolText(text) ? "json" : undefined);
+  const fallback = syntax === "json" ? jsonWithWrapPoints(text) : text;
+  const Tag = inline ? "span" : "pre";
   return (
-    <pre
+    <Tag
       className={
-        bare
-          ? "whitespace-pre-wrap break-words"
-          : cn("max-h-80 overflow-auto text-muted-foreground", monoClassName)
+        inline
+          ? undefined
+          : bare
+            ? "whitespace-pre-wrap break-words"
+            : cn("max-h-80 overflow-auto text-muted-foreground", monoClassName)
       }
     >
-      {language || isJson ? (
-        <RenderErrorBoundary fallback={text}>
-          <Suspense fallback={text}>
-            <SyntaxTokens text={text} language={language ?? "json"} />
+      {syntax ? (
+        <RenderErrorBoundary fallback={fallback}>
+          <Suspense fallback={fallback}>
+            <SyntaxTokens text={text} language={syntax} />
           </Suspense>
         </RenderErrorBoundary>
       ) : (
-        text
+        fallback
       )}
-    </pre>
+    </Tag>
   );
 }
 
@@ -252,7 +272,6 @@ function keyedByOccurrence<T>(values: ReadonlyArray<T>) {
  * output fetched from the environment. A read's output highlights for its file's type.
  */
 export function FetchedToolDetail(props: {
-  readonly onInitialOutputReady?: (() => void) | undefined;
   readonly projectedItem: OrchestrationV2ProjectedTurnItem;
   readonly environmentId: EnvironmentId;
   readonly input: ReactNode;
@@ -262,7 +281,6 @@ export function FetchedToolDetail(props: {
 }) {
   const gt = useGT();
   const { output } = useFetchedTurnItem(props.projectedItem, props.environmentId, props.source);
-  useInitialOutputReady(output.pending, props.onInitialOutputReady);
   const imageOnly = isImageOnlyOutput(output);
   return (
     <ToolDetailCard>
@@ -335,7 +353,7 @@ function ToolCallBody(
   props: ToolOutputState & {
     readonly command?: string;
     readonly args?: unknown;
-    readonly toolName?: string | null;
+    readonly tool?: Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>;
     readonly exitCode?: number | undefined;
     /** Replaces fetched output. */
     readonly outputSlot?: ReactNode;
@@ -343,7 +361,9 @@ function ToolCallBody(
 ) {
   const gt = useGT();
   const call = toolCallLines({ command: props.command, args: props.args });
-  const filePath = call.args ? toolArgsFilePath(call.args) : null;
+  const filePath = call.args
+    ? toolArgsFilePath(call.args.map(({ key, text }) => [key, text]))
+    : null;
   const terminal = call.command !== null;
   const imageOnly = props.outputSlot === undefined && isImageOnlyOutput(props);
   return (
@@ -364,20 +384,22 @@ function ToolCallBody(
       {call.args ? (
         <ToolDetailPane label={gt("Input", { $context: "tool detail pane heading" })}>
           <dl className="space-y-1.5">
-            {call.args.map(([key, value]) => (
+            {call.args.map(({ key, text: value, inlineJson }) => (
               <div key={key}>
                 <dt className="text-muted-foreground">{key}</dt>
                 <dd className="min-w-0">
                   {key === "html" ? (
                     <StructuredValue value={value} language="html" bare />
-                  ) : key === "code" && isJavaScriptReplTool(props.toolName) ? (
+                  ) : key === "code" &&
+                    toolArgumentLanguage({ key, text: value, inlineJson }, props.tool) ===
+                      "typescript" ? (
                     <StructuredValue value={value} language="typescript" bare />
                   ) : filePath && isFileContentArg(key) ? (
                     <ToolCode text={value} path={filePath} />
                   ) : isFilePathArg(key) ? (
                     <ToolPath path={value} />
-                  ) : isJsonToolText(value) ? (
-                    <StructuredValue value={value} language="json" bare />
+                  ) : inlineJson || isJsonToolText(value) ? (
+                    <StructuredValue value={value} language="json" bare inline={inlineJson} />
                   ) : (
                     <div className="whitespace-pre-wrap break-words">{value}</div>
                   )}
@@ -463,8 +485,12 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
     streamsOutput,
   );
   const item = fetched.item;
+  const filePaths =
+    item.type === "file_change" ? fileChangeInspectorPaths(item, props.workspaceRoot) : null;
+  const showFileChangeCounts =
+    item.type === "file_change" && (item.additions !== undefined || item.deletions !== undefined);
+  const fileSearchFailure = item.type === "file_search" ? fileSearchFailureText(item) : null;
   const outputState = fetched.output;
-  useInitialOutputReady(streamsOutput || outputState.pending, props.onInitialOutputReady);
   return (
     <div className="space-y-2 text-xs" data-v2-item-inspector={item.type}>
       {item.type === "reasoning" && item.text ? (
@@ -490,7 +516,6 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
           outputSlot={
             streamsOutput ? (
               <CommandOutputPanel
-                onInitialOutputReady={props.onInitialOutputReady}
                 environmentId={props.environmentId}
                 threadId={props.projectedItem.sourceThreadId}
                 itemId={props.projectedItem.sourceItemId}
@@ -507,7 +532,7 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
             label={gt("Input", { $context: "tool detail pane heading" })}
             meta={
               <>
-                {item.additions !== undefined || item.deletions !== undefined ? (
+                {showFileChangeCounts ? (
                   <span className="tabular-nums">
                     <span className="text-diff-addition">
                       +{formatDiffCount(item.additions ?? 0)}
@@ -535,17 +560,11 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
               </>
             }
           >
-            <ToolPath path={item.fileName} />
-            {item.changes !== undefined && item.changes.length > 0 ? (
-              <ul className="mt-1.5 space-y-0.5 text-muted-foreground">
-                {item.changes.map((change) => (
-                  <li key={JSON.stringify([change.operation, change.oldPath, change.path])}>
-                    {change.operation} {change.oldPath ? `${change.oldPath} → ` : ""}
-                    {formatWorkspaceRelativePath(change.path, props.workspaceRoot)}
-                    {change.fileType || change.mimeType
-                      ? ` (${[change.fileType, change.mimeType].filter(Boolean).join(", ")})`
-                      : ""}
-                  </li>
+            {filePaths?.filePath ? <ToolPath path={filePaths.filePath} /> : null}
+            {filePaths?.lines.length ? (
+              <ul className="space-y-0.5 text-muted-foreground">
+                {filePaths.lines.map(({ key, text }) => (
+                  <li key={key}>{text}</li>
                 ))}
               </ul>
             ) : null}
@@ -566,7 +585,9 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
             </ToolDetailPane>
           ) : null}
           <ToolDetailPane label={gt("Output", { $context: "tool detail pane heading" })}>
-            {item.results?.length ? (
+            {fileSearchFailure ? (
+              <p className="text-destructive">{fileSearchFailure}</p>
+            ) : item.results?.length ? (
               <FileSearchResults
                 pattern={item.pattern}
                 results={item.results}
@@ -638,7 +659,7 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
         />
       ) : item.type === "dynamic_tool" ? (
         <ToolCallBody
-          toolName={item.toolName}
+          tool={item}
           args={item.input}
           {...outputState}
           onImageExpand={props.onImageExpand}
@@ -657,7 +678,12 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
             .join("\n\n")}
         />
       ) : null}
-      {item.type === "notification" ? <StructuredValue value={item.detail} /> : null}
+      {item.type === "notification" ? (
+        <ToolOutput
+          {...outputState}
+          output={outputState.output ?? (outputState.empty ? item.summary : null)}
+        />
+      ) : null}
       {item.type === "system_notice" ? <StructuredValue value={item.message} /> : null}
       {item.type === "error" ? <StructuredValue value={item.failure.message} /> : null}
       {item.type === "todo_list" ? (

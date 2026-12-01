@@ -1,9 +1,10 @@
-import type {
-  EnvironmentId,
-  ProviderInstanceId,
-  ServerProvider,
-  ServerProviderUsageWindow,
-  UsageLimitSourceSnapshots,
+import {
+  AuthProvidersManageScope,
+  type EnvironmentId,
+  type ProviderInstanceId,
+  type ServerProvider,
+  type ServerProviderUsageWindow,
+  type UsageLimitSourceSnapshots,
 } from "@t3tools/contracts";
 import {
   collectLimitAccounts,
@@ -27,7 +28,10 @@ import { useEnvironmentSettings, usePrimarySettings } from "~/hooks/useSettings"
 import { formatUpcomingTimestamp } from "~/timestampFormat";
 
 import { providerClients } from "../settings/providerDriverMeta";
+import { useEnvironmentScope } from "../../state/session";
+import { Button } from "../ui/button";
 import { barColor } from "../usage/UsageLimits";
+import { UsageAccessDialog } from "../usage/UsageAccessDialog";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
@@ -40,6 +44,52 @@ import {
   resolveThreadHttpQuotas,
   resolveThreadUsage,
 } from "./ThreadDetailsUsage.logic";
+
+/** Limits that need T3 to read the agent's sign-in, which the user has not allowed yet. */
+function UsageAccessRow({
+  environmentId,
+  instanceId,
+  driver,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly instanceId: ProviderInstanceId;
+  readonly driver: ServerProvider["driver"];
+}) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const canAnswer = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  return (
+    <>
+      <div className="flex h-6 items-center justify-between gap-2 text-xs">
+        <span className="text-muted-foreground">
+          {gt("Limits", { $context: "usage limits row label" })}
+        </span>
+        <span className="text-end">
+          {canAnswer ? (
+            <Button size="micro" variant="outline" onClick={() => setOpen(true)}>
+              {gt("Set up", { $context: "allow reading an agent's usage limits" })}
+            </Button>
+          ) : (
+            <span className="text-muted-foreground">{gt("Unavailable")}</span>
+          )}
+        </span>
+      </div>
+      {open ? (
+        <UsageAccessDialog
+          prompts={[
+            {
+              environmentId,
+              environmentLabel: "",
+              instanceId,
+              driver,
+            },
+          ]}
+          onOpenChange={setOpen}
+        />
+      ) : null}
+    </>
+  );
+}
 
 const PACE_LABEL: Record<LimitPace, string> = {
   ahead: msg("Ahead of pace"),
@@ -197,6 +247,7 @@ function PoolWindowRow(props: {
     <UsageBarRow
       label={window.label}
       left={left}
+      tick={window.paceRemainingPercent}
       color={props.color}
       resetsIn={reset?.duration ?? null}
       tooltip={
@@ -315,7 +366,8 @@ export default function ThreadDetailsUsageSection(props: {
     now,
   );
   const quotas = resolveThreadHttpQuotas(props.providerInstanceId, props.usageLimitSources);
-  const usage = resolveThreadUsage(accounts, {
+  const needsUsageAccess = resolved?.kind === "instance" && resolved.limits.needsUsageAccess;
+  const usage = resolveThreadUsage(needsUsageAccess ? [] : accounts, {
     environmentId: props.environmentId,
     instanceId: props.providerInstanceId,
     driver: resolveUsageLimitDriver({ provider, mapping }),
@@ -327,7 +379,7 @@ export default function ThreadDetailsUsageSection(props: {
   const pool = usage.pool;
   const ownNotice = usage.notice === null ? null : limitsNotice(usage.notice, m);
   const threadDriver = threadAccount?.driver ?? provider?.driver ?? null;
-  const showsThread = usage.shown;
+  const showsThread = usage.shown || needsUsageAccess;
   const summaryWindows = usageSummaryWindows(usage.summaryWindows);
   const others = showsThread
     ? accounts.filter((account) => account.key !== threadAccount?.key)
@@ -394,6 +446,12 @@ export default function ThreadDetailsUsageSection(props: {
                     now={now}
                   />
                 ))
+              ) : needsUsageAccess && provider ? (
+                <UsageAccessRow
+                  environmentId={props.environmentId}
+                  instanceId={provider.instanceId}
+                  driver={provider.driver}
+                />
               ) : ownNotice !== null ? (
                 <Link
                   to="/usage"

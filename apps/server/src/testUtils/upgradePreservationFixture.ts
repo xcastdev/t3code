@@ -113,6 +113,7 @@ export const preservationRepositoryLayer = Layer.mergeAll(
 export const preservationSeedLayer = EventSink.layer.pipe(
   Layer.provideMerge(Layer.mergeAll(EventStore.layer, ProjectionStore.layer, ProjectStore.layer)),
   Layer.provideMerge(preservationRepositoryLayer),
+  Layer.provide(NodeCrypto.layerDigest),
 );
 
 /** Settings are synthetic and contain no credentials; no secret store is opened. */

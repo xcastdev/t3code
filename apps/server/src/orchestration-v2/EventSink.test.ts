@@ -14,6 +14,7 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
@@ -48,7 +49,7 @@ const makeLayer = (admissionLayer = layerAdmission) =>
     Layer.provideMerge(
       Layer.mergeAll(
         EventStore.layer,
-        ProjectionStore.layer,
+        ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
         CommandReceiptStore.layer,
         EffectOutbox.layer,
         ProjectStore.layer,

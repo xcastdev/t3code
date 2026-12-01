@@ -188,7 +188,7 @@ function makeUpgradeValidationRuntime(
       : EffectOutbox.layer;
   const stores = Layer.mergeAll(
     EventStore.layer,
-    ProjectionStore.layer,
+    ProjectionStore.layer.pipe(Layer.provide(NodePlatformCrypto.layerDigest)),
     projectOverlay,
     CommandReceiptStore.layer,
     outbox,
@@ -227,6 +227,12 @@ function makeUpgradeValidationRuntime(
           () => Effect.void,
         ),
         refreshModelCatalog: Effect.void,
+        runtimeModeLimits: Effect.fn("ProviderRegistry.ProviderRegistry.runtimeModeLimits")(() =>
+          Effect.succeed([]),
+        ),
+        refreshUsageLimits: Effect.fn("ProviderRegistry.ProviderRegistry.refreshUsageLimits")(
+          () => Effect.void,
+        ),
         getProviderMaintenanceCapabilitiesForInstance: Effect.fn(
           "ProviderRegistry.ProviderRegistry.getProviderMaintenanceCapabilitiesForInstance",
         )(() => Effect.die(new UpgradeValidationDenied({ operation: "provider maintenance" }))),

@@ -1,9 +1,11 @@
-import type {
-  ChildThreadApproval,
-  ThreadPendingApproval,
-  ThreadPendingUserInput,
+import {
+  PUSH_HOOKS_APPROVAL_QUESTION,
+  type ChildThreadApproval,
+  type ThreadPendingApproval,
+  type ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
 import type { RuntimeRequestId } from "@t3tools/contracts";
+import { m, type MessageResolver } from "../../i18n/messages";
 
 export type LiveRequest =
   | {
@@ -102,7 +104,10 @@ function firstLine(text: string): string {
   return text.trim().split("\n", 1)[0]!.trim();
 }
 
-export function summarizeLiveRequest(request: LiveRequest): LiveRequestSummary {
+export function summarizeLiveRequest(
+  request: LiveRequest,
+  resolve: MessageResolver = m,
+): LiveRequestSummary {
   if (request.kind === "user-input") {
     const [question] = request.userInput.questions;
     const count = request.userInput.questions.length;
@@ -117,7 +122,9 @@ export function summarizeLiveRequest(request: LiveRequest): LiveRequestSummary {
   return {
     label: "Approval needed",
     kind: request.kind === "approval" ? approval.requestKind : `from ${request.entry.title}`,
-    title: approval.appName ?? (detail.length > 0 ? detail : approval.requestKind),
+    title: approval.pushHooks
+      ? resolve(PUSH_HOOKS_APPROVAL_QUESTION)
+      : (approval.appName ?? (detail.length > 0 ? detail : approval.requestKind)),
   };
 }
 

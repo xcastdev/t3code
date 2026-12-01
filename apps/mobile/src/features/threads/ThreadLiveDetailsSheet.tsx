@@ -41,6 +41,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { Menu } from "../../components/ui/Menu";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetHeader } from "../../components/ui/SheetHeader";
@@ -58,6 +59,7 @@ import {
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useKnownTerminalSessions } from "../../state/use-terminal-session";
 import { useThreadChecklist, useThreadContextWindow } from "../../state/use-thread-live-data";
+import { useThreadListActions } from "../home/useThreadListActions";
 import { BackgroundWorkRow } from "./ThreadBackgroundWorkSheet";
 import {
   LiveSection,
@@ -573,6 +575,7 @@ function SideChatsSection(props: {
   readonly onLayout: Anchor;
 }) {
   const sideChats = useSideChats(scopeThreadRef(props.target.environmentId, props.target.threadId));
+  const { confirmDeleteThread } = useThreadListActions();
   const counts = useAtomValue(
     sideChatCountsAtom(
       [props.target.environmentId, ...sideChats.map((sideChat) => sideChat.id)].join("\u0000"),
@@ -602,6 +605,7 @@ function SideChatsSection(props: {
           threadId={sideChat.id}
           first={index === 0}
           onOpen={props.onOpenThread}
+          onDelete={confirmDeleteThread}
         />
       ))}
     </LiveSection>
@@ -626,6 +630,7 @@ function SideChatRow(props: {
   readonly threadId: ThreadId;
   readonly first: boolean;
   readonly onOpen: OpenThread;
+  readonly onDelete: ReturnType<typeof useThreadListActions>["confirmDeleteThread"];
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -636,44 +641,66 @@ function SideChatRow(props: {
   const state = sideChatState(shell);
   const mark = SIDE_CHAT_MARKS[state];
   const label = messages(SIDE_CHAT_STATE_LABELS[state]);
+  const deleteLabel = gt("Delete side chat");
+  const onDelete = () => props.onDelete(shell);
   return (
-    <Pressable
-      accessibilityRole="link"
-      accessibilityLabel={gt("Open side chat {title}, {state}", {
-        title: shell.title,
-        state: label,
-      })}
-      onPress={() => props.onOpen({ environmentId: props.environmentId, threadId: shell.id })}
-      className={
-        props.first
-          ? "min-h-12 flex-row items-center gap-3 px-4 py-3 active:opacity-70"
-          : "min-h-12 flex-row items-center gap-3 border-t border-border-subtle px-4 py-3 active:opacity-70"
-      }
+    <Menu
+      shouldOpenOnLongPress
+      title={shell.title}
+      actions={[
+        {
+          id: "delete",
+          title: deleteLabel,
+          image: "trash",
+          attributes: { destructive: true },
+        },
+      ]}
+      onPressAction={({ nativeEvent }) => {
+        if (nativeEvent.event === "delete") onDelete();
+      }}
     >
-      <View className="size-5 items-center justify-center">
-        <SymbolView
-          name={mark.icon}
-          size={mark.icon === "circle.fill" ? 9 : 14}
-          tintColorClassName={mark.tint}
-          type="monochrome"
-        />
-      </View>
-      <Text textRole="body" className="min-w-0 flex-1 text-foreground" numberOfLines={1}>
-        {shell.title}
-      </Text>
-      <Text
-        textRole="footnote"
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel={gt("Open side chat {title}, {state}", {
+          title: shell.title,
+          state: label,
+        })}
+        accessibilityActions={[{ name: "delete", label: deleteLabel }]}
+        onAccessibilityAction={(event) => {
+          if (event.nativeEvent.actionName === "delete") onDelete();
+        }}
+        onPress={() => props.onOpen({ environmentId: props.environmentId, threadId: shell.id })}
         className={
-          state === "approval" || state === "input"
-            ? "text-warning-foreground"
-            : state === "failed"
-              ? "text-danger-foreground"
-              : "text-foreground-muted"
+          props.first
+            ? "min-h-12 flex-row items-center gap-3 px-4 py-3 active:opacity-70"
+            : "min-h-12 flex-row items-center gap-3 border-t border-border-subtle px-4 py-3 active:opacity-70"
         }
       >
-        {label}
-      </Text>
-    </Pressable>
+        <View className="size-5 items-center justify-center">
+          <SymbolView
+            name={mark.icon}
+            size={mark.icon === "circle.fill" ? 9 : 14}
+            tintColorClassName={mark.tint}
+            type="monochrome"
+          />
+        </View>
+        <Text textRole="body" className="min-w-0 flex-1 text-foreground" numberOfLines={1}>
+          {shell.title}
+        </Text>
+        <Text
+          textRole="footnote"
+          className={
+            state === "approval" || state === "input"
+              ? "text-warning-foreground"
+              : state === "failed"
+                ? "text-danger-foreground"
+                : "text-foreground-muted"
+          }
+        >
+          {label}
+        </Text>
+      </Pressable>
+    </Menu>
   );
 }
 
@@ -943,9 +970,8 @@ function ProcessesContent(props: {
                       )
                   : undefined
               }
-              onOpen={(childThreadId) =>
-                props.onOpenThread({ environmentId, threadId: childThreadId })
-              }
+              openTarget={null}
+              onOpen={props.onOpenThread}
             />
           ))}
         </View>

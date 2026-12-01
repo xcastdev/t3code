@@ -1207,6 +1207,27 @@ const make = Effect.gen(function* () {
       Effect.mapError((cause) => new RunAdmission.RunAdmissionError({ operation, cause })),
     );
   return RunAdmission.RunAdmission.of({
+    guardEvents: Effect.fn("ProjectWorkRunAdmission.guardEvents")((input) =>
+      wrap(
+        "guardEvents",
+        Effect.gen(function* () {
+          if (input.commandType !== "thread.handoff.update") return;
+          for (const event of input.events) {
+            if (
+              event.type === "thread.metadata-updated" &&
+              (event.payload.handoff?.state === "pending" ||
+                event.payload.handoff?.state === "departing") &&
+              (yield* hasStoredOwner(event.threadId))
+            ) {
+              return yield* new RunAdmission.RunAdmissionError({
+                operation: input.commandType,
+                cause: "This managed thread must stay on its bound environment.",
+              });
+            }
+          }
+        }),
+      ),
+    ),
     prepareResources: Effect.fn("RunAdmission.RunAdmission.prepareResources")((input) =>
       wrap(
         "prepareResources",

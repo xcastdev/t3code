@@ -39,6 +39,7 @@ import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { openDiscoveredPort } from "../preview/openDiscoveredPort";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { TooltipProvider } from "../ui/tooltip";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { ThreadProcessRow } from "./ThreadProcessRow";
 import { THREAD_DETAILS_PANEL_ICON_CLASS } from "./threadDetailsPanelStyles";
@@ -53,7 +54,11 @@ interface ThreadServerRowsProps {
 
 /** Local servers the thread's terminals and agent started, as rows for Processes. */
 export function ThreadServerRows(props: ThreadServerRowsProps) {
-  return <ThreadServerRowList key={`${props.environmentId}:${props.threadId}`} {...props} />;
+  return (
+    <TooltipProvider>
+      <ThreadServerRowList key={`${props.environmentId}:${props.threadId}`} {...props} />
+    </TooltipProvider>
+  );
 }
 
 function ThreadServerRowList(props: ThreadServerRowsProps) {

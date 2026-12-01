@@ -260,6 +260,12 @@ export const layerControlledProviders = Layer.unwrap(
             "ProviderRegistry.ProviderRegistry.invalidateModelCaches",
           )(() => Effect.void),
           refreshModelCatalog: Effect.void,
+          runtimeModeLimits: Effect.fn("ProviderRegistry.ProviderRegistry.runtimeModeLimits")(() =>
+            Effect.succeed([]),
+          ),
+          refreshUsageLimits: Effect.fn("ProviderRegistry.ProviderRegistry.refreshUsageLimits")(
+            () => Effect.void,
+          ),
           getProviderMaintenanceCapabilitiesForInstance: Effect.fn(
             "ProviderRegistry.ProviderRegistry.getProviderMaintenanceCapabilitiesForInstance",
           )(() => Effect.die("Fixture provider maintenance is disabled")),

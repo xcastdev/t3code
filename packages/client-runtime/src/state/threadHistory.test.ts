@@ -151,6 +151,7 @@ it.effect(
         });
         const session: RpcSession = {
           inboundFrames: Effect.succeed(0),
+          awaitingReply: Effect.succeed(false),
           client: {
             [WS_METHODS.threadHistoryRecover]: (input: { threadId: ThreadId; archiveId: string }) =>
               Effect.suspend(() => {
@@ -231,6 +232,7 @@ it.effect(
           removeRelayEnvironments: () => Effect.void,
           retryNow: () => Effect.void,
           setEnabled: () => Effect.void,
+          setLabel: () => Effect.void,
           setCompatibility: () => Effect.void,
           state: () => SubscriptionRef.get(supervisor.state),
           stateChanges: () => SubscriptionRef.changes(supervisor.state),

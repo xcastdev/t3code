@@ -1,6 +1,8 @@
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { vi } from "@effect/vitest";
 import {
   ProjectId,
@@ -16,6 +18,7 @@ import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { layerNoTaskFolders } from "../orchestration-v2/ProviderTurnStartService.testkit.ts";
 import type * as TaskFolders from "../workspace/TaskFolders.ts";
 import { layerRestoredWorktreeSetups } from "../workspace/restoreMissingWorktree.ts";
@@ -171,8 +174,12 @@ export function makeHarness(options: HarnessOptions) {
         layerThreadManagement,
         layerOrchestrator,
         layerReceipts,
+        ProjectionStore.layer.pipe(
+          Layer.provide(Layer.merge(layerDatabase, NodeCrypto.layerDigest)),
+        ),
         WorkAdmission.layer.pipe(Layer.provide(layerDatabase)),
         IdAllocator.layer,
+        NodeServices.layer,
       ),
     ),
   );

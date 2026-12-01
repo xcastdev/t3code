@@ -364,6 +364,12 @@ const make = Effect.gen(function* () {
           cause:
             "Use the assistant lifecycle and configuration controls for its canonical workspace.",
         });
+      if (
+        input.commandType === "thread.handoff.update" &&
+        event.type === "thread.metadata-updated" &&
+        (event.payload.handoff?.state === "pending" || event.payload.handoff?.state === "departing")
+      )
+        return yield* fail();
       if (event.type === "message.updated" && event.payload.role === "user") {
         if (event.payload.scheduledTaskId !== undefined) {
           if (Option.isNone(routines)) return yield* fail();

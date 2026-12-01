@@ -387,7 +387,7 @@ export function layerWithRegistry<Error>(
     CommandReceiptStore.layer,
     layerEffectOutboxProvided,
     TurnItemPositionStore.layer,
-  ).pipe(Layer.provide(layerDatabase));
+  ).pipe(Layer.provide(Layer.merge(layerDatabase, NodeCrypto.layer)));
   const layerRunAdmission = ProjectWorkRunAdmission.layer.pipe(Layer.provide(layerDatabase));
   const layerEventSinkProvided = EventSink.layerWithAdmission.pipe(
     Layer.provide(

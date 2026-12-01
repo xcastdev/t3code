@@ -47,7 +47,8 @@ import {
   formatNextScheduledTaskRun,
 } from "../settings/scheduledTaskPresentation";
 import { AccountLimits, useBarColor } from "../usage/UsageLimitsSection";
-import { environmentIdsKey, limitsAutoRefreshSetAtom } from "../usage/usageLimitsRefresh";
+import { environmentIdsKey } from "@t3tools/client-runtime/state/usage";
+import { limitsAutoRefreshSetAtom } from "../usage/usageLimitsRefresh";
 import {
   LinkedPullRequestRow,
   linkedPullRequestKey,

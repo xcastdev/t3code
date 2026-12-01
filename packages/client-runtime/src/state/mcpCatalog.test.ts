@@ -131,6 +131,7 @@ it.effect(
         const rpcSession: RpcSession = {
           client,
           inboundFrames: Effect.succeed(0),
+          awaitingReply: Effect.succeed(false),
           initialConfig: Effect.die("unused"),
           subscribeServerConfig: () => Stream.die("unused"),
           ready: Effect.void,
