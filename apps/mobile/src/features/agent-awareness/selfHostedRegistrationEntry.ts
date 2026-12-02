@@ -26,7 +26,6 @@ import {
 } from "./androidNotifications";
 import { supportsAgentAwarenessPush } from "./capabilities";
 import { resolveApsEnvironment } from "./registrationPayload";
-import { setAgentAwarenessSelfHostedPrecedence } from "./remoteRegistration";
 import { makeSelfHostedRegistration } from "./selfHostedRegistration";
 
 const storeEffect = Effect.cached(RelayAccountStore.make()).pipe(Effect.runSync);
@@ -120,6 +119,5 @@ export const selfHostedRelayRegistration = makeSelfHostedRegistration({
   },
   configureAndroid: configureAndroidAgentNotifications,
   clearAndroid: clearAndroidAgentNotifications,
-  setHostedPrecedence: setAgentAwarenessSelfHostedPrecedence,
   log,
 });

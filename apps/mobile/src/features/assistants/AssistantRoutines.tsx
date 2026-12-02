@@ -242,7 +242,7 @@ function WebhookHandoffSection(props: {
             ? "The webhook URL couldn't be read. Revealing it needs permission to operate this environment."
             : url !== null
               ? "Anyone with this URL can start this routine. It isn't shown again; reveal it from the routine when you need it."
-              : "This environment has no public URL yet. Turn on remote access (T3 Connect) for it, then reveal the URL from the routine."}
+              : "This environment has no public URL yet. A public address is required: pair it with a relay or give it a public URL, then reveal the URL from the routine."}
         </WorkText>
         {url !== null ? <WorkText>{url}</WorkText> : null}
       </WorkBlock>

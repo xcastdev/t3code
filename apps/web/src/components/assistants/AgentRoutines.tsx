@@ -288,7 +288,7 @@ function WebhookHandoffRow({
         </>
       ) : (
         <WorkMeta>
-          This environment has no public URL yet. Turn on remote access (T3 Connect) for it, then
+          This environment has no public URL yet. Give it a public address, such as a relay, then
           reveal the URL from the routine.
         </WorkMeta>
       )}

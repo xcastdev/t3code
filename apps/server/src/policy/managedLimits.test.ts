@@ -116,18 +116,16 @@ it.effect("allows the clients the policy lists", () =>
   }),
 );
 
-it.effect("tells clients Connect is off when the policy leaves out remote clients", () =>
-  Effect.gen(function* () {
-    const managed = yield* ManagedPolicy.fromDocument("/test/policy.json", {
-      ...desktopAndLocal.document,
-    });
-    assert.deepEqual(managed.summary?.limits, {
-      clients: ["desktop", "local-browser"],
-      connect: false,
-    });
-    assert.isTrue(ManagedLimits.allowsConnect(policy({ clients: ["remote"] })));
-    assert.isFalse(ManagedLimits.allowsConnect(policy({ connect: false })));
-  }),
+it.effect(
+  "still loads a policy that limits the retired T3 Connect, and shows clients nothing of it",
+  () =>
+    Effect.gen(function* () {
+      const managed = yield* ManagedPolicy.fromDocument("/test/policy.json", {
+        ...desktopAndLocal.document,
+        limits: { ...desktopAndLocal.document?.limits, connect: false },
+      });
+      assert.deepEqual(managed.summary?.limits, { clients: ["desktop", "local-browser"] });
+    }),
 );
 
 it.effect(

@@ -8,11 +8,7 @@ import {
   type RuntimeRequestId,
   type ThreadId,
 } from "@t3tools/contracts";
-import {
-  RelayApi,
-  type RelayAgentActivityPublishProofPayload,
-  type RelayAgentActivityState,
-} from "@t3tools/contracts/relay";
+import type { RelayAgentActivityState } from "@t3tools/contracts/relay";
 import {
   type SubagentRequestAwareness,
   projectThreadAwarenessV2,
@@ -21,34 +17,17 @@ import {
 } from "@t3tools/shared/agentAwareness";
 import { turnItemUpdateCanEndBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
-import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
-import { normalizeRelayIssuer, RELAY_ACTIVITY_PUBLISH_TYP } from "@t3tools/shared/relayJwt";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
-import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
-import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import {
-  isAgentActivityPublishingEnabledValue,
-  PUBLISH_AGENT_ACTIVITY_SECRET,
-  RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
-  RELAY_ISSUER_SECRET,
-  RELAY_URL_SECRET,
-} from "../cloud/config.ts";
-import { EnvironmentSigningKey } from "../cloud/environmentKeys.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
@@ -61,7 +40,6 @@ export class AgentAwarenessRelay extends Context.Service<
   {
     readonly publishThread: (threadId: ThreadId) => Effect.Effect<void>;
     readonly drain: Effect.Effect<void>;
-    readonly requestCatchUp: () => Effect.Effect<void>;
     readonly start: () => Effect.Effect<void, never, Scope.Scope>;
   }
 >()("t3/relay/AgentAwarenessRelay") {}
@@ -193,16 +171,6 @@ function hasLivePublishedState(
   return identity !== undefined && identity !== CLEARED_PUBLISH_IDENTITY;
 }
 
-function resolveAgentActivityPublishingStartupState(input: {
-  readonly relayConfigured: boolean;
-  readonly publishEnabled: boolean;
-}): "waiting-for-link" | "disabled" | "enabled" {
-  if (!input.relayConfigured) {
-    return "waiting-for-link";
-  }
-  return input.publishEnabled ? "enabled" : "disabled";
-}
-
 const RELAY_AGENT_ACTIVITY_DETAIL_MAX_LENGTH = 160;
 const REDACTED_RELAY_AGENT_FAILURE_DETAIL = "The agent run failed.";
 const RELAY_AGENT_ACTIVITY_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 16_000] as const;
@@ -220,73 +188,6 @@ function sanitizeRelayAgentActivityState(
     .trim();
   return detail ? { ...rest, detail } : rest;
 }
-
-function relayEnvironmentClient(token: string) {
-  return HttpClient.mapRequest(HttpClientRequest.setHeader("authorization", `Bearer ${token}`));
-}
-
-function deliveryStats(
-  deliveries: ReadonlyArray<{
-    readonly ok: boolean;
-    readonly queued?: boolean | undefined;
-    readonly kind: string;
-    readonly apnsStatus?: number | null;
-    readonly apnsReason?: string | null;
-  }>,
-) {
-  let queued = 0;
-  let successful = 0;
-  let failed = 0;
-  const failedReasons: string[] = [];
-  const kinds = new Set<string>();
-
-  for (const delivery of deliveries) {
-    kinds.add(delivery.kind);
-    if (delivery.queued) {
-      queued += 1;
-      continue;
-    }
-    if (delivery.ok) {
-      successful += 1;
-      continue;
-    }
-    failed += 1;
-    failedReasons.push(`${delivery.apnsStatus ?? "transport"}:${delivery.apnsReason ?? "unknown"}`);
-  }
-
-  return {
-    total: deliveries.length,
-    queued,
-    successful,
-    failed,
-    kinds: [...kinds],
-    failedReasons,
-  };
-}
-
-const makePublishProof = Effect.fn("makePublishProof")(function* (input: {
-  readonly relayIssuer: string;
-  readonly environmentId: string;
-  readonly threadId: ThreadId;
-  readonly state: RelayAgentActivityState | null;
-  readonly jti: string;
-}) {
-  const now = yield* DateTime.now;
-  const expiresAt = DateTime.add(now, { minutes: 5 });
-  const payload = {
-    iss: `t3-env:${input.environmentId}`,
-    aud: normalizeRelayIssuer(input.relayIssuer),
-    sub: input.environmentId,
-    jti: input.jti,
-    iat: Math.floor(now.epochMilliseconds / 1_000),
-    exp: Math.floor(expiresAt.epochMilliseconds / 1_000),
-    environmentId: input.environmentId as RelayAgentActivityPublishProofPayload["environmentId"],
-    threadId: input.threadId,
-    state: input.state,
-  } satisfies RelayAgentActivityPublishProofPayload;
-  const signingKey = yield* EnvironmentSigningKey;
-  return yield* signingKey.sign({ typ: RELAY_ACTIVITY_PUBLISH_TYP, payload });
-});
 
 function describeThreadShellForAwareness(
   thread: Option.Option<AgentAwarenessThread>,
@@ -421,60 +322,31 @@ export function resolveAgentAwarenessRelayActiveThreadIds(input: {
     .map((thread) => thread.id);
 }
 
-/** @public */
+/**
+ * Resolves each top-level thread's agent activity for the self-hosted relay publisher; with no
+ * relay connector configured there is no one to tell, so it does nothing.
+ *
+ * @public
+ */
 export const make = Effect.gen(function* () {
-  const secrets = yield* ServerSecretStore.ServerSecretStore;
+  const localFeed = yield* SelfHostedActivityFeed;
+  if (localFeed === null) {
+    return AgentAwarenessRelay.of({
+      publishThread: Effect.fn("AgentAwarenessRelay.publishThread")(function* () {}),
+      drain: Effect.void,
+      start: Effect.fn("AgentAwarenessRelay.start")(function* () {}),
+    });
+  }
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projects = yield* ProjectService.ProjectService;
-  const random = yield* SecureRandom.SecureRandom;
-  const signingKey = yield* EnvironmentSigningKey;
-  // Resolved states also feed the self-hosted relay publisher when its connector is configured.
-  const localFeed = yield* SelfHostedActivityFeed;
   const scope = yield* Effect.scope;
   const startedAt = (yield* DateTime.now).epochMilliseconds;
-  const catchUpRequests = yield* Queue.dropping<void>(1);
   const publishedStateByThreadRef = yield* Ref.make(new Map<ThreadId, string>());
   // Android keys alerts by phase and time, so a child's unchanged request keeps
   // its first alert time through parent renames, relinks and the parent's own requests.
   const childAlertByThread = new Map<ThreadId, SubagentAlert>();
   const subagentRequests = new Map<ThreadId, SubagentRequest>();
-
-  const readSecretString = (name: string) =>
-    secrets
-      .get(name)
-      .pipe(
-        Effect.map((bytes) =>
-          Option.isSome(bytes) ? new TextDecoder().decode(bytes.value) : null,
-        ),
-      );
-
-  const readRelayConfig = Effect.gen(function* () {
-    const [url, issuer, environmentCredential] = yield* Effect.all([
-      readSecretString(RELAY_URL_SECRET),
-      readSecretString(RELAY_ISSUER_SECRET),
-      readSecretString(RELAY_ENVIRONMENT_CREDENTIAL_SECRET),
-    ]);
-    return url && environmentCredential
-      ? { url, issuer: issuer ?? url, environmentCredential }
-      : null;
-  });
-
-  const readPublishAgentActivityEnabled = readSecretString(PUBLISH_AGENT_ACTIVITY_SECRET).pipe(
-    Effect.map(isAgentActivityPublishingEnabledValue),
-  );
-
-  const makeRelayClient = (relayConfig: {
-    readonly url: string;
-    readonly environmentCredential: string;
-  }) =>
-    HttpApiClient.make(RelayApi, {
-      baseUrl: relayConfig.url,
-      transformClient: relayEnvironmentClient(relayConfig.environmentCredential),
-    }).pipe(Effect.provide(FetchHttpClient.layer));
-
-  let cachedRelayClient: Effect.Success<ReturnType<typeof makeRelayClient>> | undefined;
-  let publishedRelayConfig: NonNullable<Effect.Success<typeof readRelayConfig>> | undefined;
 
   // Confirm through the same worker so tombstones cannot race live updates; recovery clears the deadline.
   const publishConfirmDeadlines = new Map<ThreadId, number>();
@@ -490,106 +362,13 @@ export const make = Effect.gen(function* () {
     publishRetries.delete(threadId);
     if (retry?.timer !== undefined) yield* Fiber.interrupt(retry.timer);
   });
-  const cancelPublishRetries = Effect.suspend(() =>
-    Effect.forEach([...publishRetries.keys()], cancelPublishRetry, { discard: true }),
-  );
   let schedulePublishRetry: (threadId: ThreadId) => Effect.Effect<void> = () => Effect.void;
   let enqueueTopLevelPublish: (threadId: ThreadId) => Effect.Effect<void> = () => Effect.void;
-  const resetPublishedConnection = Effect.gen(function* () {
-    publishedRelayConfig = undefined;
-    cachedRelayClient = undefined;
-    publishConfirmDeadlines.clear();
-    heldCompletions.clear();
-    yield* Ref.set(publishedStateByThreadRef, new Map());
-  });
 
   const publishThreadUnsafe = Effect.fn("publishThreadUnsafe")(function* (threadId: ThreadId) {
-    const publishAgentActivity = yield* readPublishAgentActivityEnabled;
-    const relayConfig = publishAgentActivity ? yield* readRelayConfig : null;
-    if (!relayConfig) {
-      if (localFeed === null || publishedRelayConfig !== undefined) {
-        yield* cancelPublishRetries;
-        yield* resetPublishedConnection;
-      }
-      if (localFeed === null) {
-        yield* Effect.logDebug(
-          publishAgentActivity
-            ? "agent activity publish skipped; relay link credentials unavailable"
-            : "agent activity publish skipped; publication disabled",
-          { threadId },
-        );
-        return;
-      }
-    } else if (
-      publishedRelayConfig?.url !== relayConfig.url ||
-      publishedRelayConfig.issuer !== relayConfig.issuer ||
-      publishedRelayConfig.environmentCredential !== relayConfig.environmentCredential
-    ) {
-      yield* resetPublishedConnection;
-      publishedRelayConfig = relayConfig;
-    }
     const environmentId = yield* serverEnvironment.getEnvironmentId;
-
-    const publishHostedState = Effect.fn("relay.agent_activity.publish")(function* (
-      hosted: NonNullable<Effect.Success<typeof readRelayConfig>>,
-      input: {
-        readonly projectId: string | null;
-        readonly state: RelayAgentActivityState | null;
-        readonly reason: string;
-      },
-    ) {
-      if (cachedRelayClient === undefined) {
-        cachedRelayClient = yield* makeRelayClient(hosted);
-      }
-      const relayClient = cachedRelayClient;
-      const proof = yield* makePublishProof({
-        relayIssuer: hosted.issuer,
-        environmentId,
-        threadId,
-        state: input.state,
-        jti: yield* random.uuidV4(),
-      }).pipe(Effect.provideService(EnvironmentSigningKey, signingKey));
-
-      yield* Effect.logInfo("publishing agent activity for thread", {
-        environmentId,
-        threadId,
-        projectId: input.projectId,
-        statePhase: input.state?.phase ?? null,
-        hasState: input.state !== null,
-        reason: input.reason,
-      });
-
-      const response = yield* relayClient.server
-        .publishAgentActivity({
-          params: {
-            environmentId,
-            threadId,
-          },
-          payload: {
-            state: input.state,
-            proof,
-          },
-        })
-        .pipe(Effect.timeout("10 seconds"));
-
-      yield* Effect.logInfo("agent activity publish completed", {
-        environmentId,
-        threadId,
-        ok: response.ok,
-        deliveries: deliveryStats(response.deliveries),
-      });
-    });
-    const publishState = (input: {
-      readonly projectId: string | null;
-      readonly state: RelayAgentActivityState | null;
-      readonly reason: string;
-    }) =>
-      Effect.andThen(
-        localFeed === null ? Effect.void : localFeed.setThread(threadId, input.state),
-        relayConfig === null
-          ? Effect.void
-          : publishHostedState(relayConfig, input).pipe(withRelayClientTracing),
-      );
+    const publishState = (state: RelayAgentActivityState | null) =>
+      localFeed.setThread(threadId, state);
 
     // Read only this thread; full shell reads would make each activity event scale with all threads.
     const threadShell = yield* readAwarenessThread(threadId);
@@ -685,11 +464,7 @@ export const make = Effect.gen(function* () {
           : null;
       if (unsettled?.state?.phase === "completed") {
         const completion = unsettled.state;
-        yield* publishState({
-          projectId: unsettled.projectId,
-          state: completion,
-          reason: unsettled.reason,
-        });
+        yield* publishState(completion);
         heldCompletions.delete(threadId);
         publishConfirmDeadlines.set(threadId, nowMs + 5_000);
         yield* Ref.update(publishedStateByThreadRef, (publishedStates) =>
@@ -724,11 +499,7 @@ export const make = Effect.gen(function* () {
       childAlert?.requestId === childRequestId
         ? { ...snapshot.state, updatedAt: childAlert.updatedAt }
         : snapshot.state;
-    yield* publishState({
-      projectId: snapshot.projectId,
-      state,
-      reason: snapshot.reason,
-    });
+    yield* publishState(state);
     if (state !== null && childRequestId !== undefined) {
       childAlertByThread.set(threadId, { requestId: childRequestId, updatedAt: state.updatedAt });
     }
@@ -863,30 +634,6 @@ export const make = Effect.gen(function* () {
     }
   });
 
-  const publishActiveThreadsUnsafe = Effect.gen(function* () {
-    const relayUrl = yield* readSecretString(RELAY_URL_SECRET).pipe(
-      Effect.orElseSucceed(() => null),
-    );
-    if (!relayUrl) {
-      yield* Effect.logDebug("agent activity snapshot skipped; relay link credentials unavailable");
-      return "unlinked" as const;
-    }
-    const publishAgentActivity = yield* readPublishAgentActivityEnabled.pipe(
-      Effect.orElseSucceed(() => false),
-    );
-    if (!publishAgentActivity) {
-      yield* Effect.logDebug("agent activity snapshot skipped; publication disabled");
-      return "disabled" as const;
-    }
-    const relayConfig = yield* readRelayConfig.pipe(Effect.orElseSucceed(() => null));
-    if (!relayConfig) {
-      yield* Effect.logDebug("agent activity snapshot skipped; relay link credentials unavailable");
-      return "unlinked" as const;
-    }
-    yield* enqueueActiveThreads;
-    return "published" as const;
-  });
-
   const enqueueActiveThreads = Effect.gen(function* () {
     const environmentId = yield* serverEnvironment.getEnvironmentId;
     const projectSnapshot = yield* projects.snapshot;
@@ -915,38 +662,6 @@ export const make = Effect.gen(function* () {
     yield* worker.drain;
   });
 
-  // Many environments never link, so while unlinked the retry backs off from 5
-  // s to 60 s. A linked environment keeps the 5 s retry, because `t3 connect
-  // publish` can turn publishing on from another process. Keep this untraced:
-  // an unlinked environment can retry for the lifetime of the process.
-  const publishActiveThreadsWhenConfigured = Effect.fnUntraced(function* (
-    logEnabledWhenReady: boolean,
-  ) {
-    let unlinkedRetryDelayMs = 5_000;
-    while (true) {
-      const result = yield* publishActiveThreadsUnsafe.pipe(
-        Effect.orElseSucceed(() => "failed" as const),
-      );
-      if (result === "published") {
-        if (logEnabledWhenReady) {
-          const relayConfig = yield* readRelayConfig.pipe(Effect.orElseSucceed(() => null));
-          yield* Effect.logInfo("agent activity publishing enabled after link reconciliation", {
-            relayUrl: relayConfig?.url,
-          });
-        }
-        logEnabledWhenReady = false;
-        unlinkedRetryDelayMs = 5_000;
-        yield* Queue.take(catchUpRequests);
-        continue;
-      }
-      const retryDelayMs = result === "unlinked" ? unlinkedRetryDelayMs : 5_000;
-      yield* Effect.race(Effect.sleep(retryDelayMs), Queue.take(catchUpRequests));
-      if (result === "unlinked") {
-        unlinkedRetryDelayMs = Math.min(unlinkedRetryDelayMs * 2, 60_000);
-      }
-    }
-  });
-
   schedulePublishConfirm = (threadId) =>
     Effect.forkIn(
       Effect.sleep("5 seconds").pipe(
@@ -963,49 +678,18 @@ export const make = Effect.gen(function* () {
 
   const start: AgentAwarenessRelay["Service"]["start"] = Effect.fn("AgentAwarenessRelay.start")(
     function* () {
-      const [relayConfig, publishEnabled] = yield* Effect.all([
-        readRelayConfig.pipe(Effect.orElseSucceed(() => null)),
-        readPublishAgentActivityEnabled.pipe(Effect.orElseSucceed(() => false)),
-      ]);
-      const startupState = resolveAgentActivityPublishingStartupState({
-        relayConfigured: relayConfig !== null,
-        publishEnabled,
-      });
-      switch (startupState) {
-        case "waiting-for-link":
-          yield* Effect.logInfo(
-            "agent activity publishing standby; waiting for T3 Connect link reconciliation",
-          );
-          break;
-        case "disabled":
-          yield* Effect.logInfo("agent activity publishing disabled by T3 Connect configuration");
-          break;
-        case "enabled":
-          yield* Effect.logInfo("agent activity publishing enabled", {
-            relayUrl: relayConfig?.url,
-          });
-          break;
-      }
+      yield* Effect.logInfo("agent activity publishing to the self-hosted relay enabled");
       yield* forkParked(
         Effect.sleep("1 second").pipe(
-          Effect.andThen(publishActiveThreadsWhenConfigured(startupState !== "enabled")),
+          Effect.andThen(enqueueActiveThreads),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("self-hosted agent activity catch-up failed", {
+              cause: Cause.pretty(cause),
+            }),
+          ),
+          Effect.ensuring(localFeed.markCaughtUp),
         ),
       );
-      if (localFeed !== null) {
-        yield* Effect.logInfo("agent activity publishing to the self-hosted relay enabled");
-        // The hosted loop above may wait for a link; the self-hosted feed needs its own catch-up.
-        yield* forkParked(
-          Effect.sleep("1 second").pipe(
-            Effect.andThen(enqueueActiveThreads),
-            Effect.catchCause((cause) =>
-              Effect.logWarning("self-hosted agent activity catch-up failed", {
-                cause: Cause.pretty(cause),
-              }),
-            ),
-            Effect.ensuring(localFeed.markCaughtUp),
-          ),
-        );
-      }
       yield* forkParked(
         Stream.runForEach(threads.streamDomainEvents, (event) => {
           const threadId = eventThreadId(event);
@@ -1024,9 +708,6 @@ export const make = Effect.gen(function* () {
   return AgentAwarenessRelay.of({
     publishThread,
     drain: worker.drain,
-    requestCatchUp: Effect.fn("AgentAwarenessRelay.requestCatchUp")(function () {
-      return Queue.offer(catchUpRequests, undefined).pipe(Effect.asVoid);
-    }),
     start,
   });
 });

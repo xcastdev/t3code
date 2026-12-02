@@ -67,7 +67,7 @@ it.live("runs and recovers real assistant routines without mutating copied sched
       const sql = yield* SqlClient.SqlClient;
       yield* sql`INSERT INTO scheduled_tasks(task_id,title,prompt,enabled,schedule_json,project_id,workspace_strategy_json,model_selection_json,runtime_mode,interaction_mode,created_by,creation_source,created_at,updated_at,next_run_at,last_run_status,run_count,webhook_token,webhook_secret) VALUES ('copied-running-task','copied title','copied prompt',1,'{}','copied-project','{}','{}','full-access','default','user','web','2026-01-01','2026-01-01','2026-01-01','running',7,'copied-token','copied-secret')`;
       yield* sql`INSERT INTO scheduled_task_webhook_deliveries(delivery_id,task_id,received_at,method,query,headers_json,body,body_bytes,body_truncated,outcome,signature_verified,missing_fields_json) VALUES ('copied-delivery','copied-running-task','2026-01-01','POST','','{}','copied body',11,0,'accepted',1,'[]')`;
-      yield* sql`INSERT INTO scheduled_task_webhook_pending VALUES ('copied-delivery','copied-running-task','copied-key',0,'running','{}','{}','[]')`;
+      yield* sql`INSERT INTO scheduled_task_webhook_pending VALUES ('copied-delivery','copied-running-task','copied-key',0,'running','{}','{}','[]',NULL)`;
       yield* sql`INSERT INTO scheduled_task_webhook_replay_keys VALUES ('copied-running-task','copied-replay','copied-delivery',0)`;
       yield* sql`INSERT INTO scheduled_task_webhook_relay_deliveries VALUES ('copied-relay','copied-running-task','2026-01-01')`;
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));

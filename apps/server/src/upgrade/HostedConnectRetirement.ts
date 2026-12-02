@@ -7,6 +7,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Deferred from "effect/Deferred";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 
@@ -16,15 +17,9 @@ import { relayHookBaseUrl } from "../scheduledTasks/ScheduledTaskService.ts";
 import { forkParked } from "../serverActivation.ts";
 
 /**
- * Flipped when the hosted Connect code is deleted (P10b). Until then every build
- * behaves as it did before retirement existed.
- */
-export const HOSTED_CONNECT_REMOVED = false;
-
-/**
- * Connect secrets stay while the hosted relay can still hand over webhooks it
- * accepted before the cutover, then go once; RelayClientLedger cleans its own
- * entries. Names are spelled out so this outlives the Connect code.
+ * Connect secrets and the tunnel client ledger stay while the hosted relay can still hand over
+ * webhooks it accepted before the cutover, then go once. Names are spelled out because the
+ * Connect code that wrote them is gone.
  */
 const RECORD_SECRET = "hosted-connect-retirement";
 const RELAY_URL_SECRET = "cloud-relay-url";
@@ -43,6 +38,8 @@ const HOSTED_SECRETS = [
   "cloud-hold-webhooks-while-offline",
   "cloud-link-revoked",
 ];
+/** The tunnel client ledger, under the state directory. */
+const RELAY_CLIENT_LEDGER_DIRECTORY = "relay-clients";
 const HOSTED_SECRET_PREFIXES = [
   "cloud-mint-nonce-",
   "cloud-mint-jti-",
@@ -78,7 +75,7 @@ export interface RetiredHostedHooks {
 export class HostedConnectRetirement extends Context.Service<
   HostedConnectRetirement,
   {
-    /** None while this build uses T3 Connect, the server never linked it, or before activation. */
+    /** None when the server never linked T3 Connect, or before activation. */
     readonly retiredHooks: Effect.Effect<Option.Option<RetiredHostedHooks>>;
     /** Completes once this start has stamped, purged or cleared its record. */
     readonly settled: Effect.Effect<void>;
@@ -103,6 +100,7 @@ const settleRetirement = Effect.fn("HostedConnectRetirement.settle")(function* (
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const now = yield* Clock.currentTimeMillis;
   const readText = (name: string) => secrets.get(name).pipe(Effect.map(text));
   const write = (record: RetirementRecord) =>
@@ -154,6 +152,10 @@ const settleRetirement = Effect.fn("HostedConnectRetirement.settle")(function* (
         );
       const names = [...HOSTED_SECRETS, ...prefixed];
       yield* Effect.forEach(names, secrets.remove, { discard: true });
+      yield* fileSystem.remove(path.join(config.stateDir, RELAY_CLIENT_LEDGER_DIRECTORY), {
+        recursive: true,
+        force: true,
+      });
       record = { ...record, purgedAt: now };
       yield* write(record);
       yield* Effect.logInfo("Removed T3 Connect leftovers", { secrets: names.length });
@@ -162,43 +164,30 @@ const settleRetirement = Effect.fn("HostedConnectRetirement.settle")(function* (
   return Option.some(hooksOf(record));
 });
 
-/** A build that still has Connect drops a record a newer build left before it was used for real. */
-const clearUnpurgedRecord = Effect.fn("HostedConnectRetirement.clear")(function* () {
-  const saved = yield* readRecord();
-  if (Option.isSome(saved) && saved.value.purgedAt === undefined) {
-    yield* (yield* ServerSecretStore.ServerSecretStore).remove(RECORD_SECRET);
-    yield* Effect.logInfo("T3 Connect is in use again; dropped the earlier retirement record");
-  }
-});
-
 /**
  * Writes wait for activation, so a standby or trial server never stamps or
  * purges. Failures only log; the next start tries again.
  */
-export const layer = (options: { readonly hostedConnectRemoved: boolean }) =>
-  Layer.effect(
-    HostedConnectRetirement,
-    Effect.gen(function* () {
-      const settledSignal = yield* Deferred.make<void>();
-      const settled = Deferred.await(settledSignal);
-      const finish = <E, R>(effect: Effect.Effect<void, E, R>) =>
-        forkParked(
-          effect.pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning("Could not settle T3 Connect leftovers", { cause }),
-            ),
-            Effect.ensuring(Deferred.succeed(settledSignal, undefined)),
-          ),
-        );
-      if (!options.hostedConnectRemoved) {
-        yield* finish(clearUnpurgedRecord());
-        return HostedConnectRetirement.of({ retiredHooks: Effect.succeedNone, settled });
-      }
-      // A record from an earlier start is in force immediately; a first one after activation.
-      const state = yield* Ref.make(
-        Option.map(yield* readRecord().pipe(Effect.orElseSucceed(Option.none)), hooksOf),
-      );
-      yield* finish(settleRetirement().pipe(Effect.flatMap((hooks) => Ref.set(state, hooks))));
-      return HostedConnectRetirement.of({ retiredHooks: Ref.get(state), settled });
-    }),
-  );
+export const layer = Layer.effect(
+  HostedConnectRetirement,
+  Effect.gen(function* () {
+    const settledSignal = yield* Deferred.make<void>();
+    // A record from an earlier start is in force immediately; a first one after activation.
+    const state = yield* Ref.make(
+      Option.map(yield* readRecord().pipe(Effect.orElseSucceed(Option.none)), hooksOf),
+    );
+    yield* forkParked(
+      settleRetirement().pipe(
+        Effect.flatMap((hooks) => Ref.set(state, hooks)),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not settle T3 Connect leftovers", { cause }),
+        ),
+        Effect.ensuring(Deferred.succeed(settledSignal, undefined)),
+      ),
+    );
+    return HostedConnectRetirement.of({
+      retiredHooks: Ref.get(state),
+      settled: Deferred.await(settledSignal),
+    });
+  }),
+);

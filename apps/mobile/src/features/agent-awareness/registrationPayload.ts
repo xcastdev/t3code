@@ -1,9 +1,5 @@
-import type { RelayDeviceRegistrationRequest } from "@t3tools/contracts/relay";
 import type { SelfHostedRelayRegisterDeviceInput } from "@t3tools/contracts/selfHostedRelay";
 import type { SelfHostedRelayPushPreferences } from "@t3tools/contracts/selfHostedRelayPush";
-
-import type { Preferences } from "../../persistence/mobile-preferences";
-import { supportsAgentAwarenessPush } from "./capabilities";
 
 /** The APNs environment of the signed entitlement, which app config records in `extra`. */
 export function resolveApsEnvironment(
@@ -13,55 +9,6 @@ export function resolveApsEnvironment(
     return extra.apsEnvironment;
   }
   return extra?.appVariant === "development" ? "sandbox" : "production";
-}
-
-export function makeRelayDeviceRegistrationRequest(
-  input: {
-    readonly deviceId: string;
-    readonly label: string;
-    readonly appVersion?: string;
-    readonly bundleId?: string;
-    readonly apsEnvironment?: "sandbox" | "production";
-    readonly pushToken?: string;
-    readonly pushToStartToken?: string;
-    readonly notificationsEnabled: boolean;
-    readonly preferences: Preferences;
-  } & (
-    | { readonly platform?: "ios"; readonly iosMajorVersion: number }
-    | {
-        readonly platform: "android";
-        readonly androidApiLevel: number;
-        readonly notificationPermissionGranted: boolean;
-      }
-  ),
-): RelayDeviceRegistrationRequest {
-  const pushAvailable = supportsAgentAwarenessPush();
-  const liveActivitiesEnabled =
-    pushAvailable &&
-    input.preferences.liveActivitiesEnabled !== false &&
-    (input.platform !== "android" ||
-      (input.notificationPermissionGranted && Boolean(input.pushToken)));
-  return {
-    deviceId: input.deviceId,
-    label: input.label,
-    platform: input.platform ?? "ios",
-    ...(input.platform === "android"
-      ? { androidApiLevel: input.androidApiLevel }
-      : { iosMajorVersion: input.iosMajorVersion }),
-    appVersion: input.appVersion,
-    ...(input.bundleId ? { bundleId: input.bundleId } : {}),
-    ...(input.apsEnvironment ? { apsEnvironment: input.apsEnvironment } : {}),
-    ...(input.pushToken ? { pushToken: input.pushToken } : {}),
-    ...(input.pushToStartToken ? { pushToStartToken: input.pushToStartToken } : {}),
-    preferences: {
-      liveActivitiesEnabled,
-      notificationsEnabled: pushAvailable && input.notificationsEnabled,
-      notifyOnApproval: true,
-      notifyOnInput: true,
-      notifyOnCompletion: true,
-      notifyOnFailure: true,
-    },
-  };
 }
 
 export const DEFAULT_SELF_HOSTED_RELAY_PUSH_PREFERENCES: SelfHostedRelayPushPreferences = {

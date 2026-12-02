@@ -64,8 +64,6 @@ export interface SelfHostedRegistrationDeps {
   readonly publishWidget: (source: AgentActivityWidgetSource) => void;
   readonly configureAndroid: (deviceId: string, relayId: string, ongoingEnabled: boolean) => void;
   readonly clearAndroid: () => void;
-  /** Hands push ownership between the hosted and self-hosted relays; true only once deliverable. */
-  readonly setHostedPrecedence: (selfHostedActive: boolean) => void;
   readonly log: (context: string, error: unknown) => void;
 }
 
@@ -90,7 +88,7 @@ export function makeSelfHostedRegistration(deps: SelfHostedRegistrationDeps) {
     nativeIos && deps.iosMajorVersion >= SELF_HOSTED_LIVE_ACTIVITY_MIN_IOS;
   let started = false;
   let active: SelfHostedRelayDeviceAccount | null = null;
-  // Push moves off T3 Connect only once the relay confirms it can deliver to this app identity.
+  // This device owns push only once the relay confirms it can deliver to this app identity.
   let owning = false;
   let accountSubscriptions: Unsubscribe[] = [];
   let deviceToken: string | null = null;
@@ -204,7 +202,6 @@ export function makeSelfHostedRegistration(deps: SelfHostedRegistrationDeps) {
     if (!owning) return;
     owning = false;
     if (deps.platform === "android" && deps.pushAvailable) deps.clearAndroid();
-    deps.setHostedPrecedence(false);
   };
 
   const deactivate = () => {
@@ -270,7 +267,6 @@ export function makeSelfHostedRegistration(deps: SelfHostedRegistrationDeps) {
         release();
       } else if (!owning) {
         owning = true;
-        deps.setHostedPrecedence(true);
         configureAndroid(account, body.preferences.liveActivitiesEnabled);
       }
     } catch (error) {
@@ -284,7 +280,7 @@ export function makeSelfHostedRegistration(deps: SelfHostedRegistrationDeps) {
     for (const activity of localActivities()) {
       const generation = generationOf(activity);
       if (generation === null || !UUID.test(generation)) {
-        // App-started activities belong to T3 Connect until this relay owns push.
+        // Activities the relay did not start are left alone until this relay owns push.
         if (owning) endActivity(activity, "ending an unmanaged live activity failed");
         continue;
       }

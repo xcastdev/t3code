@@ -7,9 +7,12 @@ import {
   AuthOrchestrationOperateScope,
   type ChatAttachment,
   type GuestMessageId,
+  GuestShareCreateError,
   type ScopedThreadRef,
   type ThreadGuestShare,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import { useGT } from "gt-react";
 import { CheckIcon, CopyIcon, UserIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -40,6 +43,8 @@ import { buildExpandedImagePreview, type ExpandedImagePreview } from "./Expanded
 import { GuestMessageAttachments } from "./GuestMessageAttachments";
 import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
 import { guestShareDialogThreadAtom } from "./guestShareDialogState";
+
+const isGuestShareCreateError = Schema.is(GuestShareCreateError);
 
 function useThreadGuestShare(threadRef: ScopedThreadRef | null): ThreadGuestShare | null {
   return useQuietThreadProjection(threadRef)?.projection.thread.guestShare ?? null;
@@ -79,6 +84,7 @@ function GuestShareDialog({
   });
   const { copyToClipboard, isCopied } = useCopyToClipboard({ target: "guest link" });
   const [state, setState] = useState<CreateState>({ status: "idle" });
+  const gt = useGT();
 
   const create = async () => {
     setState({ status: "creating" });
@@ -97,7 +103,12 @@ function GuestShareDialog({
     const error = squashAtomCommandFailure(result);
     setState({
       status: "failed",
-      message: error instanceof Error ? error.message : "Could not create a guest link.",
+      message:
+        isGuestShareCreateError(error) && error.reason === "connect_unavailable"
+          ? gt("Guest links need a public address for this machine.")
+          : error instanceof Error
+            ? error.message
+            : "Could not create a guest link.",
     });
   };
 

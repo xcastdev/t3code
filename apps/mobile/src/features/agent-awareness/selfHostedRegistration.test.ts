@@ -103,7 +103,6 @@ function setup(
     publishWidget: vi.fn(),
     configureAndroid: vi.fn(),
     clearAndroid: vi.fn(),
-    setHostedPrecedence: vi.fn(),
     log: vi.fn(),
   };
   const registration = makeSelfHostedRegistration({ ...deps, ...options });
@@ -227,24 +226,18 @@ describe("self-hosted relay registration", () => {
     expect(tracked.end).toHaveBeenCalledWith("immediate");
   });
 
-  it("keeps hosted push until the relay can deliver to this app, and returns it", async () => {
-    const hostedActivity = localActivity("hosted", null);
+  it("leaves unmanaged activities alone until the relay can deliver to this app", async () => {
+    const unmanagedActivity = localActivity("unmanaged", null);
     const test = setup();
-    test.deps.liveActivities.mockReturnValue([hostedActivity]);
+    test.deps.liveActivities.mockReturnValue([unmanagedActivity]);
     test.setDeliverable(undefined);
     await test.registration.start();
-    expect(test.deps.setHostedPrecedence).not.toHaveBeenCalledWith(true);
-    expect(hostedActivity.end).not.toHaveBeenCalled();
+    expect(unmanagedActivity.end).not.toHaveBeenCalled();
     expect(test.deps.publishWidget).not.toHaveBeenCalled();
 
     test.setDeliverable(true);
     await test.registration.sync();
-    expect(test.deps.setHostedPrecedence).toHaveBeenLastCalledWith(true);
-    expect(hostedActivity.end).toHaveBeenCalled();
-
-    test.setDeliverable(false);
-    await test.registration.sync();
-    expect(test.deps.setHostedPrecedence).toHaveBeenLastCalledWith(false);
+    expect(unmanagedActivity.end).toHaveBeenCalled();
   });
 
   it("configures the Android card only while it owns push", async () => {
@@ -260,17 +253,14 @@ describe("self-hosted relay registration", () => {
     test.setDeliverable(false);
     await test.registration.sync();
     expect(test.deps.clearAndroid).toHaveBeenCalledOnce();
-    expect(test.deps.setHostedPrecedence).toHaveBeenLastCalledWith(false);
   });
 
-  it("takes push over from the hosted relay and hands it back when the account goes", async () => {
+  it("releases push when the account goes", async () => {
     const test = setup({ platform: "android", androidApiLevel: 34 });
     await test.registration.start();
-    expect(test.deps.setHostedPrecedence).toHaveBeenLastCalledWith(true);
 
     test.setAccount(null);
     await test.registration.settled();
-    expect(test.deps.setHostedPrecedence).toHaveBeenLastCalledWith(false);
     expect(test.deps.clearAndroid).toHaveBeenCalledOnce();
     expect(test.deviceTokens.listeners).toHaveLength(0);
     expect(test.registration.getState().status).toBe("inactive");

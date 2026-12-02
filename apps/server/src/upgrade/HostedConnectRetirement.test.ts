@@ -24,12 +24,12 @@ const FIXTURE = NodePath.join(import.meta.dirname, "fixtures/connect-upgrade");
 const decodeSettings = Schema.decodeUnknownSync(Schema.fromJsonString(ServerSettings));
 const RECORD = "hosted-connect-retirement";
 /** Starts the service like a server would and reads its state once it has settled. */
-const start = (hostedConnectRemoved: boolean) =>
+const start = () =>
   Effect.gen(function* () {
     const retirement = yield* HostedConnectRetirement.HostedConnectRetirement;
     yield* retirement.settled;
     return yield* retirement.retiredHooks;
-  }).pipe(Effect.provide(Layer.fresh(HostedConnectRetirement.layer({ hostedConnectRemoved }))));
+  }).pipe(Effect.provide(Layer.fresh(HostedConnectRetirement.layer)));
 
 it.effect("a database from the last Connect build upgrades with its linked rows intact", () => {
   const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-connect-upgrade-"));
@@ -73,11 +73,11 @@ const copyFixtureHome = Effect.gen(function* () {
   return config;
 });
 
-it.effect("drains hosted hooks for a day, then removes Connect secrets once", () =>
+it.effect("drains hosted hooks for a day, then removes Connect leftovers once", () =>
   Effect.gen(function* () {
     const config = yield* copyFixtureHome;
     const settings = NodeFS.readFileSync(config.settingsPath, "utf8");
-    const ledger = NodeFS.readdirSync(NodePath.join(config.stateDir, "relay-clients"));
+    const ledger = NodePath.join(config.stateDir, "relay-clients");
     const secrets = yield* ServerSecretStore.ServerSecretStore;
     const has = (name: string) => secrets.get(name).pipe(Effect.map(Option.isSome));
     const expected = Option.some({
@@ -85,13 +85,14 @@ it.effect("drains hosted hooks for a day, then removes Connect secrets once", ()
       closedAt: 0,
     });
 
-    assert.deepEqual(yield* start(true), expected);
+    assert.deepEqual(yield* start(), expected);
     yield* TestClock.adjust("24 hours");
-    assert.deepEqual(yield* start(true), expected);
+    assert.deepEqual(yield* start(), expected);
     assert.isTrue(yield* has("cloud-relay-url"), "held deliveries still verify");
+    assert.isTrue(NodeFS.existsSync(ledger));
 
     yield* TestClock.adjust("1 hour");
-    assert.deepEqual(yield* start(true), expected);
+    assert.deepEqual(yield* start(), expected);
     for (const name of [
       "cloud-relay-url",
       "cloud-endpoint-runtime-config",
@@ -103,7 +104,7 @@ it.effect("drains hosted hooks for a day, then removes Connect secrets once", ()
     }
     assert.isTrue(yield* has("cloud-link-ed25519-key-pair"));
     assert.isTrue(yield* has("peer-link-00fixture"));
-    assert.deepEqual(NodeFS.readdirSync(NodePath.join(config.stateDir, "relay-clients")), ledger);
+    assert.isFalse(NodeFS.existsSync(ledger));
     assert.equal(NodeFS.readFileSync(config.settingsPath, "utf8"), settings);
     assert.equal(
       decodeSettings(settings).externalNotifications.destinations[0]?.kind,
@@ -114,7 +115,7 @@ it.effect("drains hosted hooks for a day, then removes Connect secrets once", ()
       "cloud-relay-url",
       new TextEncoder().encode("https://relay.connect.invalid"),
     );
-    assert.deepEqual(yield* start(true), expected);
+    assert.deepEqual(yield* start(), expected);
     assert.isTrue(yield* has("cloud-relay-url"), "a later start does not purge again");
   }).pipe(Effect.provide(layerHome)),
 );
@@ -128,29 +129,7 @@ it.effect("keeps Connect secrets when the retirement time is implausibly old", (
       RECORD,
       new TextEncoder().encode('{"version":1,"closedAt":0,"hookBaseUrl":null}'),
     );
-    assert.deepEqual(yield* start(true), Option.some({ baseUrl: null, closedAt: 0 }));
+    assert.deepEqual(yield* start(), Option.some({ baseUrl: null, closedAt: 0 }));
     assert.isTrue(Option.isSome(yield* secrets.get("cloud-relay-url")));
-  }).pipe(Effect.provide(layerHome)),
-);
-
-it.effect("a build with Connect stamps nothing and drops an unused retirement record", () =>
-  Effect.gen(function* () {
-    yield* copyFixtureHome;
-    const secrets = yield* ServerSecretStore.ServerSecretStore;
-    assert.deepEqual(yield* start(false), Option.none());
-    assert.isTrue(Option.isNone(yield* secrets.get(RECORD)));
-
-    const unused = new TextEncoder().encode('{"version":1,"closedAt":0,"hookBaseUrl":null}');
-    yield* secrets.set(RECORD, unused);
-    assert.deepEqual(yield* start(false), Option.none());
-    assert.isTrue(Option.isNone(yield* secrets.get(RECORD)));
-    assert.isTrue(Option.isSome(yield* secrets.get("cloud-relay-url")));
-
-    const purged = new TextEncoder().encode(
-      '{"version":1,"closedAt":0,"hookBaseUrl":null,"purgedAt":1}',
-    );
-    yield* secrets.set(RECORD, purged);
-    yield* start(false);
-    assert.isTrue(Option.isSome(yield* secrets.get(RECORD)), "a finished purge stays recorded");
   }).pipe(Effect.provide(layerHome)),
 );
