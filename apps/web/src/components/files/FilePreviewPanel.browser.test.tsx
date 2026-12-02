@@ -5,6 +5,8 @@ import {
   type ClientSettings,
   type ProjectReadFileResult,
 } from "@t3tools/contracts";
+import { PrimaryConnectionTarget } from "@t3tools/client-runtime/connection";
+import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import JSZip from "jszip";
 import { StrictMode, type ReactNode } from "react";
@@ -44,6 +46,22 @@ vi.mock(import("~/state/session"), async (original) => ({
   ...(await original()),
   readEnvironmentScope: () => true,
   useEnvironmentScope: () => true,
+  usePreparedConnection: (environmentId: EnvironmentId | null) =>
+    environmentId === null
+      ? Option.none()
+      : Option.some({
+          environmentId,
+          label: "environment",
+          httpBaseUrl: "http://environment.test",
+          socketUrl: "ws://environment.test/ws",
+          httpAuthorization: null,
+          target: new PrimaryConnectionTarget({
+            environmentId,
+            label: "environment",
+            httpBaseUrl: "http://environment.test",
+            wsBaseUrl: "ws://environment.test",
+          }),
+        }),
 }));
 vi.mock(import("~/state/filesystem"), async (original) => ({
   ...(await original()),
