@@ -297,7 +297,7 @@ it.effect("refuses newer schemas, oversized operator sets and shared restore tar
         // The snapshot carries the schema version of a newer relay build.
         yield* store.sql.unsafe("PRAGMA user_version = 99");
         yield* RelayArchive.exportArchive({ out: newer, passphrase, kind: "backup", logN });
-        yield* store.sql.unsafe("PRAGMA user_version = 7");
+        yield* store.sql.unsafe("PRAGMA user_version = 8");
       }),
     );
     assert.deepInclude(

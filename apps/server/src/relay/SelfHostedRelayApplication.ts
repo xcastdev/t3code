@@ -35,6 +35,7 @@ import * as Queue from "effect/Queue";
 import { openRelayHomeOriginRegistry } from "./RelayOriginRegistry.ts";
 import * as SelfHostedRelayActivityHttp from "./SelfHostedRelayActivityHttp.ts";
 import * as SelfHostedRelayBackupHttp from "./SelfHostedRelayBackupHttp.ts";
+import * as SelfHostedRelayCrashReportsHttp from "./SelfHostedRelayCrashReportsHttp.ts";
 import * as SelfHostedRelayBrowserAdmission from "./SelfHostedRelayBrowserAdmission.ts";
 import * as SelfHostedRelayHookDelivery from "./SelfHostedRelayHookDelivery.ts";
 import * as SelfHostedRelayHookIngress from "./SelfHostedRelayHookIngress.ts";
@@ -75,6 +76,7 @@ const layerRoutes = (
       SelfHostedRelayActivityHttp.layer,
       SelfHostedRelayNotificationsHttp.layer,
       SelfHostedRelayPushHttp.layer,
+      SelfHostedRelayCrashReportsHttp.layer,
       SelfHostedRelayBackupHttp.layer,
       authority === undefined ? Layer.empty : remoteManagementMiddleware(authority),
     ),

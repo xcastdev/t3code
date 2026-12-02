@@ -43,6 +43,10 @@
       "types": "./src/selfHostedRelayPush.ts",
       "import": "./src/selfHostedRelayPush.ts"
     },
+    "./selfHostedRelayCrashReports": {
+      "types": "./src/selfHostedRelayCrashReports.ts",
+      "import": "./src/selfHostedRelayCrashReports.ts"
+    },
     "./selfHostedRelayDirectory": {
       "types": "./src/selfHostedRelayDirectory.ts",
       "import": "./src/selfHostedRelayDirectory.ts"

@@ -36,7 +36,9 @@ if the server has opted out. The browser app has no relay tracing toggle.
 
 ## Mobile app diagnostics
 
-The iOS and Android apps do not send crash or error reports.
+The iOS and Android apps send crash and error reports only to a
+[self-hosted relay](./self-hosted-relay.md#crash-reports-from-phones) the phone is paired with, never
+to the T3 Code team. Turn them off with **Send crash reports** in the app's **Settings → Diagnostics**.
 
 The mobile app also sends relay connection traces when its build has tracing configured. These
 carry an identifier for the current app session. The mobile app has no relay tracing toggle. Server environment variables and

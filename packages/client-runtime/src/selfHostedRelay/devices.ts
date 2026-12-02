@@ -7,6 +7,11 @@ import {
 } from "@t3tools/contracts/selfHostedRelay";
 import { SelfHostedRelayActivityView } from "@t3tools/contracts/selfHostedRelayActivity";
 import {
+  SelfHostedRelayCrashReportBatch,
+  SelfHostedRelayCrashReportResult,
+  type SelfHostedRelayCrashReport,
+} from "@t3tools/contracts/selfHostedRelayCrashReports";
+import {
   SelfHostedRelayRegisterLiveActivityInput,
   SelfHostedRelayRegisterLiveActivityResult,
 } from "@t3tools/contracts/selfHostedRelayPush";
@@ -96,6 +101,12 @@ const encodeRegistration = Schema.encodeEffect(
 );
 const encodeLiveActivity = Schema.encodeEffect(
   Schema.fromJsonString(SelfHostedRelayRegisterLiveActivityInput),
+);
+const decodeCrashReportResult = Schema.decodeEffect(
+  Schema.fromJsonString(SelfHostedRelayCrashReportResult),
+);
+const encodeCrashReports = Schema.encodeEffect(
+  Schema.fromJsonString(SelfHostedRelayCrashReportBatch),
 );
 
 const requestInit = (
@@ -188,6 +199,7 @@ const send = Effect.fn("SelfHostedRelayDevices.send")(
     if (!web || web.redirected) return yield* deviceError("unavailable");
     if (web.status === 401) return yield* deviceError("unauthorized");
     if (web.status === 403) return yield* deviceError("forbidden");
+    if (web.status === 400 || web.status === 413) return yield* deviceError("invalid-request");
     if (web.status === 404) {
       if (input.optional) return { account: prepared.account, value: null };
       return yield* deviceError("not-found");
@@ -274,6 +286,15 @@ export const registerLiveActivity = (
         updateToken: input.updateToken,
       }),
     decode: decodeLiveActivityResult,
+  }).pipe(Effect.map((result) => result?.value ?? null));
+
+/** `POST /devices/:deviceId/crash-reports`: null without a paired device account. */
+export const sendCrashReports = (reports: ReadonlyArray<SelfHostedRelayCrashReport>) =>
+  send({
+    method: "POST",
+    path: (deviceId) => `/devices/${encodeURIComponent(deviceId)}/crash-reports`,
+    body: (account) => encodeCrashReports({ version: 1, deviceId: account.deviceId, reports }),
+    decode: decodeCrashReportResult,
   }).pipe(Effect.map((result) => result?.value ?? null));
 
 /** `GET /activity`: the redacted aggregate this device may see, and its environments. */

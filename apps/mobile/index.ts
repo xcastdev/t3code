@@ -12,6 +12,7 @@ import { featureFlags } from "react-native-screens";
 import "./src/i18n/intl-polyfills";
 import App from "./src/App";
 import { selfHostedRelayRegistration } from "./src/features/agent-awareness/selfHostedRegistrationEntry";
+import { startCrashReports } from "./src/features/observability/crashReports";
 
 // Enables iOS FormSheet sizing for nested native stacks in non-fitToContents sheets.
 featureFlags.experiment.synchronousScreenUpdatesEnabled = true;
@@ -22,5 +23,6 @@ if (process.env.EXPO_PUBLIC_SHOWCASE === "1") {
 
 // Outside React so a push-started Live Activity hands its token over during a background launch.
 void selfHostedRelayRegistration.start();
+startCrashReports();
 
 registerRootComponent(App);

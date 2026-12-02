@@ -43,7 +43,7 @@ export class RelayStorageError extends Schema.TaggedError<RelayStorageError>()(
 const isStorageError = Schema.is(RelayStorageError);
 
 const applicationId = 0x5433524c;
-const schemaVersion = 7;
+const schemaVersion = 8;
 
 const identityRow = Schema.Struct({
   relayId: SelfHostedRelayId,
@@ -209,6 +209,19 @@ const lifecycleMigration = [
     CHECK (state <> 'finalized' OR archive_digest IS NOT NULL),
     CHECK (state NOT IN ('frozen', 'finalized', 'aborted', 'arrived') OR move_nonce IS NOT NULL)
   ) STRICT`,
+] as const;
+
+// No foreign key: a report outlives its device until pruned, and arrives before registration.
+const crashReportMigration = [
+  `CREATE TABLE relay_crash_reports (
+    device_id TEXT NOT NULL,
+    report_id TEXT NOT NULL,
+    received_at INTEGER NOT NULL,
+    report_json TEXT NOT NULL,
+    PRIMARY KEY (device_id, report_id)
+  ) STRICT`,
+  "CREATE INDEX relay_crash_reports_by_age ON relay_crash_reports (received_at)",
+  "CREATE INDEX relay_crash_reports_by_device ON relay_crash_reports (device_id, received_at)",
 ] as const;
 
 interface RelayLifecycle {
@@ -495,6 +508,7 @@ const initialize = Effect.fn("RelayStore.initialize")(function* (created: boolea
           version?.user_version !== 4 &&
           version?.user_version !== 5 &&
           version?.user_version !== 6 &&
+          version?.user_version !== 7 &&
           version?.user_version !== schemaVersion)
   ) {
     return yield* new RelayStorageError({ reason: "invalid-state" });
@@ -563,6 +577,9 @@ const initialize = Effect.fn("RelayStore.initialize")(function* (created: boolea
           yield* sql`ALTER TABLE relay_hook_policies
             ADD COLUMN parked INTEGER NOT NULL DEFAULT 0 CHECK (parked IN (0, 1))`;
         }
+      }
+      if (created || version!.user_version < 8) {
+        for (const statement of crashReportMigration) yield* sql.unsafe(statement);
       }
       if (created || version!.user_version < schemaVersion) {
         yield* sql.unsafe(`PRAGMA user_version = ${schemaVersion}`);

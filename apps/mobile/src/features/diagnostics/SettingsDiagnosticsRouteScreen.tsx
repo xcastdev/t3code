@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -15,8 +16,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
+import { I18nProvider } from "../../i18n/I18nProvider";
 import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "../../state/preferences";
-import { crashReportingAvailable, setCrashReportsEnabled } from "../observability/observe";
+import { selfHostedRelayAccount } from "../../state/selfHostedRelayAccount";
+import { setCrashReportsEnabled } from "../observability/crashReports";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { SettingsSection } from "../settings/components/SettingsSection";
@@ -101,7 +104,9 @@ export function SettingsDiagnosticsRouteScreen() {
         contentContainerClassName="gap-6 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
-        {crashReportingAvailable ? <CrashReportsSetting /> : null}
+        <I18nProvider>
+          <CrashReportsSetting />
+        </I18nProvider>
 
         <SettingsSection title="Startup crashes">
           {state.status === "loading" ? (
@@ -149,6 +154,9 @@ export function SettingsDiagnosticsRouteScreen() {
 }
 
 function CrashReportsSetting() {
+  const gt = useGT();
+  const paired =
+    useAtomValue(selfHostedRelayAccount.stateValueAtom).account?.deviceId !== undefined;
   const preferences = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomSet(updateMobilePreferencesAtom, { mode: "promiseExit" });
   // One change at a time, so a slow save never turns sending back on after a later opt-out.
@@ -178,19 +186,23 @@ function CrashReportsSetting() {
 
   return (
     <View className="gap-3">
-      <SettingsSection title="Crash reports">
+      <SettingsSection title={gt("Crash reports")}>
         <SettingsSwitchRow
           icon="tray.and.arrow.up"
-          label="Send crash reports"
-          disabled={!ready || saving}
-          value={enabled}
+          label={gt("Send crash reports")}
+          disabled={!ready || saving || !paired}
+          value={enabled && paired}
           onValueChange={change}
         />
       </SettingsSection>
       <Text className="px-2 text-sm leading-normal text-foreground-muted">
-        When the app crashes or hits an error, it sends the error message, the stack trace, the app
-        version, and the device model and OS version to the T3 Code team. Each launch also sends
-        startup timings. Reports carry a random ID for this install.
+        {paired
+          ? gt(
+              "When the app hits a JavaScript error, it sends the error message, the stack trace, the app version and the OS version to the self-hosted relay this device is paired with. Native crashes are not included.",
+            )
+          : gt(
+              "Crash reports go only to a self-hosted relay. Pair this device in Settings > Relay to send them. Native crashes are not included.",
+            )}
       </Text>
     </View>
   );

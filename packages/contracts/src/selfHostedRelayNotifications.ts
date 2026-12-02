@@ -87,6 +87,8 @@ export const SelfHostedRelayDiagnosticKind = Schema.Literals([
   "push.token_invalidated",
   // The relay's push config does not cover the device's app; written once per registration.
   "push.unsupported",
+  // A paired device uploaded crash reports; the reports themselves stay in their own table.
+  "crash_report.received",
 ]);
 export type SelfHostedRelayDiagnosticKind = typeof SelfHostedRelayDiagnosticKind.Type;
 

@@ -24,8 +24,8 @@ const environmentA = EnvironmentId.make("environment-a");
 const environmentB = EnvironmentId.make("environment-b");
 
 const dropPushTables =
-  "DROP TABLE relay_lifecycle; DROP TABLE relay_device_push; DROP TABLE relay_push_activities; DROP TABLE relay_push_android_cards;";
-// Older schemas predate the v7 lifecycle table, v6 push tables and v5 notification tables.
+  "DROP TABLE relay_crash_reports; DROP TABLE relay_lifecycle; DROP TABLE relay_device_push; DROP TABLE relay_push_activities; DROP TABLE relay_push_android_cards;";
+// Older schemas predate the v8 crash report table, v7 lifecycle table, v6 push tables and v5 notification tables.
 const dropNotificationTables = `${dropPushTables} DROP TABLE relay_external_destinations; DROP TABLE relay_notification_receipts; DROP TABLE relay_diagnostics;`;
 
 function writeRelayDb<A>(home: string, update: (db: NodeSqlite.DatabaseSync) => A): A {
@@ -67,6 +67,7 @@ it.effect("keeps an isolated FULL-sync writer and stable identity across scoped 
     try {
       const tables = reader.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all();
       assert.deepEqual(tables.map(({ name }) => name).sort(), [
+        "relay_crash_reports",
         "relay_device_push",
         "relay_devices",
         "relay_diagnostics",
@@ -153,7 +154,7 @@ it.effect("adds v5 notification tables to a v4 relay without disturbing its auth
 
     yield* Effect.gen(function* () {
       const relay = yield* RelayRuntime.RelayRuntime;
-      assert.equal((yield* relay.localStatus()).schemaVersion, 7);
+      assert.equal((yield* relay.localStatus()).schemaVersion, 8);
       assert.deepEqual(
         (yield* relay.status(owner.credential)).environments.map((e) => e.environmentId),
         [environmentA],
@@ -176,10 +177,11 @@ it.effect("adds v5 notification tables to a v4 relay without disturbing its auth
         "relay_diagnostics",
         "relay_device_push",
         "relay_push_activities",
+        "relay_crash_reports",
       ]) {
         assert.include(names, table);
       }
-      assert.equal(reader.prepare("PRAGMA user_version").get()?.user_version, 7);
+      assert.equal(reader.prepare("PRAGMA user_version").get()?.user_version, 8);
     });
   }),
 );
@@ -228,7 +230,7 @@ it.effect("upgrades a v5 relay to v6 push storage and keeps stored P3 registrati
 
     yield* Effect.gen(function* () {
       const relay = yield* RelayRuntime.RelayRuntime;
-      assert.equal((yield* relay.localStatus()).schemaVersion, 7);
+      assert.equal((yield* relay.localStatus()).schemaVersion, 8);
       const stored = yield* relay.getDeviceRegistration(device.credential, deviceId);
       assert.deepEqual(stored.preferences, {
         notificationsEnabled: true,
@@ -279,7 +281,7 @@ it.effect("upgrades a v5 relay to v6 push storage and keeps stored P3 registrati
         ),
         "fcm-secret-token",
       );
-      assert.equal(reader.prepare("PRAGMA user_version").get()?.user_version, 7);
+      assert.equal(reader.prepare("PRAGMA user_version").get()?.user_version, 8);
     });
   }),
 );

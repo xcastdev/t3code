@@ -7,6 +7,7 @@
     "./RelayAccess": "./src/RelayAccess.ts",
     "./RelayArchive": "./src/RelayArchive.ts",
     "./RelayActivity": "./src/RelayActivity.ts",
+    "./RelayCrashReports": "./src/RelayCrashReports.ts",
     "./RelayDiagnostics": "./src/RelayDiagnostics.ts",
     "./RelayDirectory": "./src/RelayDirectory.ts",
     "./RelayForwarding": "./src/RelayForwarding.ts",
