@@ -91,7 +91,7 @@ const otherTls = {
 const publisherPath = `/api/self-hosted-relay/v1/tunnel/publisher/${encodeURIComponent(environmentId)}`;
 const fingerprint = (cert: Buffer) => new NodeCrypto.X509Certificate(cert).fingerprint256;
 
-const fixture = Effect.fn("SelfHostedRelayIngressTest.fixture")(function* () {
+const fixture = Effect.fn("SelfHostedRelayIngressTest.fixture")(function* (behindProxy = false) {
   const fs = yield* FileSystem.FileSystem;
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-relay-adapter-" });
   const homeDirectory = `${directory}/relay`;
@@ -127,13 +127,15 @@ const fixture = Effect.fn("SelfHostedRelayIngressTest.fixture")(function* () {
     forwardingConfigPath,
     JSON.stringify({
       version: 1,
-      ingress: {
-        listen: { host, port: ingressPort },
-        certificates: [
-          { serverNames: ["localhost"], certPath: "relay.pem", keyPath: "key.pem" },
-          { serverNames: ["relay-push-test"], certPath: "other.pem", keyPath: "other-key.pem" },
-        ],
-      },
+      ingress: behindProxy
+        ? { listen: { host, port: ingressPort }, behindProxy }
+        : {
+            listen: { host, port: ingressPort },
+            certificates: [
+              { serverNames: ["localhost"], certPath: "relay.pem", keyPath: "key.pem" },
+              { serverNames: ["relay-push-test"], certPath: "other.pem", keyPath: "other-key.pem" },
+            ],
+          },
       control: {
         listen: { host, port: controlPort },
         origin: controlOrigin,
@@ -917,6 +919,110 @@ it.live(
       expect((yield* Effect.promise(() => fetch(`${direct}/direct`))).status).toBe(200);
       expect(seen).not.toContainEqual(expect.objectContaining({ url: "/pipeline-second" }));
     }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+const plainRequest = (
+  url: string,
+  options: NodeHttp.RequestOptions & { readonly body?: string } = {},
+) =>
+  new Promise<{ status: number | undefined; headers: NodeHttp.IncomingHttpHeaders; body: string }>(
+    (resolve, reject) => {
+      const request = NodeHttp.request(`http://${new URL(url).host}`, options);
+      request.on("error", reject);
+      request.on("response", (response) => {
+        let body = "";
+        response.setEncoding("utf8");
+        response.on("data", (chunk: string) => (body += chunk));
+        response.on("end", () =>
+          resolve({ status: response.statusCode, headers: response.headers, body }),
+        );
+      });
+      request.end(options.body);
+    },
+  );
+
+it.live.each([
+  ["its own TLS listener", false],
+  ["a TLS-terminating proxy", true],
+] as const)("forwards guest-link requests without a relay grant behind %s", ([, behindProxy]) =>
+  Effect.gen(function* () {
+    const config = yield* fixture(behindProxy);
+    config.provision();
+    const app = yield* startApplication(config);
+    const seen: Array<{ method?: string; url?: string; relay?: string; cookie?: string }> = [];
+    const destination = NodeHttp.createServer((request, response) => {
+      seen.push({
+        ...(request.method === undefined ? {} : { method: request.method }),
+        ...(request.url === undefined ? {} : { url: request.url }),
+        ...(request.headers["proxy-authorization"] === undefined
+          ? {}
+          : { relay: request.headers["proxy-authorization"] }),
+        ...(request.headers.cookie === undefined ? {} : { cookie: request.headers.cookie }),
+      });
+      response
+        .writeHead(200, { "set-cookie": "t3_guest_share=session; Path=/api/guest" })
+        .end("destination");
+    });
+    yield* startConnector(config, app, destination);
+
+    const authority = new URL(config.publicOrigin).host;
+    const send = behindProxy ? plainRequest : proofRequest;
+    const request = (method: string, path: string, headers: NodeHttp.OutgoingHttpHeaders = {}) =>
+      Effect.promise(() =>
+        send(config.ingress, { method, path, headers: { host: authority, ...headers } }),
+      );
+
+    const guest: ReadonlyArray<readonly [string, string]> = [
+      ["GET", "/guest"],
+      ["GET", "/assets/index-AbCd1234.js"],
+      ["HEAD", "/favicon.ico"],
+      ["GET", "/api/guest/stream?share=abc"],
+      ["POST", "/api/guest/redeem"],
+    ];
+    for (const [method, path] of guest) {
+      const response = yield* request(method, path, { cookie: "t3_guest_abc=token" });
+      expect(response.status).toBe(200);
+      expect(response.headers["set-cookie"]).toEqual(["t3_guest_share=session; Path=/api/guest"]);
+    }
+    expect(seen).toEqual(
+      guest.map(([method, url]) => ({ method, url, cookie: "t3_guest_abc=token" })),
+    );
+
+    for (const [method, path] of [
+      ["GET", "/"],
+      ["POST", "/guest"],
+      ["GET", "/api/orchestration"],
+      ["GET", "/api/guest/../../ws"],
+      ["GET", "/api/guest/%2e%2e/ws"],
+      ["GET", "/assets//index.js"],
+      ["DELETE", "/api/guest/messages"],
+    ] as const) {
+      expect((yield* request(method, path)).status).toBe(401);
+    }
+    expect((yield* request("GET", "/guest", { host: "unconfigured.example" })).status).toBe(421);
+    expect(seen).toHaveLength(guest.length);
+
+    const setForwarding = (enabled: boolean) =>
+      Effect.promise(() =>
+        fetch(
+          `${app.management}/api/self-hosted-relay/v1/environments/${encodeURIComponent(environmentId)}/forwarding`,
+          {
+            method: "PUT",
+            headers: {
+              authorization: `Bearer ${config.owner}`,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({ version: 1, environmentId, enabled }),
+          },
+        ),
+      );
+    expect((yield* setForwarding(false)).status).toBe(204);
+    expect((yield* request("GET", "/guest")).status).toBe(403);
+    expect((yield* setForwarding(true)).status).toBe(204);
+    expect((yield* request("GET", "/guest")).status).toBe(200);
+    expect((yield* Effect.promise(() => revoke(app.management, config.owner))).status).toBe(204);
+    expect((yield* request("GET", "/guest")).status).toBe(410);
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.live("tombstones aliases on a loopback-only revoke and rejects a restored P3 publisher", () =>

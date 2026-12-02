@@ -513,7 +513,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: "Guest links",
     to: "/settings/labs",
     scope: "environment",
-    searchTerms: ["beta share guest invite link teammate watch public address"],
+    searchTerms: ["beta share guest invite link teammate watch public address relay domain"],
   },
   {
     id: "linked-environments-beta",

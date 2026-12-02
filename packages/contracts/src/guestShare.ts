@@ -67,7 +67,8 @@ export type GuestShareCreateResult = typeof GuestShareCreateResult.Type;
 const GUEST_SHARE_CREATE_MESSAGES = {
   disabled: "Guest links are off. Turn them on in Settings > Labs.",
   // The reason keeps its T3 Connect-era name for wire compatibility.
-  connect_unavailable: "Guest links need a public address for this machine.",
+  connect_unavailable:
+    "Guest links need a public address. Pair this machine with a relay that has a public domain.",
   thread_unavailable: "This thread cannot be shared.",
   read_failed: "Failed to read the shared thread.",
   changed: "The guest link changed while it was being created.",
@@ -117,6 +118,8 @@ export const GuestSubmitRequest = Schema.Struct({
 });
 export type GuestSubmitRequest = typeof GuestSubmitRequest.Type;
 
+/** The page a guest link opens: `<host>/guest#<invite>`. */
+export const GUEST_PAGE_PATH = "/guest";
 export const GUEST_ROUTE_PREFIX = "/api/guest";
 /** The guest page and guest routes name the share they mean with this query parameter. */
 export const GUEST_SHARE_PARAM = "share";

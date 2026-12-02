@@ -247,6 +247,13 @@ export class RelayRuntime extends Context.Service<
       credential: string,
       operation: LiveOperation,
     ) => Effect.Effect<AbortSignal, OperationError, Scope.Scope>;
+    /**
+     * Admits an anonymous guest-link exchange to an enrolled environment while its forwarding is
+     * on. The environment checks the guest credential.
+     */
+    readonly authorizeGuest: (
+      environmentId: EnvironmentId,
+    ) => Effect.Effect<AbortSignal, OperationError, Scope.Scope>;
   }
 >()("@t3tools/relay-core/RelayRuntime") {}
 
@@ -316,7 +323,7 @@ interface EnvironmentRow {
 }
 
 interface LiveStream {
-  readonly grantId: SelfHostedRelayGrantId;
+  readonly grantId: SelfHostedRelayGrantId | null;
   readonly environmentId: EnvironmentId;
   readonly kind: LiveOperation["kind"];
 }
@@ -784,7 +791,7 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
 
   const abortGrants = (rows: ReadonlyArray<{ readonly grant_id: SelfHostedRelayGrantId }>) => {
     const revoked = new Set(rows.map((row) => row.grant_id));
-    abortStreams((stream) => revoked.has(stream.grantId));
+    abortStreams((stream) => stream.grantId !== null && revoked.has(stream.grantId));
     bumpAccess();
   };
 
@@ -1442,6 +1449,37 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
     );
   });
 
+  const admitStream = Effect.fnUntraced(function* <E extends OperationError>(
+    operation: LiveOperation,
+    principal: Effect.Effect<{ readonly grantId: SelfHostedRelayGrantId | null }, E | SqlError>,
+  ) {
+    // @effect-diagnostics-next-line abortControllerInEffect:off -- Durable revocation may end the resource before its caller scope closes.
+    const controller = new AbortController();
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        streams.delete(controller);
+        controller.abort();
+      }),
+    );
+    yield* transaction(
+      Effect.gen(function* () {
+        const { grantId } = yield* principal;
+        const [row] = yield* sql<EnvironmentRow>`
+          SELECT * FROM relay_environments WHERE environment_id = ${operation.environmentId}`;
+        if (!row || controller.signal.aborted) return yield* new RelayAccessDeniedError();
+        if (operation.kind === "forward" && (yield* readEnvironment(row)).forwardingDisabled) {
+          return yield* new RelayAccessDeniedError();
+        }
+        return { grantId, environmentId: operation.environmentId, kind: operation.kind };
+      }),
+      (stream) => {
+        if (!closed && !controller.signal.aborted) streams.set(controller, stream);
+        else controller.abort();
+      },
+    );
+    return controller.signal;
+  });
+
   const authorizeLive = Effect.fn("RelayRuntime.authorizeLive")(function* (
     credential: string,
     operation: LiveOperation,
@@ -1453,36 +1491,23 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
     ) {
       return yield* new RelayInputError();
     }
-    // @effect-diagnostics-next-line abortControllerInEffect:off -- Durable revocation may end the resource before its caller scope closes.
-    const controller = new AbortController();
-    yield* Effect.addFinalizer(() =>
-      Effect.sync(() => {
-        streams.delete(controller);
-        controller.abort();
-      }),
-    );
-    yield* transaction(
+    return yield* admitStream(
+      operation,
       Effect.gen(function* () {
         const principal = yield* principalFor(credential);
         yield* requireAccess(principal, operation);
-        const [row] = yield* sql<EnvironmentRow>`
-          SELECT * FROM relay_environments WHERE environment_id = ${operation.environmentId}`;
-        if (!row || controller.signal.aborted) return yield* new RelayAccessDeniedError();
-        if (operation.kind === "forward" && (yield* readEnvironment(row)).forwardingDisabled) {
-          return yield* new RelayAccessDeniedError();
-        }
-        return {
-          grantId: principal.grant.grantId,
-          environmentId: operation.environmentId,
-          kind: operation.kind,
-        };
+        return { grantId: principal.grant.grantId };
       }),
-      (stream) => {
-        if (!closed && !controller.signal.aborted) streams.set(controller, stream);
-        else controller.abort();
-      },
     );
-    return controller.signal;
+  });
+
+  const authorizeGuest = Effect.fn("RelayRuntime.authorizeGuest")(function* (
+    environmentId: EnvironmentId,
+  ) {
+    return yield* admitStream(
+      { kind: "forward", environmentId },
+      Effect.succeed({ grantId: null }),
+    );
   });
 
   const pushTargets = Effect.fn("RelayRuntime.pushTargets")(function* () {
@@ -1787,6 +1812,7 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
     setDeviceEntitlement,
     revokeDevice,
     authorizeLive,
+    authorizeGuest,
     setHookPolicy,
     getHookPolicy,
     authorizeHook,

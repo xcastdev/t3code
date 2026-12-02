@@ -55,6 +55,21 @@ const identity = Schema.Trimmed.check(
   Schema.makeFilter((value) => !/[\p{Cc}\p{Cs}]/u.test(value)),
 ).pipe(Schema.decodeTo(EnvironmentId));
 const Listen = Schema.Struct({ host, port });
+const privateNetworks = new NodeNet.BlockList();
+privateNetworks.addSubnet("127.0.0.0", 8);
+privateNetworks.addSubnet("10.0.0.0", 8);
+privateNetworks.addSubnet("172.16.0.0", 12);
+privateNetworks.addSubnet("192.168.0.0", 16);
+privateNetworks.addSubnet("100.64.0.0", 10);
+privateNetworks.addAddress("::1", "ipv6");
+privateNetworks.addSubnet("fc00::", 7, "ipv6");
+/** Plain HTTP for a TLS-terminating proxy stays on loopback or a private network. */
+const PrivateListen = Listen.check(
+  Schema.makeFilter(({ host }) => {
+    const family = NodeNet.isIP(host);
+    return family !== 0 && privateNetworks.check(host, family === 4 ? "ipv4" : "ipv6");
+  }),
+);
 const pemPaths = { certPath: filePath, keyPath: filePath };
 const IngressCertificate = Schema.Struct({
   serverNames: Schema.Array(dnsName).check(Schema.isMinLength(1), Schema.isMaxLength(MAX_BINDINGS)),
@@ -76,13 +91,16 @@ const Binding = Schema.Struct({
 const decodeForwarding = Schema.decodeUnknownSync(
   Schema.Struct({
     version: Schema.Literal(1),
-    ingress: Schema.Struct({
-      listen: Listen,
-      certificates: Schema.Array(IngressCertificate).check(
-        Schema.isMinLength(1),
-        Schema.isMaxLength(MAX_BINDINGS),
-      ),
-    }),
+    ingress: Schema.Union([
+      Schema.Struct({
+        listen: Listen,
+        certificates: Schema.Array(IngressCertificate).check(
+          Schema.isMinLength(1),
+          Schema.isMaxLength(MAX_BINDINGS),
+        ),
+      }),
+      Schema.Struct({ listen: PrivateListen, behindProxy: Schema.Literal(true) }),
+    ]),
     control: Schema.Struct({ listen: Listen, origin: dnsOrigin, ...pemPaths }),
     hookIngress: Schema.optionalKey(
       Schema.Struct({ listen: Listen, origin: dnsOrigin, ...pemPaths, signingKeyPath: filePath }),
@@ -139,10 +157,12 @@ interface PemPair {
 }
 
 export interface SelfHostedRelayForwardingConfig {
-  readonly ingress: {
-    readonly listen: SelfHostedRelayListen;
-    readonly certificates: ReadonlyArray<PemPair & { readonly serverNames: readonly string[] }>;
-  };
+  readonly ingress:
+    | {
+        readonly listen: SelfHostedRelayListen;
+        readonly certificates: ReadonlyArray<PemPair & { readonly serverNames: readonly string[] }>;
+      }
+    | { readonly listen: SelfHostedRelayListen; readonly behindProxy: true };
   readonly control: PemPair & {
     readonly listen: SelfHostedRelayListen;
     readonly origin: string;
@@ -362,7 +382,8 @@ function listenerConflict(left: SelfHostedRelayListen, right: SelfHostedRelayLis
 
 function validateForwarding(config: ReturnType<typeof decodeForwarding>): void {
   const { ingress, control, bindings, hookIngress, management } = config;
-  const names = ingress.certificates.flatMap(({ serverNames }) => serverNames);
+  const names =
+    "certificates" in ingress ? ingress.certificates.flatMap(({ serverNames }) => serverNames) : [];
   const listen = [
     ingress.listen,
     control.listen,
@@ -398,8 +419,8 @@ function validateForwarding(config: ReturnType<typeof decodeForwarding>): void {
       const origin = new URL(publicOrigin);
       return (
         publicOrigin === control.origin ||
-        originPort(origin) !== ingress.listen.port ||
-        !names.includes(origin.hostname)
+        (!("behindProxy" in ingress) &&
+          (originPort(origin) !== ingress.listen.port || !names.includes(origin.hostname)))
       );
     })
   ) {
@@ -429,13 +450,20 @@ export const loadSelfHostedRelayForwardingConfig = Effect.fn(
     catch: () => new SelfHostedRelayConfigError(),
   });
 
-  const certificates = yield* Effect.forEach(
-    config.ingress.certificates,
-    ({ serverNames, certPath, keyPath }) =>
-      readPair(resolve(certPath), resolve(keyPath), serverNames).pipe(
-        Effect.map((pair) => ({ ...pair, serverNames })),
-      ),
-  );
+  const behindProxy = "behindProxy" in config.ingress;
+  const ingress: SelfHostedRelayForwardingConfig["ingress"] =
+    "certificates" in config.ingress
+      ? {
+          listen: config.ingress.listen,
+          certificates: yield* Effect.forEach(
+            config.ingress.certificates,
+            ({ serverNames, certPath, keyPath }) =>
+              readPair(resolve(certPath), resolve(keyPath), serverNames).pipe(
+                Effect.map((pair) => ({ ...pair, serverNames })),
+              ),
+          ),
+        }
+      : { listen: config.ingress.listen, behindProxy: true };
   const { control } = config;
   const controlPair = yield* readPair(resolve(control.certPath), resolve(control.keyPath), [
     new URL(control.origin).hostname,
@@ -453,6 +481,7 @@ export const loadSelfHostedRelayForwardingConfig = Effect.fn(
         environmentFingerprint: binding.environmentFingerprint.toUpperCase(),
         tunnelTls: { ...pair, ca },
         listen: binding.tunnelListen,
+        ...(behindProxy ? { behindProxy } : {}),
       } satisfies RelayForwardingBinding;
     }),
   );
@@ -482,7 +511,7 @@ export const loadSelfHostedRelayForwardingConfig = Effect.fn(
           origin: managementConfig.origin,
         };
   return {
-    ingress: { listen: config.ingress.listen, certificates },
+    ingress,
     control: { ...controlPair, listen: control.listen, origin: control.origin },
     bindings,
     ...(hookIngress === undefined ? {} : { hookIngress }),

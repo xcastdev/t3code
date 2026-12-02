@@ -7,9 +7,11 @@ until you send or dismiss it.
 ## Share a thread
 
 Guest links are a beta. Turn on **Settings → Labs → Guest links** for the machine that runs the
-thread. A link points at a public address for that machine. T3 Code has no way to set one since
-T3 Connect was removed, so **Share with guest** currently reports that guest links need a public
-address for this machine. The machine must stay online while the guest uses it.
+thread. A link opens on the public domain of the [self-hosted relay](./self-hosted-relay.md#guest-links)
+that machine is paired with, so pair it with a relay whose binding has a public domain, for example
+one behind Cloudflare Tunnel. Without one, **Share with guest** reports that guest links need a
+public address. The machine must stay online while the guest uses it, and a link stops working if
+the machine moves to a different relay domain.
 While the setting is off, every guest link on that machine stops working; links that have not
 expired work again when you turn it back on.
 

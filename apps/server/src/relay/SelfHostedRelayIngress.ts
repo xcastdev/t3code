@@ -24,6 +24,7 @@ import {
   type RelayHostedTicketResponse,
 } from "@t3tools/contracts/selfHostedRelayHosted";
 import {
+  isGuestLinkRequest,
   RelayForwarding,
   type RelayForwardingBinding,
   type RelayForwardingExchange,
@@ -58,7 +59,7 @@ export const http1Options = {
 };
 
 export const listenHttps = Effect.fn("SelfHostedRelay.listenHttps")(function* (
-  server: NodeHttps.Server,
+  server: NodeHttps.Server | NodeHttp.Server,
   listen: SelfHostedRelayListen,
 ) {
   server.maxHeadersCount = 0;
@@ -95,12 +96,13 @@ function tlsServerName(request: NodeHttp.IncomingMessage): string | undefined {
 export function authorityStatus(
   request: NodeHttp.IncomingMessage,
   origin: URL,
+  behindProxy = false,
 ): 400 | 421 | undefined {
   // Match P1's origin-form and authority checks before looking at any admission state.
   if (request.httpVersion !== "1.1" || !/^\/(?!\/)[^\\#]*$/u.test(request.url ?? "")) return 400;
   const hosts = request.headersDistinct.host;
   if (
-    tlsServerName(request) !== origin.hostname ||
+    (!behindProxy && tlsServerName(request) !== origin.hostname) ||
     hosts?.length !== 1 ||
     hosts[0]?.toLowerCase() !== origin.host
   ) {
@@ -510,11 +512,20 @@ export const start = Effect.fn("SelfHostedRelayIngress.start")(function* (
   const browser = yield* SelfHostedRelayBrowserAdmission;
   const scope = yield* Effect.scope;
   const run = Effect.runForkWith(yield* Effect.context<never>());
+  const behindProxy = "behindProxy" in config;
+  // Behind a proxy only the Host header names the origin; it must match a configured one exactly.
   const byName = new Map(
-    bindings.map((binding) => [new URL(binding.publicOrigin).hostname, binding]),
+    bindings.map((binding) => {
+      const origin = new URL(binding.publicOrigin);
+      return [behindProxy ? origin.host : origin.hostname, binding];
+    }),
   );
   const server = yield* Effect.try({
     try: () => {
+      if (!("certificates" in config)) {
+        const { ALPNProtocols: _alpn, handshakeTimeout: _handshake, ...options } = http1Options;
+        return NodeHttp.createServer(options);
+      }
       const contexts = new Map<string, NodeTls.SecureContext>();
       for (const certificate of config.certificates) {
         const context = NodeTls.createSecureContext(certificate);
@@ -550,14 +561,16 @@ export const start = Effect.fn("SelfHostedRelayIngress.start")(function* (
   const dispatch = (exchange: RelayForwardingExchange, unsupported?: number) => {
     if (!begin(exchange)) return;
     const { request } = exchange;
-    const serverName = tlsServerName(request);
-    const binding = byName.get(serverName ?? "");
     const authority = request.headers.host?.toLowerCase();
+    const binding = byName.get((behindProxy ? authority : tlsServerName(request)) ?? "");
     const origin = URL.parse(binding?.publicOrigin ?? `https://${authority ?? ""}`);
-    if (origin === null || Number(origin.port || 443) !== config.listen.port) {
+    if (
+      origin === null ||
+      (behindProxy ? binding === undefined : Number(origin.port || 443) !== config.listen.port)
+    ) {
       return sendStatus(exchange, 421);
     }
-    const invalid = authorityStatus(request, origin);
+    const invalid = authorityStatus(request, origin, behindProxy);
     if (invalid !== undefined) return sendStatus(exchange, invalid);
     if (unsupported !== undefined) return sendStatus(exchange, unsupported);
     if (binding === undefined) return sendStatus(exchange, 404);
@@ -778,7 +791,9 @@ export const start = Effect.fn("SelfHostedRelayIngress.start")(function* (
           return reject(403);
       }
     }
-    const credential = handle ?? bearerHeader(request, "proxy-authorization");
+    // A guest has no relay grant; the environment checks the guest link itself.
+    const guest = handle === undefined && !proxy && isGuestLinkRequest(request.method, request.url);
+    const credential = guest ? undefined : (handle ?? bearerHeader(request, "proxy-authorization"));
     if (typeof credential === "number") return reject(credential);
     const audience = hosted === undefined ? alias : { ...alias, clientOrigin: hosted.clientOrigin };
 
@@ -787,6 +802,12 @@ export const start = Effect.fn("SelfHostedRelayIngress.start")(function* (
     request.socket.once("close", disconnected);
     run(
       Effect.gen(function* () {
+        if (credential === undefined) {
+          return yield* forwarding.forwardGuest(binding.environmentId, {
+            ...exchange,
+            signal: cancel.signal,
+          });
+        }
         const admission =
           handle === undefined
             ? { credential, signal: undefined }

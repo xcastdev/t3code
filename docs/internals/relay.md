@@ -23,6 +23,18 @@ delegation cannot widen a relay grant. The embedded relay bootstraps its owner
 into the hosting environment once, so that link cannot be unlinked while the
 relay runs there.
 
+Guest links are the one exception to needing a relay grant. The ingress
+forwards a fixed allowlist (`isGuestLinkRequest` in
+[RelayForwarding](../../packages/relay-core/src/RelayForwarding.ts): the guest
+page, static web files and `/api/guest/*`) with no relay credential, still
+subject to the origin's admission and the environment's forwarding switch.
+Widening that list exposes environment routes to anyone who can reach the
+origin.
+
+An ingress behind a TLS-terminating proxy trusts the `Host` header in place of
+SNI, so it only listens on loopback or private addresses, and the relay never
+reads `X-Forwarded-*`.
+
 ## Learned routes do not borrow credentials until verified
 
 A directory entry or advertised address is a candidate, not an identity. A

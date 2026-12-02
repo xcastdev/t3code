@@ -172,6 +172,68 @@ certificate does not make the relay reachable from the internet; a hosted
 assistant or a webhook sender outside your tailnet needs a public DNS name and
 certificate.
 
+### Behind Cloudflare Tunnel or a reverse proxy
+
+The `ingress` listener can sit behind a proxy that terminates TLS for your
+public domain. Replace its `certificates` with `"behindProxy": true` and give it
+a loopback or private address:
+
+```json
+"ingress": {
+  "listen": { "host": "127.0.0.1", "port": 8481 },
+  "behindProxy": true
+}
+```
+
+The relay then speaks plain HTTP on that address and serves only the public
+origins in `bindings`, matched exactly against the request's `Host` header.
+Proxies must pass the original `Host` through. The relay ignores
+`X-Forwarded-*` headers. A binding's `publicOrigin` no longer has to use the
+listener's port, so `https://laptop.relay.example.com` works. The `control`,
+`management` and `hookIngress` listeners keep their own TLS: environments pin
+the control certificate and open their tunnel with mutual TLS, so they must
+reach those listeners directly, for example over your tailnet.
+
+With Cloudflare Tunnel, route the hostname to the listener in the `cloudflared`
+config:
+
+```yaml
+ingress:
+  - hostname: laptop.relay.example.com
+    service: http://127.0.0.1:8481
+  - service: http_status:404
+```
+
+With Caddy, which keeps `Host` by default:
+
+```
+laptop.relay.example.com {
+	reverse_proxy 127.0.0.1:8481
+}
+```
+
+With nginx, pass `Host`, allow WebSocket upgrades, and turn off buffering so
+guest pages stream:
+
+```nginx
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+location / {
+    proxy_pass http://127.0.0.1:8481;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_buffering off;
+}
+```
+
+Anyone who can reach the plain listener can send it requests, so keep it on
+loopback or a network only the proxy uses.
+
 ## Pair devices, clients and environments
 
 In **Settings → Relay → Relay access**, choose **Issue a pairing**, pick who it
@@ -196,6 +258,17 @@ direct session to an environment keeps working until you revoke it there.
 A browser keeps its relay account only on an HTTPS page, so use the desktop app
 or open T3 Code over HTTPS.
 
+## Guest links
+
+An environment with a connector manifest makes its [guest links](./guest-links.md)
+on its `publicOrigin`. The relay forwards a guest's page and guest requests to
+that environment without a relay grant; the environment checks the link itself.
+Everything else on the origin still needs a relay grant. For guests outside your
+network, give the binding a public domain, for example
+[behind Cloudflare Tunnel](#behind-cloudflare-tunnel-or-a-reverse-proxy).
+**Forwarding** off in **Settings → Relay → Enrolled environments** stops guest
+links too.
+
 ## Push notifications on phones
 
 The relay sends iOS and Android push itself; no hosted service is involved. It
@@ -210,6 +283,16 @@ need a build of the app made with your team and package IDs. See
 manifest format and build inputs. A free Personal Team build pairs and connects
 through the relay but cannot receive push or Live Activities. To choose what a
 phone gets, see [mobile notifications](./mobile-notifications.md).
+
+## Crash reports from phones
+
+A phone paired as a device sends its JavaScript errors to this relay: the error
+message, stack trace, app version and OS version. The relay keeps the newest
+200 reports for 30 days in its own database and lists each upload as
+`crash_report.received` in **Relay history**. Nothing goes to the T3 Code team,
+and native crashes are not captured. To stop sending, turn off **Send crash
+reports** in the app's **Settings → Diagnostics**; unpairing the phone stops it
+too.
 
 ## Public webhooks
 

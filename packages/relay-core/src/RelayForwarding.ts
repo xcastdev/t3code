@@ -3,7 +3,7 @@ import * as NodeEvents from "node:events";
 import type * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
 import type * as NodeStream from "node:stream";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { GUEST_PAGE_PATH, GUEST_ROUTE_PREFIX, type EnvironmentId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
@@ -34,6 +34,7 @@ export interface RelayForwardingBinding {
   readonly tunnelTls: EdgeOptions["tunnelTls"];
   readonly listen: { readonly host: string; readonly port: number };
   readonly admission?: EdgeOptions["admission"];
+  readonly behindProxy?: boolean;
 }
 
 export type RelayForwardingExchange = {
@@ -49,6 +50,27 @@ interface PublisherLease {
   readonly signal: AbortSignal;
   readonly address: NodeNet.AddressInfo;
   readonly ready: Effect.Effect<void, RelayForwardingUnavailableError>;
+}
+
+const guestSegments = /^(?:\/[\w.~-]+)+$/u;
+const rootFile = /^\/[\w-]+(?:\.[\w-]+)+$/u;
+
+/**
+ * What a guest link's page needs without a relay grant: the page, the web app's static files, and
+ * the guest routes, which check the guest's own credential.
+ */
+export function isGuestLinkRequest(method: string | undefined, target: string | undefined) {
+  const path = target?.split("?", 1)[0] ?? "";
+  if (!guestSegments.test(path) || path.split("/").some((part) => part === "." || part === "..")) {
+    return false;
+  }
+  if (path.startsWith(`${GUEST_ROUTE_PREFIX}/`)) {
+    return method === "GET" || method === "HEAD" || method === "POST";
+  }
+  return (
+    (method === "GET" || method === "HEAD") &&
+    (path === GUEST_PAGE_PATH || path.startsWith("/assets/") || rootFile.test(path))
+  );
 }
 
 export class RelayForwardingUnavailableError extends Schema.TaggedError<
@@ -67,6 +89,11 @@ export class RelayForwarding extends Context.Service<
     ) => Effect.Effect<PublisherLease, RuntimeError | RelayForwardingUnavailableError, Scope.Scope>;
     readonly forward: (
       credential: string,
+      environmentId: EnvironmentId,
+      exchange: RelayForwardingExchange,
+    ) => Effect.Effect<void, RuntimeError | RelayForwardingUnavailableError>;
+    /** Forwards a guest-link request (see `isGuestLinkRequest`) with no relay credential. */
+    readonly forwardGuest: (
       environmentId: EnvironmentId,
       exchange: RelayForwardingExchange,
     ) => Effect.Effect<void, RuntimeError | RelayForwardingUnavailableError>;
@@ -189,6 +216,7 @@ const make = Effect.fn("RelayForwarding.make")(function* (
                 environmentFingerprint: binding.environmentFingerprint,
                 tunnelTls: binding.tunnelTls,
                 admission: () => bindingAdmission(binding),
+                ...(binding.behindProxy ? { behindProxy: true } : {}),
               }),
             catch: () => new RelayForwardingUnavailableError({ reason: "listener" }),
           });
@@ -261,14 +289,14 @@ const make = Effect.fn("RelayForwarding.make")(function* (
     );
   });
 
-  const forward = Effect.fn("RelayForwarding.forward")(function* (
-    credential: string,
+  const forwardWith = Effect.fnUntraced(function* (
+    authorize: Effect.Effect<AbortSignal, RuntimeError, Scope.Scope>,
     environmentId: EnvironmentId,
     exchange: RelayForwardingExchange,
   ) {
     const downstream = exchange.kind === "upgrade" ? exchange.socket : exchange.response;
     const attempt = Effect.gen(function* () {
-      const grant = yield* runtime.authorizeLive(credential, { kind: "forward", environmentId });
+      const grant = yield* authorize;
       const publisher = publishers.get(environmentId);
       const binding = byEnvironment.get(environmentId);
       if (
@@ -310,6 +338,32 @@ const make = Effect.fn("RelayForwarding.make")(function* (
     yield* run.pipe(Effect.onInterrupt(() => Effect.sync(() => downstream.destroy())));
   }, Effect.scoped);
 
+  const forward = Effect.fn("RelayForwarding.forward")(function* (
+    credential: string,
+    environmentId: EnvironmentId,
+    exchange: RelayForwardingExchange,
+  ) {
+    yield* forwardWith(
+      runtime.authorizeLive(credential, { kind: "forward", environmentId }),
+      environmentId,
+      exchange,
+    );
+  });
+
+  const forwardGuest = Effect.fn("RelayForwarding.forwardGuest")(function* (
+    environmentId: EnvironmentId,
+    exchange: RelayForwardingExchange,
+  ) {
+    if (
+      exchange.kind === "upgrade" ||
+      exchange.hosted !== undefined ||
+      !isGuestLinkRequest(exchange.request.method, exchange.request.url)
+    ) {
+      return yield* new RelayAccessDeniedError();
+    }
+    yield* forwardWith(runtime.authorizeGuest(environmentId), environmentId, exchange);
+  });
+
   const deliverHook = Effect.fn("RelayForwarding.deliverHook")(function* (
     environmentId: EnvironmentId,
     request: RelayTunnelHookRequest,
@@ -335,7 +389,7 @@ const make = Effect.fn("RelayForwarding.make")(function* (
     return reply.value;
   });
 
-  return RelayForwarding.of({ openPublisher, forward, deliverHook });
+  return RelayForwarding.of({ openPublisher, forward, forwardGuest, deliverHook });
 });
 
 export const layer = (bindings: ReadonlyArray<RelayForwardingBinding>) =>

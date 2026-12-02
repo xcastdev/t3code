@@ -12,6 +12,7 @@ import {
   type ThreadGuestShare,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+import { Link } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { CheckIcon, CopyIcon, UserIcon } from "lucide-react";
 import { useState } from "react";
@@ -66,7 +67,7 @@ type CreateState =
   | { readonly status: "idle" }
   | { readonly status: "creating" }
   | { readonly status: "created"; readonly url: string }
-  | { readonly status: "failed"; readonly message: string };
+  | { readonly status: "failed"; readonly message: string; readonly needsRelay?: boolean };
 
 function GuestShareDialog({
   threadRef,
@@ -101,14 +102,19 @@ function GuestShareDialog({
       return;
     }
     const error = squashAtomCommandFailure(result);
+    if (isGuestShareCreateError(error) && error.reason === "connect_unavailable") {
+      setState({
+        status: "failed",
+        message: gt(
+          "Guest links need a public address. Pair this machine with a relay that has a public domain.",
+        ),
+        needsRelay: true,
+      });
+      return;
+    }
     setState({
       status: "failed",
-      message:
-        isGuestShareCreateError(error) && error.reason === "connect_unavailable"
-          ? gt("Guest links need a public address for this machine.")
-          : error instanceof Error
-            ? error.message
-            : "Could not create a guest link.",
+      message: error instanceof Error ? error.message : "Could not create a guest link.",
     });
   };
 
@@ -151,6 +157,18 @@ function GuestShareDialog({
           {state.status === "failed" ? (
             <p role="alert" className="text-destructive text-xs">
               {state.message}
+              {state.needsRelay ? (
+                <>
+                  {" "}
+                  <Link
+                    to="/settings/relay"
+                    className="underline underline-offset-2"
+                    onClick={onClose}
+                  >
+                    {gt("Relay settings")}
+                  </Link>
+                </>
+              ) : null}
             </p>
           ) : null}
         </DialogPanel>

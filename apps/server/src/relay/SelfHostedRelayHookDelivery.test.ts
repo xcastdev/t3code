@@ -34,6 +34,7 @@ it.effect.each([
         Effect.provideService(Forwarding.RelayForwarding, {
           openPublisher: () => Effect.die("unexpected publisher"),
           forward: () => Effect.die("unexpected forward"),
+          forwardGuest: () => Effect.die("unexpected forward"),
           deliverHook: () =>
             Effect.fail(new Forwarding.RelayForwardingUnavailableError({ reason })),
         }),

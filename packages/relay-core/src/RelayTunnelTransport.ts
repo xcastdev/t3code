@@ -329,6 +329,8 @@ export function makeStaticRelayEdge(options: {
   readonly canonicalOrigin: string;
   readonly admission: () => Admission;
   readonly admissionBrowserOrigins?: ReadonlySet<string>;
+  /** A proxy in front of the ingress terminated TLS, so only the Host header names the origin. */
+  readonly behindProxy?: boolean;
   readonly onSlotAvailable?: (available: number) => void;
   readonly limits?:
     | {
@@ -430,8 +432,8 @@ export function makeStaticRelayEdge(options: {
     const socket = request.socket;
     const servername = Reflect.get(socket, "servername");
     if (
-      !(socket instanceof NodeTls.TLSSocket) ||
-      servername !== external.hostname ||
+      (!options.behindProxy &&
+        (!(socket instanceof NodeTls.TLSSocket) || servername !== external.hostname)) ||
       request.headers.host?.toLowerCase() !== external.host ||
       countHostHeaders(request) !== 1
     ) {

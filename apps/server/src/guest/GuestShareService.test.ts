@@ -305,6 +305,9 @@ it.effect("refuses guest requests once the link's host is no longer served", () 
     const { id: shareId } = (yield* Orchestrator.OrchestratorV2.use((orchestrator) =>
       orchestrator.getThreadRecords(threadId, []),
     )).thread.guestShare!;
+    // The relay now serves a different public origin, as after a connector manifest change.
+    yield* Ref.set(hostname, "laptop.relay.test");
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(guestShares.check(session))));
     yield* Ref.set(hostname, null);
     const submitted = yield* Effect.exit(
       guestShares.submit(session, { shareId, text: "Hello" }, []),

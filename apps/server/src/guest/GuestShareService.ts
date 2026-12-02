@@ -2,6 +2,7 @@ import {
   type ChatAttachment,
   ChatAttachmentId,
   CommandId,
+  GUEST_PAGE_PATH,
   GUEST_SHARE_TTL_MS,
   GuestMessageId,
   GuestShareCreateError,
@@ -138,7 +139,10 @@ const decodeSessionClaims = Schema.decodeUnknownOption(Schema.fromJsonString(Ses
 
 const inactive = new GuestShareAccessError({ reason: "inactive" });
 
-/** The public host guest links point at. Without one, no link opens and open shares go inactive. */
+/**
+ * The public host guest links point at: the relay origin this environment publishes through.
+ * Without one, no link opens; a share made for another host goes inactive.
+ */
 export class GuestLinkHost extends Context.Reference<Effect.Effect<string | null>>(
   "t3/guest/GuestLinkHost",
   { defaultValue: () => Effect.succeed(null) },
@@ -367,7 +371,7 @@ const make = Effect.gen(function* () {
       return yield* new GuestShareCreateError({ reason: "changed" });
     }
     const credential = yield* signInvite(shareId);
-    return { url: `https://${host}/guest#${credential}`, share: thread.guestShare };
+    return { url: `https://${host}${GUEST_PAGE_PATH}#${credential}`, share: thread.guestShare };
   });
 
   const redeem = Effect.fn("GuestShareService.redeem")(function* (request: GuestRedeemRequest) {

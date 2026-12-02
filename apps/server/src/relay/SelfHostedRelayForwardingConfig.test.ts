@@ -135,6 +135,23 @@ it.effect("loads relative PEM paths and maps the fixed listener into the forward
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
+const proxied = {
+  ...manifest,
+  ingress: { listen: listen(8480), behindProxy: true },
+  bindings: [{ ...binding, publicOrigin: "https://laptop.relay.example" }],
+};
+
+it.effect("loads a plain HTTP ingress behind a TLS-terminating proxy", () =>
+  Effect.gen(function* () {
+    const { path } = yield* fixture(JSON.stringify(proxied));
+    const config = yield* loadSelfHostedRelayForwardingConfig(path);
+    expect(config.ingress).toEqual({ listen: listen(8480), behindProxy: true });
+    expect(config.bindings).toMatchObject([
+      { publicOrigin: "https://laptop.relay.example", behindProxy: true },
+    ]);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
 it.effect("loads distinct aliases, identities, listeners, and publisher pins", () =>
   Effect.gen(function* () {
     const { path } = yield* fixture(JSON.stringify(twoBindings));
@@ -409,6 +426,20 @@ it.effect.each([
   [
     "TLS key for a different certificate",
     JSON.stringify(withBinding({ tunnelKeyPath: "second-key.pem" })),
+  ],
+  ...["0.0.0.0", "::", "203.0.113.7", "localhost"].map(
+    (host) =>
+      [
+        "proxied ingress outside loopback and private networks",
+        JSON.stringify({
+          ...proxied,
+          ingress: { ...proxied.ingress, listen: { host, port: 8480 } },
+        }),
+      ] as const,
+  ),
+  [
+    "proxied ingress with certificates",
+    JSON.stringify({ ...proxied, ingress: { ...manifest.ingress, behindProxy: true } }),
   ],
   [
     "unexpected prototype member",

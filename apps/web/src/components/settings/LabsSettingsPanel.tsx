@@ -78,9 +78,16 @@ function GuestLinksRow() {
       serverScoped
       {...searchableSetting("guest-links")}
       settingKeys={["guestSharingEnabled"]}
-      description={gt(
-        "Share a thread with a guest who watches it live in a browser and sends messages you approve. Guests need a public address for this machine. Turning it off stops every guest link.",
-      )}
+      description={
+        <>
+          {gt(
+            "Share a thread with a guest who watches it live in a browser and sends messages you approve. Links use the public domain of the relay this machine is paired with. Turning it off stops every guest link.",
+          )}{" "}
+          <Link to="/settings/relay" className="underline underline-offset-2">
+            {gt("Relay settings")}
+          </Link>
+        </>
+      }
       control={
         <ScopedSwitch
           settingKeys={["guestSharingEnabled"]}

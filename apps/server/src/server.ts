@@ -205,6 +205,7 @@ import {
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as EnvironmentAuthPolicy from "./auth/EnvironmentAuthPolicy.ts";
 import * as GuestHttp from "./guest/http.ts";
+import { GuestLinkHost } from "./guest/GuestShareService.ts";
 import * as HostedConnectRetirement from "./upgrade/HostedConnectRetirement.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
 import * as DesktopAppUpdate from "./desktopUpdate/DesktopAppUpdate.ts";
@@ -364,6 +365,7 @@ export const layerApplicationHttpServer = Layer.unwrap(
     const connectorPath = yield* Config.String("T3CODE_RELAY_CONNECTOR_CONFIG").pipe(Config.option);
     let hookAuthority: typeof RelayDeliveryProof.SelfHostedRelayHookAuthority.Service = null;
     let selfHostedRelayHookBaseUrl: string | null = null;
+    let guestLinkHost: string | null = null;
     let selfHostedActivityFeed: SelfHostedActivityPublisher.SelfHostedActivityFeedShape | null =
       null;
     if (Option.isSome(connectorPath)) {
@@ -391,6 +393,7 @@ export const layerApplicationHttpServer = Layer.unwrap(
         environmentId,
       );
       hookAuthority = connector.hookAuthority ?? null;
+      guestLinkHost = new URL(connector.publicOrigin).host;
       const hookOrigin = connector.hookAuthority?.hookOrigin;
       if (hookOrigin !== undefined) {
         selfHostedRelayHookBaseUrl =
@@ -442,6 +445,7 @@ export const layerApplicationHttpServer = Layer.unwrap(
       Layer.merge(
         Layer.succeed(SelfHostedActivityPublisher.SelfHostedActivityFeed, selfHostedActivityFeed),
       ),
+      Layer.merge(Layer.succeed(GuestLinkHost, Effect.succeed(guestLinkHost))),
     );
   }),
 ).pipe(
