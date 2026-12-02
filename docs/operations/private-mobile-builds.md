@@ -31,7 +31,7 @@ T3CODE_ANDROID_FIREBASE_PROJECT_ID=example-push \
 vp run ios:release
 ```
 
-`npx expo config --type public` with the same environment shows the resolved team, identifiers and `updates`. Android Clerk sign-in also needs the package's callback allowlisted; see [Clerk sign-in for private builds](./android-notifications.md#clerk-sign-in-for-private-builds).
+`npx expo config --type public` with the same environment shows the resolved team, identifiers and `updates`.
 
 ## Relay push credentials
 

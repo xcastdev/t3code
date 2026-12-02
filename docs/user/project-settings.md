@@ -108,22 +108,22 @@ Leaving an edited form asks before discarding unsaved changes.
 
 In **Settings → Scheduled tasks**, choose **On webhook**
 as a task's schedule to run it whenever another service calls its URL, such as
-GitHub on a new pull request or a CI job that failed. With a
-[T3 Connect](remote-access.md) managed tunnel, copy the public URL from the editor
-after saving. Otherwise, use the displayed path through an address where the
-environment is reachable. **Rotate** replaces the URL token and the old one stops
+GitHub on a new pull request or a CI job that failed. Copy the URL from the
+editor after saving; the sender must be able to reach the environment at that
+address. **Rotate** replaces the URL token and the old one stops
 working.
 
-A self-hosted relay can provide a separate public URL. The task must opt in, and
-the relay administrator must enable exposure for that task in **Settings → Relay →
+A [self-hosted relay](./self-hosted-relay.md#public-webhooks) can provide a
+separate public URL. The task must turn on relay delivery, and the relay
+administrator must turn on **Public** for that task in **Settings → Relay →
 Scheduled task public ingress**, which also shows its URL.
 Enabling a relay does not expose every webhook task. The direct URL remains usable;
 relay access does not replace the task's token or signature check.
 
-On a host that no longer uses T3 Connect, a task's old T3 Connect URL stops
-accepting new requests; the editor shows it beside the task's current URL. Point
-senders at the current URL. Requests T3 Connect already accepted are still
-delivered for a day after the upgrade.
+After updating from a version with T3 Connect, a task's old T3 Connect URL
+answers `410 Gone` to new requests; the editor shows it beside the task's
+current URL. Point senders at the current URL. Requests T3 Connect already
+accepted are still delivered for 25 hours after the update.
 
 The prompt decides what the agent sees. Placeholders pull values out of the
 request: `{{body.path}}` for a JSON or form field, `{{headers.name}}`,
@@ -179,15 +179,12 @@ requests and the prompt each one produced.
 
 If the environment is offline, the sender gets an error and nothing runs;
 redeliver from the sender, such as GitHub's **Recent Deliveries**, once it is
-back. To have T3 Connect keep requests instead, turn on **Hold webhooks while
-offline** in **Settings → Sharing & access**. T3 Connect then stores requests to a
-T3 Connect URL for up to 24 hours and delivers them when the environment
-returns. Leave it off if you don't want request bodies stored outside your
-machine. To skip requests that waited too long, set **Skip requests older
+back. To skip requests that waited too long, set **Skip requests older
 than** on the task.
 
-On a self-hosted relay, the administrator enables offline holds separately for
-each exposed task. A hold response confirms storage at the relay; it does not
+On a self-hosted relay, the administrator can turn on **Hold while offline**
+for each exposed task. The relay then stores requests to its public URL for up
+to 24 hours and delivers them when the environment returns. A hold response confirms storage at the relay; it does not
 mean the task ran. Disabling exposure or offline holds prevents those held
 requests from being admitted later. Requests already admitted by the environment
 follow the task's execution and cancellation rules.

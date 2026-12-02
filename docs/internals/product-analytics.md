@@ -20,16 +20,16 @@ with it. Who an install belongs to is a separate fact, sent as
 a rule can change and apply to all history.
 
 [Owner sources](../../apps/server/src/telemetry/Identify.ts), strongest first:
-T3 Connect, then the OpenAI and Claude person ids, then the client device. The
-server reports what it can read itself: the linked Connect account and provider
-logins. A connecting client reports its signed-in Connect account and its device,
-which links every environment opened from one phone, browser, or desktop. Use the
-OpenAI `user_id` claim, not the Codex `account_id` (the ChatGPT workspace, which a
-whole Team shares) or the token `sub` (one per login method). Two Connect accounts are never the same person, whatever
-weaker ids they share.
+the OpenAI and Claude person ids, then the client device. The `connect` source
+names a T3 Connect account and appears only in events from versions that had it.
+The server reports the provider logins it can read itself. A connecting client
+reports its device, which links every environment opened from one phone,
+browser, or desktop. Use the OpenAI `user_id` claim, not the Codex `account_id`
+(the ChatGPT workspace, which a whole Team shares) or the token `sub` (one per
+login method).
 
 Every id is SHA-256 hashed with [one helper](../../packages/shared/src/telemetryId.ts)
-on both sides, so a Connect account hashes the same on the client and the server.
+on both sides, so a device id hashes the same on the client and the server.
 The server accepts only hashes from clients.
 
 ## Attribution boundaries
@@ -48,7 +48,7 @@ runs; use `surface` for the connected client.
 ## Interpreting events
 
 Use `client.turn.requested` for active-use reports. There is no connection event,
-because T3 Connect sessions expire hourly and each reconnect would count again.
+because clients reconnect often and each reconnect would count again.
 A command whose id was already accepted is a retry, so it records nothing again.
 One identity can appear in several client groups during a period; adding those
 groups double-counts users.
