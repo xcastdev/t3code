@@ -29,7 +29,7 @@ Approval cards show exact payloads (expected/actual/workaround, turn outline wit
 
 ## Agent activity for mobile notifications
 
-An environment enrolled with your [self-hosted relay](./self-hosted-relay.md) sends project/thread titles, model names, turn status, and environment/thread IDs to that relay for [mobile notifications and live activities](./mobile-notifications.md). This data goes only to the relay you run and is independent of telemetry. To stop publishing, remove the connector manifest from that environment, or revoke its publisher grant in **Settings → Relay**.
+An environment enrolled with your [self-hosted relay](./self-hosted-relay.md) sends project/thread titles, model names, turn status, and environment/thread IDs to that relay for [mobile notifications and live activities](./mobile-notifications.md). This data goes only to the relay you run and is independent of telemetry. To stop publishing, remove the connector manifest from that environment, or revoke its publisher grant in **Settings → Relay**. Turning off notifications on a phone controls only that phone's alerts.
 
 ## Export diagnostics to your own OpenTelemetry receiver
 

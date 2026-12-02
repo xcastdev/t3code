@@ -582,6 +582,42 @@ describe("AgentAwarenessRelay", () => {
     }),
   );
 
+  it.effect("delivers a completion once reads recover after the retry budget runs out", () =>
+    Effect.gen(function* () {
+      let readsFail = false;
+      const current = yield* Ref.make(shell());
+      const { relay, publications } = yield* makeTestRelay({
+        readShell: () => (readsFail ? Effect.die(new Error("read failed")) : Ref.get(current)),
+      });
+      yield* relay.publishThread(THREAD_ID);
+      readsFail = true;
+      yield* Ref.set(current, shell({ status: "completed" }));
+      yield* relay.publishThread(THREAD_ID);
+      for (const delay of [
+        "1 second",
+        "2 seconds",
+        "4 seconds",
+        "8 seconds",
+        "16 seconds",
+      ] as const) {
+        yield* TestClock.adjust(delay);
+        yield* relay.drain;
+      }
+      assert.deepEqual(
+        publications.map((publication) => publication.state?.phase),
+        ["running"],
+      );
+
+      readsFail = false;
+      yield* TestClock.adjust("10 minutes");
+      yield* relay.drain;
+      assert.deepEqual(
+        publications.map((publication) => publication.state?.phase),
+        ["running", "completed"],
+      );
+    }),
+  );
+
   it.effect.each(["completed", "failed"] as const)(
     "publishes a tombstone when a %s thread is settled through a domain event",
     (status) =>

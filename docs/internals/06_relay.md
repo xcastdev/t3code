@@ -17,8 +17,9 @@ sessions alone; revoking at the destination ends both routes.
 
 Administration from Settings goes through the environment, which keeps a relay
 grant in its secret store ([SelfHostedRelayAdmin](../../apps/server/src/relay/SelfHostedRelayAdmin.ts)).
-A caller needs the local scope (`relay:read`, `relay:write`, and `access:write`
-for owner-level writes) and the relay grant must allow the operation. Local
+A caller needs the local scope (`relay:read`, `relay:write`, `access:write` for
+owner-level writes, and `relay:configure` to link or unlink a relay) and the
+relay grant must allow the operation. Local
 delegation cannot widen a relay grant. The embedded relay bootstraps its owner
 into the hosting environment once, so that link cannot be unlinked while the
 relay runs there.
