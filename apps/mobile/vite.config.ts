@@ -22,6 +22,7 @@ const reactTests = [
   "src/features/threads/git/GitBranchesSheet.pagination.test.tsx",
   "src/features/files/useFileTreeEntries.test.tsx",
   "src/features/files/thread-file-navigator-pane.test.tsx",
+  "src/features/files/EpubFilePreview.test.tsx",
   "src/features/files/ThreadFilesRouteScreen.test.tsx",
   "src/features/files/source-file-document.test.ts",
   "src/features/projects/AddProjectScreen.test.ts",

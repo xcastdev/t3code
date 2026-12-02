@@ -355,11 +355,11 @@ const make = Effect.gen(function* () {
           }),
       ),
     );
-    const response = yield* httpClient
+    const response = yield* (resolved.transport?.httpClient ?? httpClient)
       .execute(
-        HttpClientRequest.post(`${resolved.url}${prepared.relativeUrl}`).pipe(
-          HttpClientRequest.setBody(HttpBody.uint8Array(bytes, "application/x-git-bundle")),
-        ),
+        HttpClientRequest.post(
+          `${resolved.transport?.canonicalOrigin ?? resolved.url}${prepared.relativeUrl}`,
+        ).pipe(HttpClientRequest.setBody(HttpBody.uint8Array(bytes, "application/x-git-bundle"))),
       )
       .pipe(
         Effect.mapError(

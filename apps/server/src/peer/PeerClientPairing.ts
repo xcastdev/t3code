@@ -221,9 +221,9 @@ const make = Effect.gen(function* () {
     ) {
       return unsupported("version", peer.link.label);
     }
-    const api = yield* HttpApiClient.make(ClientPairingApi, { baseUrl: peer.url }).pipe(
-      Effect.provideService(HttpClient.HttpClient, httpClient),
-    );
+    const api = yield* HttpApiClient.make(ClientPairingApi, {
+      baseUrl: peer.transport?.canonicalOrigin ?? peer.url,
+    }).pipe(Effect.provideService(HttpClient.HttpClient, peer.transport?.httpClient ?? httpClient));
     return yield* api.peerLink
       .clientPairing({
         headers: { authorization: `Bearer ${peer.token}` },

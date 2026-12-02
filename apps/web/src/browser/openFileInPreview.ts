@@ -166,7 +166,7 @@ export async function openFileInPreview<AssetError, PreviewError>(input: {
     return AsyncResult.failure(
       Cause.fail(
         new BrowserPreviewUnavailableError({
-          message: "The environment did not issue a preview URL for the admitted route.",
+          message: m(msg("The environment did not issue a preview URL for the admitted route.")),
         }),
       ),
     );
@@ -204,7 +204,7 @@ export async function openFileInPreview<AssetError, PreviewError>(input: {
             return AsyncResult.failure(
               Cause.fail(
                 new BrowserPreviewUnavailableError({
-                  message: "The server browser did not accept the verified preview.",
+                  message: m(msg("The server browser did not accept the verified preview.")),
                 }),
               ),
             );

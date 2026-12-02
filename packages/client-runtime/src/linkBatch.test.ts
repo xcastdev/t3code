@@ -101,6 +101,7 @@ describe("runLinkBatch", () => {
       alternateUrls: ["http://100.64.0.1:3773"],
       expectedEnvironmentId: id("a"),
       expectedLabel: "a",
+      addressConfirmed: true,
       pairingCode: `code-for-${id("a")}`,
       access: "auto",
     });
@@ -293,6 +294,7 @@ describe("runLinkBatch link back", () => {
         alternateUrls: ["http://100.64.0.1:3773"],
         expectedEnvironmentId: id("source"),
         expectedLabel: "source",
+        addressConfirmed: true,
         pairingCode: `code-for-${id("source")}`,
         access: "full-access",
       },

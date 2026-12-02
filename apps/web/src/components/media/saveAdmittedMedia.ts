@@ -18,6 +18,8 @@ import {
   supportsMediaDownloadStorage,
 } from "./mediaDownloadStorage";
 import { writeMediaDownload } from "./mediaDownloadStream";
+import { msg } from "gt-react";
+import { m } from "../../i18n/messages";
 
 const MAX_FILE_BYTES = 16 * 1024 ** 3;
 const MAX_BUFFER_BYTES = 256 * 1024 ** 2;
@@ -62,17 +64,18 @@ export async function saveAdmittedMedia(
   url.hash = "";
   if (requiresDesktopRelayTransport(url.href)) {
     const relay = window.desktopBridge?.relayTransport;
-    if (!relay?.saveMedia) throw new Error("This desktop app cannot save verified relay videos.");
+    if (!relay?.saveMedia)
+      throw new Error(m(msg("This desktop app cannot save verified relay videos.")));
     await relay.saveMedia(url.href, name);
     return;
   }
 
   const binding = { environmentId, httpsOrigin: url.origin };
   const admission = assertHostedRelayAdmission(binding);
-  if (!admission) throw new Error("The verified download connection is unavailable.");
+  if (!admission) throw new Error(m(msg("The verified download connection is unavailable.")));
   const assertCurrentAdmission = () => {
     if (assertHostedRelayAdmission(binding) !== admission) {
-      throw new Error("The verified download connection is unavailable.");
+      throw new Error(m(msg("The verified download connection is unavailable.")));
     }
   };
   if (savingInTab) throw new Error("Finish the current video download before starting another.");
@@ -104,7 +107,7 @@ export async function saveAdmittedMedia(
         assertCurrentAdmission();
         return fetchHostedRelayResource(url, { headers, signal }).catch(() => {
           signal.throwIfAborted();
-          throw new Error("Unable to download the file from the verified environment.");
+          throw new Error(m(msg("Unable to download the file from the verified environment.")));
         });
       },
       { signal: transfer, maxBytes, tooLarge },
@@ -137,7 +140,7 @@ export async function saveAdmittedMedia(
           transfer,
           tooLarge,
         );
-        if (!temporary) throw new Error("The browser could not prepare the download.");
+        if (!temporary) throw new Error(m(msg("The browser could not prepare the download.")));
         const file = await temporary.file.getFile();
         transfer.throwIfAborted();
         const stored = offerStoredMediaDownload(file, name, temporary.remove, activity);

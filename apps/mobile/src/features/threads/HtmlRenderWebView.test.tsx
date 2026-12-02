@@ -18,6 +18,8 @@ vi.mock("react-native", () => ({
   View: ({ children }: Children) => <div>{children}</div>,
   Pressable: ({ children }: Children) => <div>{children}</div>,
 }));
+vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
+vi.mock("../../lib/uuid", () => ({ uuidv4: () => "uuid" }));
 vi.mock("react-native-webview", () => ({
   WebView: (props: {
     onOpenWindow: typeof harness.openWindow;

@@ -51,28 +51,48 @@ vi.mock("@react-navigation/native", () => ({
   useIsFocused: () => harness.focused,
   useNavigation: () => ({ goBack: harness.close }),
 }));
-vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
+vi.mock("react-native-safe-area-context", () => ({
+  SafeAreaView: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  useSafeAreaInsets: () => ({ bottom: 0 }),
+}));
 vi.mock("../../components/ui/useBarInset", () => ({ useContentTopInset: () => 0 }));
 vi.mock("../../components/ui/SheetHeader", () => ({
-  SheetHeader: ({
-    onClose,
-    menus,
+  SheetHeader: ({ onClose }: { onClose: () => void }) => (
+    <button onClick={onClose}>Close browser</button>
+  ),
+}));
+vi.mock("./BrowserBar", () => ({
+  BrowserChrome: ({
+    bar,
+    children,
   }: {
-    onClose: () => void;
-    menus?: readonly { items: readonly { id: string; onPress: () => void }[] }[];
+    bar: { onClose: () => void; trailing: ReactNode };
+    children: (page: { topInset: number; onScrollDirection: () => void }) => ReactNode;
   }) => (
     <>
-      <button onClick={onClose}>Close browser</button>
-      {menus?.flatMap(({ items }) =>
-        items.map(({ id, onPress }) => (
-          <button key={id} onClick={onPress}>
-            {id}
-          </button>
-        )),
-      )}
+      <button onClick={bar.onClose}>Close browser</button>
+      {bar.trailing}
+      {children({ topInset: 0, onScrollDirection: () => {} })}
     </>
   ),
 }));
+vi.mock("../../components/ui/Menu", () => ({
+  Menu: ({
+    actions,
+    onPressAction,
+  }: {
+    actions: readonly { id: string }[];
+    onPressAction: (event: { nativeEvent: { event: string } }) => void;
+  }) =>
+    actions.map(({ id }) => (
+      <button key={id} onClick={() => onPressAction({ nativeEvent: { event: id } })}>
+        {id}
+      </button>
+    )),
+}));
+vi.mock("../../components/ui/Sheet", () => ({ Sheet: () => null }));
+vi.mock("../../components/ui/ListChoiceRow", () => ({ ListChoiceRow: () => null }));
+vi.mock("@legendapp/list/react-native", () => ({ LegendList: () => null }));
 vi.mock("../../components/ui/ControlPill", () => ({ ControlPill: () => null }));
 vi.mock("../../components/ui/AppActivityIndicator", () => ({ AppActivityIndicator: () => null }));
 vi.mock("../../components/ui/AppText", () => ({

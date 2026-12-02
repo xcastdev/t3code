@@ -10,7 +10,10 @@ import {
   fetchHostedRelayResource,
   hostedAdmissionRequired,
 } from "~/connection/hostedRelayAdmission";
-import { requiresDesktopRelayTransport } from "~/connection/environmentTransport";
+import {
+  environmentRelayAdmissionRequired,
+  requiresDesktopRelayTransport,
+} from "~/connection/environmentTransport";
 import { createDesktopRelayMediaLease } from "~/lib/desktopRelayTransport";
 
 import { openLocalMediaLease } from "./hostedMedia/localMediaLease";
@@ -49,6 +52,18 @@ export function readAdmittedStaticAsset(
     }).pipe(staticSlots.withPermit),
     { signal: AbortSignal.any([signal, AbortSignal.timeout(STATIC_LOAD_MS)]) },
   );
+}
+
+/** A plain grant stays a URL; learned-route and relay-admitted grants are read through their verified transport. */
+export async function readIssuedAsset(
+  environmentId: EnvironmentId,
+  grant: { readonly url: string; readonly learnedRoute: boolean },
+): Promise<string | Blob> {
+  if (grant.learnedRoute) return readVerifiedPreviewAsset(environmentId, grant.url);
+  if (environmentRelayAdmissionRequired(grant.url)) {
+    return readAdmittedStaticAsset(environmentId, grant.url, AbortSignal.timeout(STATIC_LOAD_MS));
+  }
+  return grant.url;
 }
 
 export async function sanitizeStaticPreviewBlob(blob: Blob, signal: AbortSignal) {

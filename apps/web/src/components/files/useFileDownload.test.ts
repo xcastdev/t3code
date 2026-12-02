@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
     value: { relativeUrl: "/api/assets/t/a.zip" },
   })),
   download: vi.fn(async () => {}),
+  verified: vi.fn(async () => new Blob(["bytes"])),
 }));
 
 vi.mock("gt-react", async (importOriginal) => ({
@@ -23,6 +24,14 @@ vi.mock(import("~/state/session"), async (original) => ({
 }));
 vi.mock("~/state/use-atom-query-runner", () => ({ useAtomQueryRunner: () => state.createUrl }));
 vi.mock("../media/mediaContent", () => ({ downloadMedia: state.download }));
+vi.mock(import("~/browser/readVerifiedPreviewAsset"), async (original) => ({
+  ...(await original()),
+  readVerifiedPreviewAsset: state.verified,
+}));
+vi.mock(import("~/connection/environmentTransport"), async (original) => ({
+  ...(await original()),
+  environmentRelayAdmissionRequired: (url: string) => url.startsWith("https://relay.example/"),
+}));
 
 const environmentId = EnvironmentId.make("env");
 
@@ -45,4 +54,25 @@ it("saves the host file through an attachment asset URL, and only with file acce
   });
   state.canRead = false;
   expect(useFileDownload(environmentId)).toBeNull();
+});
+
+it.each([
+  [
+    "a learned route",
+    { relativeUrl: "https://peer.example/api/assets/t/a.zip", learnedRoute: true },
+  ],
+  ["a relay-admitted URL", { relativeUrl: "https://relay.example/api/assets/t/a.zip" }],
+])("reads %s through the verified transport before saving", async (_, grant) => {
+  state.canRead = true;
+  state.createUrl.mockResolvedValueOnce({ _tag: "Success", value: grant });
+  const downloaded = Promise.withResolvers<void>();
+  state.download.mockImplementationOnce(async () => downloaded.resolve());
+  useFileDownload(environmentId)!("/repo", "/repo/dist/a.zip");
+  await downloaded.promise;
+  expect(state.verified).toHaveBeenCalledWith(
+    environmentId,
+    grant.relativeUrl,
+    ...("learnedRoute" in grant ? [] : [expect.any(AbortSignal)]),
+  );
+  expect(state.download).toHaveBeenLastCalledWith(expect.any(Blob), "a.zip");
 });

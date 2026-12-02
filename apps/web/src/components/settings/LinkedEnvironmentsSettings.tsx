@@ -392,6 +392,8 @@ export function LinkEnvironmentDialog({
           ...(alternateUrls.length > 0 ? { alternateUrls } : {}),
           expectedEnvironmentId: asked.value.environmentId,
           expectedLabel: asked.value.label,
+          // The via-environment's signed answer names the address; alternates stay unapproved.
+          addressConfirmed: true as const,
           pairingCode: asked.value.credential,
         };
       }

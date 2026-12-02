@@ -272,7 +272,7 @@ export const requestSignedTransferUrl = Effect.fn("EnvironmentRpc.requestSignedT
       const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
       return yield* new EnvironmentRpcUnavailableError({
         environmentId: supervisor.target.environmentId,
-        message: "The environment did not issue a usable transfer URL.",
+        ...translatableMessage(msg("The environment did not issue a usable transfer URL.")),
       });
     }
     return {

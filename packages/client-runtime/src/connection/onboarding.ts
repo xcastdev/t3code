@@ -137,7 +137,7 @@ export const preparePairingRegistration = Effect.fn(
     if (expectedEnvironmentId === undefined) {
       return yield* new ConnectionBlockedError({
         reason: "configuration",
-        detail: "Verified pairing requires an expected environment.",
+        ...translatableDetail(msg("Verified pairing requires an expected environment.")),
       });
     }
     yield* requireRouteAdmission(yield* requireVerifiedRoute(expectedEnvironmentId, target));
@@ -306,7 +306,9 @@ export const prepareBearerConnectionUpdate = Effect.fn(
   ) {
     return yield* new ConnectionBlockedError({
       reason: "configuration",
-      detail: "Pair at the new address before changing a verified environment route.",
+      ...translatableDetail(
+        msg("Pair at the new address before changing a verified environment route."),
+      ),
     });
   }
   const connectionId = entry.target.connectionId;

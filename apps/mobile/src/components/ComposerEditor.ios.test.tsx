@@ -114,7 +114,6 @@ vi.mock("expo-file-system", () => ({
   Paths: { document: { uri: "file:///documents" } },
 }));
 vi.mock("./ui/Dialog", () => ({ alert: vi.fn() }));
-vi.mock("gt-react-native", () => ({ useGT: () => (text: string) => text }));
 vi.mock("../state/composer-attachment-uploads", async () => {
   const { Atom } = await import("effect/reactivity");
   return { composerAttachmentUploadsAtom: Atom.make({}) };

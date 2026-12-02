@@ -175,11 +175,11 @@ const make = Effect.gen(function* () {
     }
     const timeout = PeerLinks.probeTimeout(resolved.url);
     const query = new URLSearchParams({ thread: input.threadId, ...params });
-    const response = yield* HttpClient.withScope(httpClient)
+    const response = yield* HttpClient.withScope(resolved.transport?.httpClient ?? httpClient)
       .execute(
-        HttpClientRequest.get(`${resolved.url}${route}?${query}`).pipe(
-          HttpClientRequest.setHeaders({ authorization: `Bearer ${resolved.token}` }),
-        ),
+        HttpClientRequest.get(
+          `${resolved.transport?.canonicalOrigin ?? resolved.url}${route}?${query}`,
+        ).pipe(HttpClientRequest.setHeaders({ authorization: `Bearer ${resolved.token}` })),
       )
       .pipe(
         // Bounds the headers only: an open stream stays quiet for as long as the thread does.

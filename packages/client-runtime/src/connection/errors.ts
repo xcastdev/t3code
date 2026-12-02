@@ -53,10 +53,12 @@ export function environmentMismatchError(input: {
   });
 }
 
-export function hostedRelayAdmissionBlockedError(error: HostedRelayAdmissionRequiredError) {
+export function hostedRelayAdmissionBlockedError(_error: HostedRelayAdmissionRequiredError) {
   return new ConnectionBlockedError({
     reason: "authentication",
-    detail: error.message,
+    ...translatableDetail(
+      msg("Hosted relay admission is required. Redeem a new operator ticket for this environment."),
+    ),
     hop: "relay",
     via: "relay",
     failureCause: "hosted_relay_admission_required",

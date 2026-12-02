@@ -243,6 +243,8 @@ export async function linkWithMintedCode(input: {
   readonly link: (input: PeerLinkCreateInput) => Promise<Result.Result<unknown, unknown>>;
 }): Promise<LinkAttemptOutcome> {
   const { machine } = input;
+  // The primary address comes from this client's own catalog, so it counts as approved.
+  // The server keeps alternates for explicit approval later.
   const [url, ...alternateUrls] = machine.urls;
   if (url === undefined) return { kind: "failed", failure: "unreachable", detail: null };
   try {
@@ -253,6 +255,7 @@ export async function linkWithMintedCode(input: {
       ...(alternateUrls.length > 0 ? { alternateUrls } : {}),
       expectedEnvironmentId: machine.environmentId,
       expectedLabel: machine.label,
+      addressConfirmed: true,
       pairingCode: minted.success,
       access: input.access,
     });

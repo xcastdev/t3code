@@ -18,6 +18,7 @@ import {
   idleCompactionPatch,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
   requiredScopesForProjectMutation,
+  requiredScopesForServerSettingsPatch,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
@@ -625,6 +626,17 @@ describe("requiredScopesForProjectMutation", () => {
         scripts: [],
       }),
     ).toEqual(["orchestration:operate", "settings:write"]);
+  });
+});
+
+describe("requiredScopesForServerSettingsPatch", () => {
+  it("needs only access:write to toggle the preview tunnel", () => {
+    expect(requiredScopesForServerSettingsPatch({ enablePreviewTunnel: true })).toEqual([
+      "access:write",
+    ]);
+    expect(
+      requiredScopesForServerSettingsPatch({ enablePreviewTunnel: false, disabledSkills: [] }),
+    ).toEqual(["settings:write", "access:write"]);
   });
 });
 

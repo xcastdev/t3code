@@ -174,6 +174,8 @@ function PendingHandoffRequest(props: {
         access,
         expectedEnvironmentId: machine.environmentId,
         expectedLabel: machine.label,
+        // The primary address is this app's own saved route; the server keeps alternates for later approval.
+        addressConfirmed: true,
       },
     });
     if (linked._tag !== "Failure") return null;

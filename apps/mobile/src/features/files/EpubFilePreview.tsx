@@ -3,6 +3,7 @@ import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 import { WebView } from "react-native-webview";
+import { verificationRequiredFor } from "../../connection/verified-route";
 import { useContentBottomInset, useContentTopInset } from "../../components/ui/useBarInset";
 import { tryOpenWebLink } from "../../lib/openExternalUrl";
 import { FilePreviewLoading, FilePreviewNotice } from "./FilePreviewFeedback";
@@ -11,7 +12,9 @@ export function EpubFilePreview(props: { readonly uri: string | null; readonly n
   const gt = useGT();
   const header = useContentTopInset();
   const bottom = useContentBottomInset();
-  const url = props.uri ? epubPreviewUrl(props.uri, props.name) : null;
+  // The viewer page loads from the environment, which a plain WebView cannot pin.
+  const url =
+    props.uri && !verificationRequiredFor(props.uri) ? epubPreviewUrl(props.uri, props.name) : null;
   const [failed, setFailed] = useState(false);
   if (!props.uri) return <FilePreviewLoading message={gt("Loading file...")} />;
   if (!url || failed) {

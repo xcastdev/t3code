@@ -688,7 +688,7 @@ export const make = Effect.gen(function* () {
             if (required) {
               return yield* new ConnectionBlockedError({
                 reason: "configuration",
-                detail: "Use a verified pairing link for this address.",
+                ...translatableDetail(msg("Use a verified pairing link for this address.")),
               });
             }
           }
@@ -1327,7 +1327,9 @@ export const make = Effect.gen(function* () {
         if (entry.connectRepairRequired || (retryUnsupported && !hasSavedBearerRoute(entry))) {
           return yield* new ConnectionBlockedError({
             reason: "unsupported",
-            detail: entry.unsupportedReason ?? "This environment cannot be switched on.",
+            ...(entry.unsupportedReason === undefined
+              ? translatableDetail(msg("This environment cannot be switched on."))
+              : { detail: entry.unsupportedReason }),
           });
         }
         if (entry.enabled === enabled && !retryUnsupported) {

@@ -3,7 +3,8 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import { AuthFilesystemReadScope, type EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 
-import { resolveAssetUrl } from "~/assets/assetUrls";
+import { readIssuedAsset } from "~/assets/admittedAssetSource";
+import { isLearnedAssetGrant, resolveAssetUrl } from "~/assets/assetUrls";
 import { m } from "~/i18n/messages";
 import { assetEnvironment } from "~/state/assets";
 import { readPreparedConnection, useEnvironmentScope } from "~/state/session";
@@ -30,9 +31,13 @@ export function useFileDownload(environmentId: EnvironmentId | null) {
         input: { resource: { _tag: "draft-workspace-file", cwd, path, disposition: "attachment" } },
       });
       if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-      const url = resolveAssetUrl(httpBaseUrl, result.value.relativeUrl);
+      const learnedRoute = isLearnedAssetGrant(result.value);
+      const url = learnedRoute
+        ? result.value.relativeUrl
+        : resolveAssetUrl(httpBaseUrl, result.value.relativeUrl);
       if (!url) throw new Error(gt("The file could not be loaded. Try again."));
-      await downloadMedia(url, path.split(/[\\/]/).at(-1) || path);
+      const source = await readIssuedAsset(environmentId, { url, learnedRoute });
+      await downloadMedia(source, path.split(/[\\/]/).at(-1) || path);
     })().catch((cause: unknown) =>
       toastManager.add({
         type: "error",

@@ -25,6 +25,7 @@ import {
   ThreadId,
   withProviderUsageAccess,
 } from "@t3tools/contracts";
+import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { Link, useBlocker } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import {
@@ -138,6 +139,9 @@ export function WelcomePage({
   const agentReady = useWelcomeAgents(environmentId).readyCount > 0;
   // The phone and `t3` on PATH belong to the primary computer, so only it offers them.
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
+  const managedPolicy = useManagedPolicy(environmentId);
+  const showPhone =
+    isPrimary && managedCapabilityDenial(managedPolicy, "remoteClients") === undefined;
   const [storedSelection, storeSelection] = useLocalStorage(
     welcomeImportSelectionKey(environmentId),
     null,
@@ -307,7 +311,7 @@ export function WelcomePage({
                   />
                 )}
               </div>
-              {isPrimary ? <PhoneSection relayPublicOrigin={relayPublicOrigin} /> : null}
+              {showPhone ? <PhoneSection relayPublicOrigin={relayPublicOrigin} /> : null}
             </div>
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
               {agentReady ? (

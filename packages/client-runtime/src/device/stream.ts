@@ -773,7 +773,10 @@ export function createDeviceStreamClient(
     }
     if (isCurrent()) {
       controller = null;
-      void switchToWebRtc("Could not receive the device stream. Reconnect to try again.", false);
+      void switchToWebRtc(
+        resolve(msg("Could not receive the device stream. Reconnect to try again.")),
+        false,
+      );
     }
   };
 

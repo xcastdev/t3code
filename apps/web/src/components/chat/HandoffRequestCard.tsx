@@ -161,6 +161,8 @@ function PendingHandoffRequest(props: {
         access,
         expectedEnvironmentId: machine.environmentId,
         expectedLabel: machine.label,
+        // The address comes from this client's own catalog; alternates stay unapproved.
+        addressConfirmed: true,
       },
     });
     if (linked._tag !== "Failure") return null;

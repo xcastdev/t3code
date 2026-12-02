@@ -147,7 +147,7 @@ async function savePreviewDownload(download: PreviewStreamDownload, environmentI
   const response = await fetchEnvironmentResource(download.url);
   if (!response.ok || response.body === null) {
     await response.body?.cancel();
-    throw new Error("The browser download is unavailable.");
+    throw new Error(m(msg("The browser download is unavailable.")));
   }
   const maxBytes = 1024 * 1024 * 1024;
   let bytes = 0;
@@ -155,7 +155,8 @@ async function savePreviewDownload(download: PreviewStreamDownload, environmentI
     new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, controller) {
         bytes += chunk.byteLength;
-        if (bytes > maxBytes) throw new Error("The browser download exceeds the size limit.");
+        if (bytes > maxBytes)
+          throw new Error(m(msg("The browser download exceeds the size limit.")));
         controller.enqueue(chunk);
       },
     }),

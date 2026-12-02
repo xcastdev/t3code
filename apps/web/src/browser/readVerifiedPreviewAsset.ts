@@ -11,6 +11,8 @@ import {
   supportsOperatorBoundBrowserViewer,
   verifiedRoutePolicy,
 } from "~/connection/verifiedRoute";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 
 const MAX_PREVIEW_BYTES = 256 * 1024 * 1024;
 
@@ -22,7 +24,7 @@ export async function verifyPreviewIssuer(environmentId: EnvironmentId, issuedUr
     url.password ||
     !/^\/api\/assets\/[^/]+\/[^/]/.test(url.pathname)
   ) {
-    throw new Error("The environment returned an invalid preview URL.");
+    throw new Error(m(msg("The environment returned an invalid preview URL.")));
   }
   const binding = await Effect.runPromise(verifiedRoutePolicy.readEnrollment(url.origin));
   if (
@@ -35,7 +37,7 @@ export async function verifyPreviewIssuer(environmentId: EnvironmentId, issuedUr
       binding.transportRole === "relay" &&
       !requiresDesktopRelayTransport(issuedUrl))
   ) {
-    throw new Error("The preview issuer does not match the installed route policy.");
+    throw new Error(m(msg("The preview issuer does not match the installed route policy.")));
   }
   return url;
 }
@@ -78,7 +80,7 @@ async function readVerifiedPreviewBytes(issuedUrl: string, signal?: AbortSignal)
     if (result?.status === 200) {
       return new Blob([new Uint8Array(result.data)], { type: result.mimeType });
     }
-    throw new Error("Unable to read the file from the verified environment.");
+    throw new Error(m(msg("Unable to read the file from the verified environment.")));
   }
   const response = await fetchEnvironmentResource(issuedUrl, {
     signal: signal ?? null,
@@ -87,7 +89,7 @@ async function readVerifiedPreviewBytes(issuedUrl: string, signal?: AbortSignal)
     cache: "no-store",
     referrerPolicy: "no-referrer",
   }).catch(() => {
-    throw new Error("Unable to read the file from the verified environment.");
+    throw new Error(m(msg("Unable to read the file from the verified environment.")));
   });
   if (
     response.status !== 200 ||
@@ -95,7 +97,7 @@ async function readVerifiedPreviewBytes(issuedUrl: string, signal?: AbortSignal)
     Number(response.headers.get("content-length")) > MAX_PREVIEW_BYTES
   ) {
     await response.body?.cancel();
-    throw new Error("The file is unavailable or too large to preview.");
+    throw new Error(m(msg("The file is unavailable or too large to preview.")));
   }
   const reader = response.body.getReader();
   const chunks: Uint8Array<ArrayBuffer>[] = [];
@@ -105,7 +107,7 @@ async function readVerifiedPreviewBytes(issuedUrl: string, signal?: AbortSignal)
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_PREVIEW_BYTES) throw new Error("The file is too large to preview.");
+      if (size > MAX_PREVIEW_BYTES) throw new Error(m(msg("The file is too large to preview.")));
       chunks.push(value);
     }
   } finally {

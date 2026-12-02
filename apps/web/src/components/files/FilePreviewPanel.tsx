@@ -68,7 +68,11 @@ import {
   isBrowserPreviewFile,
 } from "~/browser/filePreviewOpenMode";
 import { openFileInPreview } from "~/browser/openFileInPreview";
-import { readAdmittedStaticAsset, requiresAdmittedAsset } from "~/assets/admittedAssetSource";
+import {
+  readAdmittedStaticAsset,
+  readIssuedAsset,
+  requiresAdmittedAsset,
+} from "~/assets/admittedAssetSource";
 import { saveBlob } from "~/lib/saveBlob";
 import {
   prepareVerifiedPreviewSource,
@@ -403,6 +407,8 @@ export function WorkspaceBrowserPreview(props: {
       <VerifiedWorkspaceDocument
         key={hostedDocumentKey}
         environmentId={props.environmentId}
+        threadRef={props.threadRef}
+        resource={resource}
         issuedUrl={assetUrl.url}
         title={props.title}
         pdf={pdf}
@@ -491,6 +497,8 @@ function HostedWorkspaceDocument(props: {
 
 function VerifiedWorkspaceDocument(props: {
   readonly environmentId: EnvironmentId;
+  readonly threadRef: ScopedThreadRef;
+  readonly resource: AssetResource;
   readonly issuedUrl: string;
   readonly title: string;
   readonly pdf: boolean;
@@ -509,6 +517,15 @@ function VerifiedWorkspaceDocument(props: {
       pdf={props.pdf}
       local={source.blob !== undefined}
       verified
+      threadRef={props.threadRef}
+      pdfActions={
+        <WorkspacePdfSaveAction
+          environmentId={props.environmentId}
+          resource={props.resource}
+          name={props.title}
+          prepared={source.blob}
+        />
+      }
     />
   );
 }
@@ -558,10 +575,12 @@ function WorkspacePdfSaveAction(props: {
   readonly environmentId: EnvironmentId;
   readonly resource: AssetResource;
   readonly name: string;
+  /** Bytes the preview already read through the verified route. */
+  readonly prepared?: Blob | undefined;
 }) {
   const gt = useGT();
   const [saving, setSaving] = useState(false);
-  const refreshAssetUrl = useAssetUrlRefresh(props.environmentId, props.resource);
+  const refreshGrant = useAssetGrantRefresh(props.environmentId, props.resource);
   return (
     <FileSurfaceAction
       label={saving ? gt("Preparing file…") : gt("Save file")}
@@ -569,14 +588,19 @@ function WorkspacePdfSaveAction(props: {
       onPress={() => {
         setSaving(true);
         void (async () => {
-          const url = await refreshAssetUrl();
-          if (!url) throw new Error(gt("Reconnect to the environment and try again."));
-          const file = requiresAdmittedAsset(url)
-            ? await readAdmittedStaticAsset(props.environmentId, url, AbortSignal.timeout(60_000))
-            : await fetch(url).then((response) => {
-                if (!response.ok) throw new Error(gt("The file could not be loaded. Try again."));
-                return response.blob();
-              });
+          let source: string | Blob | undefined = props.prepared;
+          if (source === undefined) {
+            const grant = await refreshGrant();
+            if (!grant) throw new Error(gt("Reconnect to the environment and try again."));
+            source = await readIssuedAsset(props.environmentId, grant);
+          }
+          const file =
+            typeof source !== "string"
+              ? source
+              : await fetch(source).then((response) => {
+                  if (!response.ok) throw new Error(gt("The file could not be loaded. Try again."));
+                  return response.blob();
+                });
           // Blob downloads keep desktop's custom app scheme from navigating to an external browser.
           const downloadUrl = URL.createObjectURL(file);
           setTimeout(() => URL.revokeObjectURL(downloadUrl), 30_000);

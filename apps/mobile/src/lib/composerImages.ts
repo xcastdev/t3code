@@ -12,7 +12,7 @@ import {
   type PastedTextAttachmentSource,
   type UploadChatImageAttachment,
 } from "@t3tools/contracts";
-import type { ComposerAttachmentUploadState } from "./composerAttachmentUploadQueue";
+import type { AttachmentUploadStatus } from "@t3tools/client-runtime/state/attachment-uploads";
 import type { DocumentPickerResult } from "expo-document-picker";
 import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";
@@ -90,7 +90,9 @@ export type DraftComposerAttachment = DraftComposerImageAttachment | DraftCompos
  */
 export function composerStripAttachments(
   attachments: ReadonlyArray<DraftComposerAttachment>,
-  uploadStatus: (attachment: DraftComposerAttachment) => ComposerAttachmentUploadState | undefined,
+  uploadStatus: (
+    attachment: DraftComposerAttachment,
+  ) => AttachmentUploadStatus | { readonly status: "outcome-unknown" } | undefined,
 ): ReadonlyArray<DraftComposerAttachment> {
   return attachments.filter((attachment) => {
     if (
