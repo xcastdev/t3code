@@ -355,6 +355,32 @@ function EnvironmentsSection({ environmentId, grant, canWrite, environments }: S
                 />
               }
             />
+            <ListRowLayout
+              icon="person.2"
+              label={gt("Guest access for {name}", { name: enrolled.name })}
+              description={gt(
+                "Allow anonymous guest links to reach this environment through the relay.",
+              )}
+              accessory={
+                <ThemedSwitch
+                  accessibilityLabel={gt("Guest access for {name}", { name: enrolled.name })}
+                  value={enrolled.guestAccessEnabled === true}
+                  disabled={!canExpose || pending !== null}
+                  onValueChange={(enabled) =>
+                    void run(`guest:${enrolled.environmentId}`, () =>
+                      relayAdmin.write.run(appAtomRegistry, {
+                        environmentId,
+                        input: {
+                          kind: "setGuestAccess",
+                          environmentId: enrolled.environmentId,
+                          enabled,
+                        },
+                      }),
+                    )
+                  }
+                />
+              }
+            />
             {canRevoke ? (
               <ListActionRow
                 icon="slash.circle"

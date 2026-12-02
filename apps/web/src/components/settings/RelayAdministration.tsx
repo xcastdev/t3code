@@ -451,7 +451,7 @@ function RelayEnvironmentsSection({ environmentId, grant, canWrite, environments
                 )
               }
               control={
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-3">
                   <label className="flex items-center gap-2 text-xs text-muted-foreground">
                     <Switch
                       checked={enrolled.forwardingDisabled !== true}
@@ -466,6 +466,21 @@ function RelayEnvironmentsSection({ environmentId, grant, canWrite, environments
                       }
                     />
                     {gt("Forwarding")}
+                  </label>
+                  <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <Switch
+                      checked={enrolled.guestAccessEnabled === true}
+                      disabled={!canExpose || pending !== null}
+                      onCheckedChange={(enabled) =>
+                        void run(`guest:${key}`, (registry) =>
+                          relayAdmin.write.run(registry, {
+                            environmentId,
+                            input: { kind: "setGuestAccess", environmentId: key, enabled },
+                          }),
+                        )
+                      }
+                    />
+                    {gt("Guest access")}
                   </label>
                   {canRevoke ? (
                     <Button

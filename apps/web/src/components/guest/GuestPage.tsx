@@ -409,7 +409,7 @@ const ignore = () => {};
  * revert, diffs, files, other threads, shell) is left out, so its control does not render.
  */
 function GuestThread({
-  view: { shareId, title, expiresAt, messages, model },
+  view: { shareId, title, expiresAt, readOnly, messages, model },
   projection,
   awaitingRowIds,
   historyControls,
@@ -475,6 +475,11 @@ function GuestThread({
     <>
       <header className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-2.5">
         <h1 className="min-w-0 flex-1 truncate text-sm font-medium">{title}</h1>
+        {readOnly === true ? (
+          <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-2xs text-muted-foreground">
+            Read-only
+          </span>
+        ) : null}
         <ExpiryLabel expiresAt={expiresAt} />
       </header>
       <div className="relative min-h-0 flex-1">
@@ -535,7 +540,13 @@ function GuestThread({
         ) : null}
       </div>
       <div className={cn(LANE, "shrink-0 pb-4")}>
-        <GuestComposer shareId={shareId} model={model} onSent={() => follow.scrollToEnd(true)} />
+        {readOnly === true ? (
+          <p className="rounded-xl border border-border/70 bg-card/40 px-4 py-2.5 text-center text-xs text-muted-foreground">
+            This thread is shared in read-only mode.
+          </p>
+        ) : (
+          <GuestComposer shareId={shareId} model={model} onSent={() => follow.scrollToEnd(true)} />
+        )}
       </div>
     </>
   );

@@ -64,6 +64,10 @@ export function ThreadGuestShareBar(props: {
   const { threadRef } = props;
   const share = useThreadGuestShare(threadRef);
   const closeGuestShare = useAtomCommand(threadEnvironment.closeGuestShare, "stop guest sharing");
+  const setGuestShareReadOnly = useAtomCommand(
+    threadEnvironment.setGuestShareReadOnly,
+    "update guest share access",
+  );
   const [busy, setBusy] = useState(false);
   // The server keeps an expired link so waiting messages stay resolvable; the label flips when
   // it expires.
@@ -101,6 +105,20 @@ export function ThreadGuestShareBar(props: {
       },
     });
 
+  const readOnly = share.readOnly === true;
+  const toggleReadOnly = () => {
+    if (disabled) return;
+    setBusy(true);
+    void setGuestShareReadOnly({
+      environmentId: threadRef.environmentId,
+      input: { threadId: threadRef.threadId, readOnly: !readOnly },
+    }).then((result) => {
+      setBusy(false);
+      alertOnFailure("Could not update guest access", result);
+    });
+  };
+  const suffix = readOnly ? " (read-only)" : "";
+
   return (
     <View className="flex-row items-center gap-2 px-4 pb-2">
       <SymbolView name="person.2" size={12} tintColorClassName="accent-foreground-muted" />
@@ -108,9 +126,15 @@ export function ThreadGuestShareBar(props: {
         {expiredAt === share.expiresAt
           ? "Guest link expired"
           : share.guestName === null
-            ? "Guest link active"
-            : `${share.guestName} is a guest`}
+            ? `Guest link active${suffix}`
+            : `${share.guestName} is a guest${suffix}`}
       </Text>
+      <Button
+        label={readOnly ? "Allow replies" : "Read-only"}
+        tone="text"
+        disabled={disabled}
+        onPress={toggleReadOnly}
+      />
       <Button label="Stop sharing" tone="text" disabled={disabled} onPress={stopSharing} />
     </View>
   );

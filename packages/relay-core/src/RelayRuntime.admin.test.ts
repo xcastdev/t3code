@@ -185,9 +185,30 @@ it.effect("turns forwarding off per environment and closes only its forwarded st
       assert.equal(statusA?.name, "Renamed");
 
       yield* relay.setForwarding(owner.credential, environmentA, true);
-      assert.isFalse((yield* relay.authorizeLive(client.credential, forwardA)).aborted);
+      const ownerLiveA = yield* relay.authorizeLive(client.credential, forwardA);
+      assert.isFalse(ownerLiveA.aborted);
       const [enabledA] = (yield* relay.status(owner.credential, environmentA)).environments;
       assert.isUndefined(enabledA?.forwardingDisabled);
+
+      // Guest access is off by default, requires exposure.write, and closing it aborts only guest streams.
+      assert.equal(
+        (yield* Effect.flip(relay.authorizeGuest(environmentA)))._tag,
+        "RelayAccessDeniedError",
+      );
+      assert.equal(
+        (yield* Effect.flip(relay.setGuestAccess(scopedAdmin.credential, environmentB, true)))._tag,
+        "RelayAccessDeniedError",
+      );
+      yield* relay.setGuestAccess(scopedAdmin.credential, environmentA, true);
+      const guestLiveA = yield* relay.authorizeGuest(environmentA);
+      assert.isFalse(guestLiveA.aborted);
+      yield* relay.setGuestAccess(scopedAdmin.credential, environmentA, false);
+      assert.isTrue(guestLiveA.aborted);
+      assert.isFalse(ownerLiveA.aborted);
+      assert.equal(
+        (yield* Effect.flip(relay.authorizeGuest(environmentA)))._tag,
+        "RelayAccessDeniedError",
+      );
     }).pipe(Effect.provide(RelayRuntime.relayRuntimeLayer({ homeDirectory })));
   }),
 );

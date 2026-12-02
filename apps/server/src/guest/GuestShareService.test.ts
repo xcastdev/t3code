@@ -1414,3 +1414,24 @@ it.effect("keeps a connected guest's images while other shares come and go", () 
     assert.equal((yield* guestShares.media(next.token, shot)).mimeType, "image/png");
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );
+
+it.effect("creates a read-only guest link, exposes readOnly on the view, and refuses submit", () =>
+  Effect.gen(function* () {
+    const { guestShares } = yield* shareThread;
+    const { url, share } = yield* guestShares.create({ threadId, readOnly: true });
+    assert.equal(share.readOnly, true);
+    const credential = url.slice(url.indexOf("#") + 1);
+    const { token: session, shareId } = yield* guestShares.redeem({ credential, name: "Sam" });
+
+    const opening = Array.from(
+      yield* Stream.runCollect(Stream.take(yield* guestShares.stream(session), 1)),
+    );
+    assert.equal(opening[0]?.type, "view");
+    if (opening[0]?.type === "view") {
+      assert.equal(opening[0].view.readOnly, true);
+    }
+
+    const error = yield* Effect.flip(guestShares.submit(session, { shareId, text: "Hello" }, []));
+    assert.equal(error.reason, "read_only");
+  }).pipe(Effect.provide(layerTest)),
+);

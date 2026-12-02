@@ -3191,6 +3191,12 @@ export const OrchestrationV2Command = Schema.Union([
     threadId: ThreadId,
   }),
   Schema.Struct({
+    type: Schema.Literal("thread.guest-share.set-read-only"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    readOnly: Schema.Boolean,
+  }),
+  Schema.Struct({
     type: Schema.Literal("thread.guest-message.dismiss"),
     commandId: CommandId,
     threadId: ThreadId,
@@ -3687,6 +3693,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     shareId: GuestShareId,
     host: TrimmedNonEmptyString,
     expiresAt: IsoDateTime,
+    readOnly: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.guest-share.redeem"),

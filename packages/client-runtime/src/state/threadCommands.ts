@@ -26,6 +26,7 @@ import {
   type UpdateThreadMetadataInput,
   archiveThread,
   closeGuestShare,
+  setGuestShareReadOnly,
   resolveGuestMessage,
   cancelQueuedRun,
   createThread,
@@ -178,6 +179,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     closeGuestShare: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:close-guest-share",
       execute: closeGuestShare,
+      scheduler,
+      concurrency,
+    }),
+    setGuestShareReadOnly: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:set-guest-share-read-only",
+      execute: setGuestShareReadOnly,
       scheduler,
       concurrency,
     }),

@@ -288,13 +288,16 @@ or open T3 Code over HTTPS.
 ## Guest links
 
 An environment with a connector manifest makes its [guest links](./guest-links.md)
-on its `publicOrigin`. The relay forwards a guest's page and guest requests to
-that environment without a relay grant; the environment checks the link itself.
-Everything else on the origin still needs a relay grant. For guests outside your
-network, give the binding a public domain, for example
+on its `publicOrigin`. Guest access is off per environment by default on the
+relay: turn on **Guest access** under **Settings → Relay → Enrolled
+environments** for each environment that should serve guest links. The relay
+then forwards a guest's page and guest requests to that environment without a
+relay grant; the environment checks the link itself (including per-thread
+read-only mode). Everything else on the origin still needs a relay grant. For
+guests outside your network, give the binding a public domain, for example
 [behind Cloudflare Tunnel](#behind-cloudflare-tunnel-or-a-reverse-proxy).
-**Forwarding** off in **Settings → Relay → Enrolled environments** stops guest
-links too.
+Turning **Guest access** or **Forwarding** off closes active guest streams;
+turning **Guest access** off leaves your own relayed sessions running.
 
 Guests share a quarter of an environment's relay connections, so they cannot
 lock out your own devices, and one address can hold at most 8 guest requests at

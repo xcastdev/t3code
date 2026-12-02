@@ -190,6 +190,7 @@ export const SelfHostedRelayAdminUpdate = Schema.Union([
     grant: Schema.Literals(["pairing", "session"]),
   }),
   Schema.Struct({ kind: Schema.Literal("setForwarding"), environmentId, enabled: Schema.Boolean }),
+  Schema.Struct({ kind: Schema.Literal("setGuestAccess"), environmentId, enabled: Schema.Boolean }),
   Schema.Struct({ kind: Schema.Literal("revokeEnvironment"), environmentId }),
   Schema.Struct({
     kind: Schema.Literal("setDeviceEntitlement"),

@@ -24,6 +24,7 @@ export const GuestShareView = Schema.Struct({
   title: Schema.String,
   guestName: TrimmedNonEmptyString,
   expiresAt: IsoDateTime,
+  readOnly: Schema.optional(Schema.Boolean),
   messages: Schema.Array(ThreadGuestMessage),
   model: GuestThreadModel,
 });

@@ -978,6 +978,24 @@ it.live.each([
       Effect.promise(() =>
         send(config.ingress, { method, path, headers: { host: authority, ...headers } }),
       );
+    const setGuestAccess = (enabled: boolean) =>
+      Effect.promise(() =>
+        fetch(
+          `${app.management}/api/self-hosted-relay/v1/environments/${encodeURIComponent(environmentId)}/guest-access`,
+          {
+            method: "PUT",
+            headers: {
+              authorization: `Bearer ${config.owner}`,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({ version: 1, environmentId, enabled }),
+          },
+        ),
+      );
+
+    // Guest access is off per environment by default on the relay.
+    expect((yield* request("GET", "/guest")).status).toBe(403);
+    expect((yield* setGuestAccess(true)).status).toBe(204);
 
     const guest: ReadonlyArray<readonly [string, string]> = [
       ["GET", "/guest"],
@@ -1031,6 +1049,9 @@ it.live.each([
     expect((yield* request("GET", "/guest")).status).toBe(403);
     expect((yield* setForwarding(true)).status).toBe(204);
     expect((yield* request("GET", "/guest")).status).toBe(200);
+    expect((yield* setGuestAccess(false)).status).toBe(204);
+    expect((yield* request("GET", "/guest")).status).toBe(403);
+    expect((yield* setGuestAccess(true)).status).toBe(204);
     expect((yield* Effect.promise(() => revoke(app.management, config.owner))).status).toBe(204);
     expect((yield* request("GET", "/guest")).status).toBe(410);
   }).pipe(Effect.provide(NodeServices.layer)),
@@ -1046,6 +1067,21 @@ it.live.each([
       const config = yield* fixture(behindProxy);
       config.provision();
       const app = yield* startApplication(config);
+      expect(
+        (yield* Effect.promise(() =>
+          fetch(
+            `${app.management}/api/self-hosted-relay/v1/environments/${encodeURIComponent(environmentId)}/guest-access`,
+            {
+              method: "PUT",
+              headers: {
+                authorization: `Bearer ${config.owner}`,
+                "content-type": "application/json",
+              },
+              body: JSON.stringify({ version: 1, environmentId, enabled: true }),
+            },
+          ),
+        )).status,
+      ).toBe(204);
       const held: NodeHttp.ServerResponse[] = [];
       const destination = NodeHttp.createServer((request, response) => {
         if (request.url?.startsWith("/api/guest/stream")) {

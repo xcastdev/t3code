@@ -98,6 +98,8 @@
   "3c2a43018b7c4901": "Nenhum ambiente",
   "cb47260cb23d5182": "Os ambientes aparecem aqui quando se cadastram neste relay.",
   "905a860209103de6": "Encaminhamento de {name}",
+  "5fbc80a28ab2cd37": "Acesso de convidado para {name}",
+  "a23097d36797d410": "Permite que links anônimos de convidado acessem este ambiente pelo relay.",
   "65544c5c39ff8bd0": "Confirmar revogação de {name}",
   "7eda4312d8e061d0": "Revogar {name}",
   "d2b2ae99aa244746": "Dispositivo (celular ou navegador)",

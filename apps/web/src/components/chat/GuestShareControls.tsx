@@ -38,6 +38,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { Switch } from "../ui/switch";
 import { useAssetUrls } from "~/assets/assetUrls";
 import { type ChatFileAttachment, isImageAttachment } from "../../types";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -84,6 +85,7 @@ function GuestShareDialog({
     reportFailure: false,
   });
   const { copyToClipboard, isCopied } = useCopyToClipboard({ target: "guest link" });
+  const [readOnly, setReadOnly] = useState(activeShare?.readOnly === true);
   const [state, setState] = useState<CreateState>({ status: "idle" });
   const gt = useGT();
 
@@ -91,7 +93,7 @@ function GuestShareDialog({
     setState({ status: "creating" });
     const result = await createGuestShare({
       environmentId: threadRef.environmentId,
-      input: { threadId: threadRef.threadId },
+      input: { threadId: threadRef.threadId, ...(readOnly ? { readOnly: true } : {}) },
     });
     if (result._tag === "Success") {
       setState({ status: "created", url: result.value.url });
@@ -129,8 +131,13 @@ function GuestShareDialog({
         <DialogHeader>
           <DialogTitle>Share with guest</DialogTitle>
           <DialogDescription>
-            The guest sees the thread as you do, including command output and the agent&apos;s
-            reasoning. Each message they send waits for you.
+            {readOnly
+              ? gt(
+                  "The guest sees the thread live, including command output and the agent's reasoning, in read-only mode.",
+                )
+              : gt(
+                  "The guest sees the thread as you do, including command output and the agent's reasoning. Each message they send waits for you.",
+                )}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -148,11 +155,26 @@ function GuestShareDialog({
               </Button>
             </div>
           ) : (
-            <p className="text-muted-foreground text-sm">
-              {activeShare !== null
-                ? "A new link ends the current one."
-                : "The link works once and expires in 24 hours."}
-            </p>
+            <div className="flex flex-col gap-3">
+              <label className="flex items-center justify-between gap-3 rounded-lg border border-border/70 px-3 py-2 text-sm">
+                <span className="flex flex-col gap-0.5">
+                  <span className="font-medium text-foreground">{gt("Read-only thread")}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {gt("Guest can watch live, but cannot propose messages.")}
+                  </span>
+                </span>
+                <Switch
+                  checked={readOnly}
+                  disabled={state.status === "creating"}
+                  onCheckedChange={setReadOnly}
+                />
+              </label>
+              <p className="text-muted-foreground text-sm">
+                {activeShare !== null
+                  ? gt("A new link ends the current one.")
+                  : gt("The link works once and expires in 24 hours.")}
+              </p>
+            </div>
           )}
           {state.status === "failed" ? (
             <p role="alert" className="text-destructive text-xs">
@@ -202,14 +224,19 @@ function GuestShareDialog({
   );
 }
 
-/** Header status for a shared thread, with the way to end the share. */
+/** Header status for a shared thread, with the way to toggle read-only or end the share. */
 export function GuestShareIndicator({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const share = useThreadGuestShare(threadRef);
   const closeGuestShare = useOrchestrationCommand(threadEnvironment.closeGuestShare, {
     label: "stop guest share",
   });
-  const [closing, setClosing] = useState(false);
+  const setGuestShareReadOnly = useOrchestrationCommand(threadEnvironment.setGuestShareReadOnly, {
+    label: "update guest share access",
+  });
+  const [busy, setBusy] = useState(false);
+  const gt = useGT();
   if (share === null) return null;
+  const readOnly = share.readOnly === true;
   return (
     <div className="flex shrink-0 items-center gap-1 text-muted-foreground text-xs">
       <UserIcon aria-hidden className="size-3.5" />
@@ -217,17 +244,32 @@ export function GuestShareIndicator({ threadRef }: { readonly threadRef: ScopedT
       <Button
         size="xs"
         variant="ghost-muted"
-        disabled={closing}
+        disabled={busy}
         onClick={async () => {
-          setClosing(true);
+          setBusy(true);
+          await setGuestShareReadOnly({
+            environmentId: threadRef.environmentId,
+            input: { threadId: threadRef.threadId, readOnly: !readOnly },
+          });
+          setBusy(false);
+        }}
+      >
+        {readOnly ? gt("Allow messages") : gt("Read-only")}
+      </Button>
+      <Button
+        size="xs"
+        variant="ghost-muted"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
           await closeGuestShare({
             environmentId: threadRef.environmentId,
             input: { threadId: threadRef.threadId },
           });
-          setClosing(false);
+          setBusy(false);
         }}
       >
-        Stop sharing
+        {gt("Stop sharing")}
       </Button>
     </div>
   );
@@ -235,10 +277,16 @@ export function GuestShareIndicator({ threadRef }: { readonly threadRef: ScopedT
 
 function GuestShareStatus({ share }: { readonly share: ThreadGuestShare }) {
   const nowMinute = useNowMinute();
+  const gt = useGT();
   // The share stays on the thread after it expires, until the owner clears it.
-  if (share.expiresAt.slice(0, 16) <= nowMinute) return <span>Guest link expired</span>;
+  if (share.expiresAt.slice(0, 16) <= nowMinute) return <span>{gt("Guest link expired")}</span>;
+  const suffix = share.readOnly === true ? ` (${gt("read-only")})` : "";
   return (
-    <span>{share.guestName !== null ? `${share.guestName} is a guest` : "Guest link active"}</span>
+    <span>
+      {share.guestName !== null
+        ? `${share.guestName} is a guest${suffix}`
+        : `Guest link active${suffix}`}
+    </span>
   );
 }
 

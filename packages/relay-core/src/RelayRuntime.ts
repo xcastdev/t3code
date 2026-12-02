@@ -234,6 +234,12 @@ export class RelayRuntime extends Context.Service<
       environmentId: EnvironmentId,
       enabled: boolean,
     ) => Effect.Effect<void, OperationError>;
+    /** Turning guest access on lets anonymous guest-link requests forward to this environment; turning it off closes live guest streams. */
+    readonly setGuestAccess: (
+      credential: string,
+      environmentId: EnvironmentId,
+      enabled: boolean,
+    ) => Effect.Effect<void, OperationError>;
     readonly authorizeHook: (input: RelayHookTarget) => Effect.Effect<
       {
         readonly holdEnabled: boolean;
@@ -326,6 +332,7 @@ interface LiveStream {
   readonly grantId: SelfHostedRelayGrantId | null;
   readonly environmentId: EnvironmentId;
   readonly kind: LiveOperation["kind"];
+  readonly guest?: boolean;
 }
 
 interface DeviceRow {
@@ -871,16 +878,15 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
         });
         const [existing] = yield* sql<EnvironmentRow>`
           SELECT * FROM relay_environments WHERE environment_id = ${input.environmentId}`;
-        const forwardingDisabled =
-          existing === undefined
-            ? undefined
-            : (yield* readEnvironment(existing)).forwardingDisabled;
+        const existingRecord =
+          existing === undefined ? undefined : yield* readEnvironment(existing);
         const record = {
           version: 1,
           relayId,
           environmentId: input.environmentId,
           name: input.name,
-          ...(forwardingDisabled ? { forwardingDisabled } : {}),
+          ...(existingRecord?.forwardingDisabled ? { forwardingDisabled: true as const } : {}),
+          ...(existingRecord?.guestAccessEnabled ? { guestAccessEnabled: true as const } : {}),
         } satisfies SelfHostedRelayEnrolledEnvironment;
         yield* sql`
         INSERT INTO relay_environments (environment_id, record_json)
@@ -1449,9 +1455,38 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
     );
   });
 
+  const setGuestAccess = Effect.fn("RelayRuntime.setGuestAccess")(function* (
+    credential: string,
+    environmentId: EnvironmentId,
+    enabled: boolean,
+  ) {
+    yield* transaction(
+      Effect.gen(function* () {
+        const principal = yield* principalFor(credential);
+        yield* requireAccess(principal, { kind: "exposure.write", environmentId });
+        const [row] = yield* sql<EnvironmentRow>`
+          SELECT * FROM relay_environments WHERE environment_id = ${environmentId}`;
+        if (!row) return yield* new RelayAccessDeniedError();
+        const { guestAccessEnabled: _previous, ...record } = yield* readEnvironment(row);
+        const next: SelfHostedRelayEnrolledEnvironment = enabled
+          ? { ...record, guestAccessEnabled: true }
+          : record;
+        yield* sql`UPDATE relay_environments
+          SET record_json = ${yield* encodeEnvironment(next).pipe(Effect.mapError(invalidState))}
+          WHERE environment_id = ${environmentId}`;
+      }),
+      () => {
+        if (!enabled) {
+          abortStreams((stream) => stream.environmentId === environmentId && stream.guest === true);
+        }
+      },
+    );
+  });
+
   const admitStream = Effect.fnUntraced(function* <E extends OperationError>(
     operation: LiveOperation,
     principal: Effect.Effect<{ readonly grantId: SelfHostedRelayGrantId | null }, E | SqlError>,
+    guest = false,
   ) {
     // @effect-diagnostics-next-line abortControllerInEffect:off -- Durable revocation may end the resource before its caller scope closes.
     const controller = new AbortController();
@@ -1467,10 +1502,21 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
         const [row] = yield* sql<EnvironmentRow>`
           SELECT * FROM relay_environments WHERE environment_id = ${operation.environmentId}`;
         if (!row || controller.signal.aborted) return yield* new RelayAccessDeniedError();
-        if (operation.kind === "forward" && (yield* readEnvironment(row)).forwardingDisabled) {
-          return yield* new RelayAccessDeniedError();
+        if (operation.kind === "forward") {
+          const environment = yield* readEnvironment(row);
+          if (environment.forwardingDisabled) {
+            return yield* new RelayAccessDeniedError();
+          }
+          if (guest && environment.guestAccessEnabled !== true) {
+            return yield* new RelayAccessDeniedError();
+          }
         }
-        return { grantId, environmentId: operation.environmentId, kind: operation.kind };
+        return {
+          grantId,
+          environmentId: operation.environmentId,
+          kind: operation.kind,
+          ...(guest ? { guest: true } : {}),
+        };
       }),
       (stream) => {
         if (!closed && !controller.signal.aborted) streams.set(controller, stream);
@@ -1507,6 +1553,7 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
     return yield* admitStream(
       { kind: "forward", environmentId },
       Effect.succeed({ grantId: null }),
+      true,
     );
   });
 
@@ -1820,6 +1867,7 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
     listDevices,
     listHookPolicies,
     setForwarding,
+    setGuestAccess,
   });
 });
 

@@ -7,24 +7,28 @@ until you send or dismiss it.
 ## Share a thread
 
 Guest links are a beta. Turn on **Settings → Labs → Guest links** for the machine that runs the
-thread. A link opens on the public domain of the [self-hosted relay](./self-hosted-relay.md#guest-links)
+thread, and turn on **Guest access** for that environment under **Settings → Relay → Enrolled
+environments**. A link opens on the public domain of the [self-hosted relay](./self-hosted-relay.md#guest-links)
 that machine is paired with, so pair it with a relay whose binding has a public domain, for example
 one behind Cloudflare Tunnel. Without one, **Share with guest** reports that guest links need a
 public address. The machine must stay online while the guest uses it, and a link stops working if
 the machine moves to a different relay domain.
-While the setting is off, every guest link on that machine stops working; links that have not
-expired work again when you turn it back on.
+While the Labs setting or the relay's **Guest access** switch is off, every guest link on that
+machine stops working; links that have not expired work again when you turn them back on.
 
 1. Right-click the thread in the sidebar and choose **Share with guest**. It is also in the thread
-   menu and the command palette.
+   menu and the command palette. Turn on **Read-only thread** if the guest should watch live without
+   proposing messages.
 2. Copy the link and send it to one person. It works in one browser and expires after 24 hours.
    Opening it again in that browser takes them back to the thread.
 3. When they send a message, it appears at the end of the thread and the sidebar shows **Request**.
    Choose **Send** to run it as a normal turn, or **Dismiss**. Files they attached show with the
    message, and **Send** includes them.
 
-Choose **Stop sharing** to end the link at once. Archiving the thread or creating a new link also
-ends it. You can send or dismiss guest messages from the mobile app.
+Choose **Read-only** / **Allow messages** in the thread header to change a live link's mode without
+replacing it, or **Stop sharing** to end the link at once. Archiving the thread or creating a new
+link also ends it. You can toggle read-only, stop sharing, and send or dismiss guest messages from
+the mobile app.
 
 ## What the guest sees
 

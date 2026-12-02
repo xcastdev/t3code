@@ -32,6 +32,7 @@ export function guestShareView(
     title: thread.title,
     guestName: share.guestName,
     expiresAt: share.expiresAt,
+    ...(share.readOnly ? { readOnly: true } : {}),
     messages: share.messages,
     model,
   };

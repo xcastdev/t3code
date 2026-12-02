@@ -525,6 +525,20 @@ export const closeGuestShare = Effect.fn("EnvironmentCommands.closeGuestShare")(
   return yield* simpleThreadCommand("thread.guest-share.close", input);
 });
 
+export interface SetGuestShareReadOnlyInput extends ThreadCommandInput {
+  readonly readOnly: boolean;
+}
+export const setGuestShareReadOnly = Effect.fn("EnvironmentCommands.setGuestShareReadOnly")(
+  function* (input: SetGuestShareReadOnlyInput) {
+    return yield* dispatch({
+      type: "thread.guest-share.set-read-only",
+      commandId: yield* allocateCommandId(input),
+      threadId: input.threadId,
+      readOnly: input.readOnly,
+    });
+  },
+);
+
 export interface ResolveGuestMessageInput extends ThreadCommandInput {
   readonly guestMessageId: GuestMessageId;
   readonly decision: "send" | "dismiss";

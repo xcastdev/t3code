@@ -1045,13 +1045,15 @@ it.live(
       });
       yield* untrusted.start();
       const refused = yield* Effect.result(
-        Effect.tryPromise(() =>
-          sendPlainHook(
-            untrusted.hookPort,
-            rawHook("proxied-hook", "token"),
-            "hooks.relay.example",
-          ),
-        ),
+        Effect.tryPromise({
+          try: () =>
+            sendPlainHook(
+              untrusted.hookPort,
+              rawHook("proxied-hook", "token"),
+              "hooks.relay.example",
+            ),
+          catch: () => "refused" as const,
+        }),
       );
       assert.equal(refused._tag, "Failure");
     }).pipe(Effect.provide(NodeServices.layer)),

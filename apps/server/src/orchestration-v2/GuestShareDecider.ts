@@ -20,6 +20,7 @@ export type GuestShareCommand = Extract<
       | "thread.guest-share.open"
       | "thread.guest-share.redeem"
       | "thread.guest-share.close"
+      | "thread.guest-share.set-read-only"
       | "thread.guest-message.submit"
       | "thread.guest-message.dismiss";
   }
@@ -29,6 +30,7 @@ export type GuestShareCommand = Extract<
 export const GUEST_FAILURE = {
   inactive: "This guest link is no longer active.",
   used: "This guest link was already used.",
+  readOnly: "This guest link is read-only.",
   busy: "Wait for the owner to answer your earlier messages.",
   filesBusy: "Wait for the owner to answer your earlier messages before you attach more files.",
 } as const;
@@ -119,11 +121,18 @@ export function decideGuestShareCommand(input: {
         createdAt: DateTime.formatIso(now),
         expiresAt: command.expiresAt,
         guestName: null,
+        ...(command.readOnly ? { readOnly: true } : {}),
         messages: [],
       });
     }
     case "thread.guest-share.close":
       return share === null ? Result.succeed(thread) : withShare(null);
+    case "thread.guest-share.set-read-only": {
+      if (share === null) return Result.fail("This thread has no guest link.");
+      if ((share.readOnly === true) === command.readOnly) return Result.succeed(thread);
+      const { readOnly: _previous, ...rest } = share;
+      return withShare(command.readOnly ? { ...rest, readOnly: true } : rest);
+    }
     case "thread.guest-share.redeem": {
       if (share === null || share.id !== command.shareId || isExpired(share, now)) {
         return Result.fail(GUEST_FAILURE.inactive);
@@ -139,6 +148,9 @@ export function decideGuestShareCommand(input: {
         isExpired(share, now)
       ) {
         return Result.fail(GUEST_FAILURE.inactive);
+      }
+      if (share.readOnly === true) {
+        return Result.fail(GUEST_FAILURE.readOnly);
       }
       if (
         share.messages.filter((message) => message.status === "pending").length >=

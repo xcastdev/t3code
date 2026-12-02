@@ -341,3 +341,59 @@ it.effect("brings a settled thread back when its guest sends a request", () =>
     assert.isNull(thread.settledAt);
   }).pipe(Effect.provide(layerTest)),
 );
+
+it.effect("blocks guest submissions while read-only and lets the owner toggle per thread", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* setup;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    yield* orchestrator.dispatch({
+      type: "thread.guest-share.redeem",
+      commandId: CommandId.make("redeem-ro"),
+      threadId,
+      shareId,
+      guestName: "Sam",
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.guest-share.set-read-only",
+      commandId: CommandId.make("set-ro-on"),
+      threadId,
+      readOnly: true,
+    });
+    assert.equal(
+      (yield* projections.getThreadProjection(threadId)).thread.guestShare?.readOnly,
+      true,
+    );
+
+    const refused = yield* Effect.exit(
+      orchestrator.dispatch({
+        type: "thread.guest-message.submit",
+        commandId: CommandId.make("submit-ro-refused"),
+        threadId,
+        shareId,
+        guestMessageId,
+        text: "Should be blocked",
+      }),
+    );
+    assert.isTrue(Exit.isFailure(refused));
+
+    yield* orchestrator.dispatch({
+      type: "thread.guest-share.set-read-only",
+      commandId: CommandId.make("set-ro-off"),
+      threadId,
+      readOnly: false,
+    });
+    assert.isUndefined(
+      (yield* projections.getThreadProjection(threadId)).thread.guestShare?.readOnly,
+    );
+
+    yield* orchestrator.dispatch({
+      type: "thread.guest-message.submit",
+      commandId: CommandId.make("submit-ro-allowed"),
+      threadId,
+      shareId,
+      guestMessageId,
+      text: "Allowed now",
+    });
+    assert.equal((yield* projections.getThreadShell(threadId))?.pendingGuestMessageCount, 1);
+  }).pipe(Effect.provide(layerTest)),
+);

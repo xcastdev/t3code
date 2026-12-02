@@ -428,6 +428,12 @@ const make = Effect.gen(function* () {
           `/environments/${encodeURIComponent(input.environmentId)}/forwarding`,
           { version: 1, environmentId: input.environmentId, enabled: input.enabled },
         );
+      case "setGuestAccess":
+        return yield* callVoid(
+          "PUT",
+          `/environments/${encodeURIComponent(input.environmentId)}/guest-access`,
+          { version: 1, environmentId: input.environmentId, enabled: input.enabled },
+        );
       case "revokeEnvironment":
         return yield* callVoid(
           "DELETE",

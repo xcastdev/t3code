@@ -86,6 +86,7 @@ const GUEST_ACCESS_MESSAGES = {
   stale_page: "This page is for an older guest link. Reload it to continue.",
   unavailable: "This item is not available.",
   rejected: "The owner's server rejected this request.",
+  read_only: GUEST_FAILURE.readOnly,
   empty: "Write a message or attach a file.",
   too_many_files: "Attach up to 4 files to a message.",
   too_large: "Attached files can total up to 10 MB per message.",
@@ -101,6 +102,7 @@ export class GuestShareAccessError extends Schema.TaggedError<GuestShareAccessEr
       "invalid",
       "inactive",
       "used",
+      "read_only",
       "busy",
       "stale_page",
       "unavailable",
@@ -123,11 +125,13 @@ const guestFailureReason = (cause: unknown): GuestShareAccessError["reason"] =>
     ? "inactive"
     : cause === GUEST_FAILURE.used
       ? "used"
-      : cause === GUEST_FAILURE.busy
-        ? "busy"
-        : cause === GUEST_FAILURE.filesBusy
-          ? "files_busy"
-          : "rejected";
+      : cause === GUEST_FAILURE.readOnly
+        ? "read_only"
+        : cause === GUEST_FAILURE.busy
+          ? "busy"
+          : cause === GUEST_FAILURE.filesBusy
+            ? "files_busy"
+            : "rejected";
 
 const SessionClaims = Schema.Struct({
   kind: Schema.Literal("session"),
@@ -362,6 +366,7 @@ const make = Effect.gen(function* () {
         shareId,
         host,
         expiresAt,
+        ...(input.readOnly ? { readOnly: true } : {}),
       })
       .pipe(Effect.mapError(() => new GuestShareCreateError({ reason: "thread_unavailable" })));
     const { thread } = yield* orchestrator
@@ -467,6 +472,9 @@ const make = Effect.gen(function* () {
     const { thread, share } = yield* authorize(session, "session");
     if (request.shareId !== share.id) {
       return yield* new GuestShareAccessError({ reason: "stale_page" });
+    }
+    if (share.readOnly === true) {
+      return yield* new GuestShareAccessError({ reason: "read_only" });
     }
     if (request.text === "" && uploads.length === 0) {
       return yield* new GuestShareAccessError({ reason: "empty" });

@@ -98,6 +98,8 @@
   "3c2a43018b7c4901": "Sin entornos",
   "cb47260cb23d5182": "Los entornos aparecen aquí cuando se registran en este relé.",
   "905a860209103de6": "Reenvío para {name}",
+  "5fbc80a28ab2cd37": "Acceso de invitados para {name}",
+  "a23097d36797d410": "Permite que los enlaces de invitado anónimos lleguen a este entorno a través del relay.",
   "65544c5c39ff8bd0": "Confirmar revocación de {name}",
   "7eda4312d8e061d0": "Revocar {name}",
   "d2b2ae99aa244746": "Dispositivo (teléfono o navegador)",

@@ -263,6 +263,16 @@ export const layer = (
         return noContent;
       }),
     ),
+    route("PUT", "/environments/:environmentId/guest-access", (relay, credential) =>
+      Effect.gen(function* () {
+        const { environmentId } = yield* readPath(SelfHostedRelayRevokeEnvironmentInput);
+        const input = yield* readJson(SelfHostedRelaySetForwardingInput);
+        if (input.environmentId !== environmentId)
+          return yield* Effect.fail<typeof invalid>(invalid);
+        yield* relay.setGuestAccess(credential, environmentId, input.enabled);
+        return noContent;
+      }),
+    ),
     route("GET", "/hooks/:environmentId", (relay, credential) =>
       readPath(hookEnvironment).pipe(
         Effect.flatMap(({ environmentId }) => relay.listHookPolicies(credential, environmentId)),

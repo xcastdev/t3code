@@ -190,6 +190,8 @@ export const SelfHostedRelayEnrolledEnvironment = Schema.Struct({
   relayId: SelfHostedRelayId,
   /** The owner turned off relay forwarding to this environment; enrollment keeps it. */
   forwardingDisabled: Schema.optionalKey(Schema.Literal(true)),
+  /** The owner turned on anonymous guest-link forwarding to this environment on the relay. */
+  guestAccessEnabled: Schema.optionalKey(Schema.Literal(true)),
 });
 export type SelfHostedRelayEnrolledEnvironment = typeof SelfHostedRelayEnrolledEnvironment.Type;
 

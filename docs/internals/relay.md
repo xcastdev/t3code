@@ -28,7 +28,9 @@ forwards a fixed allowlist (`isGuestLinkRequest` in
 [RelayForwarding](../../packages/relay-core/src/RelayForwarding.ts): the guest
 page, `/assets/*` without source maps, the icons the page links, and
 `/api/guest/*`) with no relay credential, still subject to the origin's
-admission and the environment's forwarding switch. Widening that list exposes
+admission, the environment's forwarding switch, and its per-environment
+`guestAccessEnabled` switch (off by default; turning it off aborts only guest
+streams). Widening that list exposes
 environment routes to anyone who can reach the origin. The relay filters assets
 rather than the environment because only the relay knows a request carried no
 grant, and the Vite manifest the environment reads omits chunks that workers
