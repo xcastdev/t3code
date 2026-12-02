@@ -14,9 +14,6 @@ export const en = {
     mitLicensed: "MIT licensed",
     iosApp: "iOS app",
     androidApp: "Android app",
-    terms: "Terms",
-    privacy: "Privacy",
-    security: "Security",
   },
   home: {
     title: "T3 Code | The open-source control plane for coding agents",

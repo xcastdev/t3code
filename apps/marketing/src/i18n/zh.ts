@@ -14,9 +14,6 @@ export const zh: Messages = {
     mitLicensed: "MIT 许可",
     iosApp: "iOS 应用",
     androidApp: "Android 应用",
-    terms: "条款",
-    privacy: "隐私",
-    security: "安全",
   },
   home: {
     title: "T3 Code | 面向编程智能体的开源控制中心",

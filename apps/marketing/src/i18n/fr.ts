@@ -14,9 +14,6 @@ export const fr: Messages = {
     mitLicensed: "Licence MIT",
     iosApp: "App iOS",
     androidApp: "App Android",
-    terms: "Conditions",
-    privacy: "Confidentialité",
-    security: "Sécurité",
   },
   home: {
     title: "T3 Code | Le poste de pilotage open source pour agents de codage",

@@ -15,9 +15,6 @@ export const ja: Messages = {
     mitLicensed: "MIT ライセンス",
     iosApp: "iOS アプリ",
     androidApp: "Android アプリ",
-    terms: "利用規約",
-    privacy: "プライバシー",
-    security: "セキュリティ",
   },
   home: {
     title: "T3 Code | コーディングエージェントのためのオープンソースのコントロールプレーン",

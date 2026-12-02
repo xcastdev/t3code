@@ -14,9 +14,6 @@ export const de: Messages = {
     mitLicensed: "MIT-lizenziert",
     iosApp: "iOS-App",
     androidApp: "Android-App",
-    terms: "Nutzungsbedingungen",
-    privacy: "Datenschutz",
-    security: "Sicherheit",
   },
   home: {
     title: "T3 Code | Die Open-Source-Steuerzentrale für Coding-Agents",

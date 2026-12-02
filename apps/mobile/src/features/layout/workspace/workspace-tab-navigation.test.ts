@@ -64,7 +64,7 @@ describe("workspace tab selections", () => {
   });
 
   it("doesn't remember pages a Settings row doesn't open", () => {
-    for (const name of ["SettingsEnvironmentNew", "SettingsProjectOverview", "SettingsLegal"]) {
+    for (const name of ["SettingsEnvironmentNew", "SettingsProjectOverview"]) {
       expect(workspaceSelectionsIn([home, settings, { key: name, name }], {}).settings).toBe(
         undefined,
       );
@@ -286,10 +286,5 @@ describe("Settings links", () => {
     const appearance = follow("settings/appearance");
     expect(names(appearance)).toEqual(["Home", "Settings", "SettingsAppearance"]);
     expect(appearance.routes[1]!.key).toBe(open.routes[1]!.key);
-  });
-
-  it("opens the legal link as a modal over the workspace", () => {
-    const state = { routes: [{ name: "Home" }, { name: "SettingsLegal" }] };
-    expect(restoreSettingsLinkState(state, "SettingsAppearance")).toBe(state);
   });
 });

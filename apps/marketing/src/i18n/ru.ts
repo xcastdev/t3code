@@ -14,9 +14,6 @@ export const ru: Messages = {
     mitLicensed: "Лицензия MIT",
     iosApp: "Приложение для iOS",
     androidApp: "Приложение для Android",
-    terms: "Условия",
-    privacy: "Конфиденциальность",
-    security: "Безопасность",
   },
   home: {
     title: "T3 Code | Открытый пульт управления ИИ-агентами для программирования",

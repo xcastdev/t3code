@@ -14,9 +14,6 @@ export const ptBR: Messages = {
     mitLicensed: "Licença MIT",
     iosApp: "App para iOS",
     androidApp: "App para Android",
-    terms: "Termos",
-    privacy: "Privacidade",
-    security: "Segurança",
   },
   home: {
     title: "T3 Code | O painel de controle open source para agentes de programação",

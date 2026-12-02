@@ -20,12 +20,6 @@ The only official websites are https://t3.codes and the web app at https://app.t
 - [npm package](https://www.npmjs.com/package/t3): run \`npx t3@latest\`
 - [iOS app](${IOS_APP_STORE_URL})
 - [Android app](${ANDROID_PLAY_STORE_URL})
-
-## Policies
-
-- [Security policy](${absoluteUrl("/security-policy")})
-- [Privacy policy](${absoluteUrl("/privacy-policy")})
-- [Terms of service](${absoluteUrl("/terms-of-service")})
 `;
   return new Response(body, { headers: { "Content-Type": "text/plain; charset=utf-8" } });
 };

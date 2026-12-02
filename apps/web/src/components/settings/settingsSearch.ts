@@ -990,12 +990,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["onboarding setup first run getting started agents import projects"],
   },
   {
-    id: "privacy-policy",
-    title: "Privacy policy",
-    to: "/settings/about",
-    searchTerms: ["telemetry analytics usage data tracking legal opt out"],
-  },
-  {
     id: "telemetry-export",
     title: "OpenTelemetry export",
     to: "/settings/diagnostics",

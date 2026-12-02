@@ -14,9 +14,6 @@ export const ko: Messages = {
     mitLicensed: "MIT 라이선스",
     iosApp: "iOS 앱",
     androidApp: "Android 앱",
-    terms: "이용약관",
-    privacy: "개인정보처리방침",
-    security: "보안",
   },
   home: {
     title: "T3 Code | 코딩 에이전트를 위한 오픈 소스 컨트롤 플레인",

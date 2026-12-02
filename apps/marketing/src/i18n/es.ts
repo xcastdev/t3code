@@ -15,9 +15,6 @@ export const es: Messages = {
     mitLicensed: "Licencia MIT",
     iosApp: "App para iOS",
     androidApp: "App para Android",
-    terms: "Términos",
-    privacy: "Privacidad",
-    security: "Seguridad",
   },
   home: {
     title: "T3 Code | El panel de control de código abierto para agentes de programación",
