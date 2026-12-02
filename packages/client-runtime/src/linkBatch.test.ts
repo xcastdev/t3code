@@ -31,9 +31,17 @@ describe("linkBatchCandidates", () => {
       machine("linked", { linked: true, connected: false }),
       machine("offline", { connected: false }),
       machine("viewer"),
-      machine("loopback", { urls: [] }),
+      machine("loopback", { urls: [], savedUrls: [] }),
+      // Reached through the relay: only the addresses it reports, which no one approved.
+      machine("relayed", { savedUrls: [] }),
     ];
-    const writable = new Set([id("ready"), id("linked"), id("offline"), id("loopback")]);
+    const writable = new Set([
+      id("ready"),
+      id("linked"),
+      id("offline"),
+      id("loopback"),
+      id("relayed"),
+    ]);
     expect(
       linkBatchCandidates(machines, writable, "loaded").map(({ machine, blocked }) => [
         machine.label,
@@ -45,6 +53,7 @@ describe("linkBatchCandidates", () => {
       ["offline", "not_connected"],
       ["viewer", "no_access"],
       ["loopback", "no_address"],
+      ["relayed", "no_saved_address"],
     ]);
   });
 
@@ -200,7 +209,7 @@ describe("linkBackOffer", () => {
     environmentId: id("source"),
     connected: true,
     writable: true,
-    urls: ["https://source.example.ts.net"],
+    savedUrls: ["https://source.example.ts.net"],
   };
   const target = { connected: true, offersLinks: true, writable: true, links: [] };
   const offer = (overrides: {
@@ -250,7 +259,7 @@ describe("linkBackOffer", () => {
       kind: "blocked",
       reason: "source_no_access",
     });
-    expect(offer({ source: { urls: [] } })).toEqual({
+    expect(offer({ source: { savedUrls: [] } })).toEqual({
       kind: "blocked",
       reason: "source_no_address",
     });

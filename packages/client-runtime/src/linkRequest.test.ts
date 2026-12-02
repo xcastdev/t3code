@@ -115,12 +115,18 @@ const presentation = (
   label: string,
   options: {
     readonly saved?: ReadonlyArray<string>;
+    /** Routes saved from what the server reports, after the saved ones. */
+    readonly learned?: ReadonlyArray<string>;
     readonly reported?: ReadonlyArray<string>;
     readonly connected?: boolean;
   } = {},
 ): EnvironmentPresentation & { readonly environmentId: EnvironmentId } => {
   const environmentId = EnvironmentId.make(id);
-  const [first, ...rest] = (options.saved ?? []).map((httpBaseUrl, index) => {
+  const relay = {
+    target: new RelayConnectionTarget({ environmentId, label }),
+    profile: Option.none(),
+  };
+  const bearer = (httpBaseUrl: string, index: number, learned: boolean) => {
     const connectionId = `${id}-${index}`;
     return {
       target: new BearerConnectionTarget({ environmentId, label, connectionId }),
@@ -131,17 +137,21 @@ const presentation = (
           label,
           httpBaseUrl,
           wsBaseUrl: httpBaseUrl,
+          ...(learned ? { learned: true } : {}),
         }),
       ),
     };
-  });
+  };
+  const saved = (options.saved ?? []).map((url, index) => bearer(url, index, false));
+  const learned = (options.learned ?? []).map((url, index) =>
+    bearer(url, saved.length + index, true),
+  );
+  const [first = relay, ...rest] =
+    saved.length === 0 ? [relay, ...learned] : [...saved, ...learned];
   return {
     environmentId,
     entry: {
-      ...(first ?? {
-        target: new RelayConnectionTarget({ environmentId, label }),
-        profile: Option.none(),
-      }),
+      ...first,
       ...(rest.length === 0 ? {} : { alternateRoutes: rest }),
       enabled: true,
     },
@@ -220,6 +230,30 @@ describe("linkableMachines", () => {
       },
       undefined,
       undefined,
+    ]);
+  });
+
+  it("never approves a route learned from what the server reports", () => {
+    const here = presentation("environment-here", "Here", { saved: ["http://localhost:3773"] });
+    const relayed = presentation("environment-relayed", "Relayed", {
+      learned: ["http://192.168.1.20:3773"],
+    });
+    const tailnet = presentation("environment-tailnet", "Tailnet", {
+      saved: ["https://box.ts.net"],
+      learned: ["http://192.168.1.30:3773"],
+    });
+    const listed = linkableMachines({
+      environments: [here, relayed, tailnet],
+      threadEnvironmentId: here.environmentId,
+      links: [],
+    });
+    expect(listed.map(savedLinkAddresses)).toEqual([
+      undefined,
+      {
+        url: "https://box.ts.net",
+        alternateUrls: ["http://192.168.1.30:3773"],
+        addressConfirmed: true,
+      },
     ]);
   });
 

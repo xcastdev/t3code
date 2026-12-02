@@ -17,6 +17,7 @@ import { pickMediaDownload, saveAdmittedMedia } from "../media/saveAdmittedMedia
 import { toastManager } from "../ui/toast";
 
 // Learned routes have no ranged download reader, so the file is buffered in memory.
+// Desktop reads it over IPC, which stops at its own 256 MiB cap first.
 const LEARNED_ROUTE_MAX_BYTES = 1024 ** 3;
 
 const fileName = (path: string) => path.split(/[\\/]/).at(-1) || path;

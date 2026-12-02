@@ -79,8 +79,7 @@ export async function saveAdmittedMedia(
       throw new Error(m(msg("The verified download connection is unavailable.")));
     }
   };
-  if (savingInTab)
-    throw new Error(m(msg("Finish the current video download before starting another.")));
+  if (savingInTab) throw new Error(m(msg("Finish the current download before starting another.")));
 
   const lifetime = new AbortController();
   const activity = AbortSignal.any([cancel, admission, lifetime.signal]);

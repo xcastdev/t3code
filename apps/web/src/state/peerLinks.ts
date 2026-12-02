@@ -169,7 +169,7 @@ export function useLinkBackOffers(
           environmentId: sourceId,
           connected: source.connected,
           writable: writable.has(sourceId),
-          urls: source.urls,
+          savedUrls: source.savedUrls,
         },
         target: {
           connected: target.connection.phase === "connected",

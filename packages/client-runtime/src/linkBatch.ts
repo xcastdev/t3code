@@ -24,7 +24,8 @@ export type LinkBatchBlock =
   | "linked"
   | "not_connected"
   | "no_access"
-  | "no_address";
+  | "no_address"
+  | "no_saved_address";
 
 /** Whether the linking environment's own links are known yet. */
 export type LinkListState = "loading" | "failed" | "loaded";
@@ -62,7 +63,10 @@ export const linkBatchCandidates = (
               ? "no_access"
               : machine.urls.length === 0
                 ? "no_address"
-                : null,
+                : // The server refuses an address the user never approved.
+                  machine.savedUrls.length === 0
+                  ? "no_saved_address"
+                  : null,
   }));
 
 export const linkBatchBlockLabel = (
@@ -80,6 +84,8 @@ export const linkBatchBlockLabel = (
       return resolve(msg("Your session there cannot create pairing codes"));
     case "no_address":
       return resolve(msg("No address another machine can reach"));
+    case "no_saved_address":
+      return resolve(msg("Link it on its own to choose its address"));
   }
 };
 
@@ -120,7 +126,8 @@ export const linkBackOffer = (input: {
     readonly connected: boolean;
     /** The client's session there may create pairing codes: `access:write`. */
     readonly writable: boolean;
-    readonly urls: ReadonlyArray<string>;
+    /** The addresses the user saved for it: the only ones a link may send its code to unasked. */
+    readonly savedUrls: ReadonlyArray<string>;
   };
 }): LinkBackOffer => {
   const { target, source } = input;
@@ -128,7 +135,7 @@ export const linkBackOffer = (input: {
   if (!target.offersLinks) return { kind: "blocked", reason: "target_links_off" };
   if (!target.writable) return { kind: "blocked", reason: "target_no_access" };
   if (!source.writable) return { kind: "blocked", reason: "source_no_access" };
-  if (source.urls.length === 0) return { kind: "blocked", reason: "source_no_address" };
+  if (source.savedUrls.length === 0) return { kind: "blocked", reason: "source_no_address" };
   // Unknown or already there: offering it could replace a working token.
   if (
     target.links === null ||

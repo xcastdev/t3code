@@ -48,7 +48,7 @@ export interface FleetEnvironmentInput {
   readonly offersLinks: boolean;
   /** This client's session there may create links from it and pairing codes on it. */
   readonly canWriteAccess: boolean;
-  /** An address another machine can reach it at, so a link to it needs no typed address. */
+  /** An address the user saved for it, so a link to it needs no typed or approved address. */
   readonly hasLinkAddress: boolean;
 }
 
@@ -299,7 +299,7 @@ export function fleetLinkBackOffered(graph: FleetGraph, edge: FleetLinkEdge): bo
       environmentId: source.environmentId,
       connected: source.phase === "connected",
       writable: source.canWriteAccess,
-      urls: source.hasLinkAddress ? [""] : [],
+      savedUrls: source.hasLinkAddress ? [""] : [],
     },
     target: {
       connected: target.phase === "connected",

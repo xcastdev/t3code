@@ -189,8 +189,8 @@ export function MediaActions({
         return gt("Temporary download storage is full. Try again later.");
       case "The prepared download expired. Choose Save again.":
         return gt("The prepared download expired. Choose Save again.");
-      case "Finish the current video download before starting another.":
-        return gt("Finish the current video download before starting another.");
+      case "Finish the current download before starting another.":
+        return gt("Finish the current download before starting another.");
       case "Open T3 Code in its own tab to save this video.":
         return gt("Open T3 Code in its own tab to save this video.");
       case "This connection cannot read host files.":

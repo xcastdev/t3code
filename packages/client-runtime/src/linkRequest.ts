@@ -13,7 +13,7 @@ import {
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 
 import type { EnvironmentPresentation } from "./connection/presentation.ts";
-import { connectionRoutes, routeHttpBaseUrl } from "./connection/routes.ts";
+import { connectionRoutes, isLearned, routeHttpBaseUrl } from "./connection/routes.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
@@ -89,7 +89,10 @@ export interface LinkableMachine {
    * only over SSH or loopback, which name this client's device.
    */
   readonly urls: ReadonlyArray<string>;
-  /** The part of `urls` this client saved and connects to itself, never a relay. */
+  /**
+   * The part of `urls` the user saved and this client connects to itself: never a relay, nor a
+   * route learned from what the server reports, which no one approved.
+   */
   readonly savedUrls: ReadonlyArray<string>;
 }
 
@@ -122,7 +125,7 @@ export function linkableMachines(input: {
       );
       const routes = connectionRoutes(environment.entry).flatMap((route) => {
         const url = route.target._tag === "RelayConnectionTarget" ? null : routeHttpBaseUrl(route);
-        return url === null || isLoopbackUrl(url) ? [] : [url];
+        return url === null || isLoopbackUrl(url) ? [] : [{ url, learned: isLearned(route) }];
       });
       return {
         environmentId: environment.environmentId,
@@ -130,8 +133,10 @@ export function linkableMachines(input: {
         machine: resolveEnvironmentMachineKind(environment.serverConfig),
         connected: environment.connection.phase === "connected",
         linked: linkedIds.has(environment.environmentId),
-        urls: [...new Set([...reported, ...routes])].filter((url) => !isLoopbackUrl(url)),
-        savedUrls: [...new Set(routes)],
+        urls: [...new Set([...reported, ...routes.map((route) => route.url)])].filter(
+          (url) => !isLoopbackUrl(url),
+        ),
+        savedUrls: [...new Set(routes.flatMap((route) => (route.learned ? [] : [route.url])))],
       };
     });
 }
