@@ -23,18 +23,22 @@ delegation cannot widen a relay grant. The embedded relay bootstraps its owner
 into the hosting environment once, so that link cannot be unlinked while the
 relay runs there.
 
-Guest links are the one exception to needing a relay grant. The ingress
-forwards a fixed allowlist (`isGuestLinkRequest` in
+Guest links and public MCP / OAuth endpoints are the two exceptions to needing a
+relay grant. For guests, the ingress forwards a fixed allowlist
+(`isGuestLinkRequest` in
 [RelayForwarding](../../packages/relay-core/src/RelayForwarding.ts): the guest
 page, `/assets/*` without source maps, the icons the page links, and
 `/api/guest/*`) with no relay credential, still subject to the origin's
 admission, the environment's forwarding switch, and its per-environment
 `guestAccessEnabled` switch (off by default; turning it off aborts only guest
-streams). Widening that list exposes
-environment routes to anyone who can reach the origin. The relay filters assets
-rather than the environment because only the relay knows a request carried no
-grant, and the Vite manifest the environment reads omits chunks that workers
-load (Shiki grammars, for one).
+streams). For external MCP apps (ChatGPT, Claude, etc.), `isPublicMcpRequest`
+forwards `/mcp`, `/connect-agent`, `/oauth/mcp/*`, and `/.well-known/oauth-*`
+through the same bounded unauthenticated slot pool while forwarding is on; the
+environment checks the OAuth token or approval code itself. Widening either list
+exposes environment routes to anyone who can reach the origin. The relay filters
+assets rather than the environment because only the relay knows a request
+carried no grant, and the Vite manifest the environment reads omits chunks that
+workers load (Shiki grammars, for one).
 
 Anonymous guests must not starve granted traffic on the shared tunnel. The edge
 caps guest exchanges at a quarter of its slots, closes a guest exchange idle

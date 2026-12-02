@@ -85,6 +85,42 @@ export function isGuestLinkRequest(method: string | undefined, target: string | 
   );
 }
 
+const publicMcpReadPaths = new Set([
+  "/.well-known/oauth-protected-resource",
+  "/.well-known/oauth-protected-resource/mcp",
+  "/.well-known/oauth-authorization-server",
+  "/oauth/mcp/authorize",
+  "/connect-agent",
+]);
+const publicMcpPostPaths = new Set([
+  "/oauth/mcp/register",
+  "/oauth/mcp/approval",
+  "/oauth/mcp/decision",
+  "/oauth/mcp/token",
+]);
+
+/**
+ * What an external MCP client (ChatGPT, Claude, etc.) needs without a relay grant: MCP OAuth
+ * discovery, registration, approval, token exchange, and the `/mcp` endpoint itself, which checks
+ * the client's OAuth bearer token on the environment.
+ */
+export function isPublicMcpRequest(method: string | undefined, target: string | undefined) {
+  const path = target?.split("?", 1)[0] ?? "";
+  if (!guestSegments.test(path) || path.split("/").some((part) => part === "." || part === "..")) {
+    return false;
+  }
+  if (path === "/mcp") {
+    return method === "GET" || method === "POST" || method === "DELETE";
+  }
+  if (publicMcpReadPaths.has(path)) {
+    return method === "GET" || method === "HEAD";
+  }
+  if (publicMcpPostPaths.has(path)) {
+    return method === "POST";
+  }
+  return false;
+}
+
 export class RelayForwardingUnavailableError extends Schema.TaggedError<
   RelayForwardingUnavailableError,
   { readonly brand: unique symbol }
@@ -106,6 +142,11 @@ export class RelayForwarding extends Context.Service<
     ) => Effect.Effect<void, RuntimeError | RelayForwardingUnavailableError>;
     /** Forwards a guest-link request (see `isGuestLinkRequest`) with no relay credential. */
     readonly forwardGuest: (
+      environmentId: EnvironmentId,
+      exchange: RelayForwardingExchange,
+    ) => Effect.Effect<void, RuntimeError | RelayForwardingUnavailableError>;
+    /** Forwards a public MCP / OAuth request (see `isPublicMcpRequest`) with no relay credential. */
+    readonly forwardPublicMcp: (
       environmentId: EnvironmentId,
       exchange: RelayForwardingExchange,
     ) => Effect.Effect<void, RuntimeError | RelayForwardingUnavailableError>;
@@ -379,6 +420,20 @@ const make = Effect.fn("RelayForwarding.make")(function* (
     yield* forwardWith(runtime.authorizeGuest(environmentId), environmentId, exchange, true);
   });
 
+  const forwardPublicMcp = Effect.fn("RelayForwarding.forwardPublicMcp")(function* (
+    environmentId: EnvironmentId,
+    exchange: RelayForwardingExchange,
+  ) {
+    if (
+      exchange.kind === "upgrade" ||
+      exchange.hosted !== undefined ||
+      !isPublicMcpRequest(exchange.request.method, exchange.request.url)
+    ) {
+      return yield* new RelayAccessDeniedError();
+    }
+    yield* forwardWith(runtime.authorizePublicMcp(environmentId), environmentId, exchange, true);
+  });
+
   const deliverHook = Effect.fn("RelayForwarding.deliverHook")(function* (
     environmentId: EnvironmentId,
     request: RelayTunnelHookRequest,
@@ -404,7 +459,13 @@ const make = Effect.fn("RelayForwarding.make")(function* (
     return reply.value;
   });
 
-  return RelayForwarding.of({ openPublisher, forward, forwardGuest, deliverHook });
+  return RelayForwarding.of({
+    openPublisher,
+    forward,
+    forwardGuest,
+    forwardPublicMcp,
+    deliverHook,
+  });
 });
 
 export const layer = (bindings: ReadonlyArray<RelayForwardingBinding>) =>

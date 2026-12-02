@@ -403,7 +403,7 @@ function ceilingReason(details: AuthMcpApprovalDetails, access: AuthMcpClientAcc
 }
 
 /** One access level in a radio group; `description` replaces the level's own, null hides it. */
-function AccessOption({
+export function AccessOption({
   access,
   selected,
   disabledReason,

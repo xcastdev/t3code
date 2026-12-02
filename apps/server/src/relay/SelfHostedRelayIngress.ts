@@ -25,6 +25,7 @@ import {
 } from "@t3tools/contracts/selfHostedRelayHosted";
 import {
   isGuestLinkRequest,
+  isPublicMcpRequest,
   RelayForwarding,
   type RelayForwardingBinding,
   type RelayForwardingExchange,
@@ -814,9 +815,13 @@ export const start = Effect.fn("SelfHostedRelayIngress.start")(function* (
           return reject(403);
       }
     }
-    // A guest has no relay grant; the environment checks the guest link itself.
+    // A guest or external MCP client has no relay grant; the environment checks the guest link or
+    // MCP OAuth credential itself.
     const guest = handle === undefined && !proxy && isGuestLinkRequest(request.method, request.url);
-    const credential = guest ? undefined : (handle ?? bearerHeader(request, "proxy-authorization"));
+    const publicMcp =
+      !guest && handle === undefined && !proxy && isPublicMcpRequest(request.method, request.url);
+    const credential =
+      guest || publicMcp ? undefined : (handle ?? bearerHeader(request, "proxy-authorization"));
     if (typeof credential === "number") return reject(credential);
     const audience = hosted === undefined ? alias : { ...alias, clientOrigin: hosted.clientOrigin };
     const peer =
@@ -839,10 +844,13 @@ export const start = Effect.fn("SelfHostedRelayIngress.start")(function* (
     run(
       Effect.gen(function* () {
         if (credential === undefined) {
-          return yield* forwarding.forwardGuest(binding.environmentId, {
-            ...exchange,
-            signal: cancel.signal,
-          });
+          return yield* (publicMcp ? forwarding.forwardPublicMcp : forwarding.forwardGuest)(
+            binding.environmentId,
+            {
+              ...exchange,
+              signal: cancel.signal,
+            },
+          );
         }
         const admission =
           handle === undefined

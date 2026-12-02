@@ -26,10 +26,18 @@ import {
 } from "@t3tools/contracts";
 import { Link, useBlocker } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, PlusIcon, TerminalIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  PlusIcon,
+  SmartphoneIcon,
+  TerminalIcon,
+} from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
+import { MOBILE_APP_URL } from "../../branding";
 import { isElectron } from "../../env";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { usePersistEnvironmentProviderInstanceMutation } from "../../hooks/useSettings";
@@ -90,6 +98,7 @@ import { ACPRegistryIcon } from "../Icons";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
+import { QRCodeSvg } from "../ui/qr-code";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
 import { ScrollArea } from "../ui/scroll-area";
 import { SidebarInset } from "../ui/sidebar";
@@ -113,11 +122,13 @@ export function WelcomePage({
   readonly onDone: (projectRef?: ScopedProjectRef) => void | Promise<void>;
 }) {
   const { environments } = useEnvironments();
-  const label =
-    environments.find((environment) => environment.environmentId === environmentId)?.label ??
-    "this computer";
+  const currentEnvironment = environments.find(
+    (environment) => environment.environmentId === environmentId,
+  );
+  const label = currentEnvironment?.label ?? "this computer";
+  const relayPublicOrigin = currentEnvironment?.serverConfig?.relayPublicOrigin ?? null;
   const agentReady = useWelcomeAgents(environmentId).readyCount > 0;
-  // `t3` on PATH belongs to the primary computer, so only it offers it.
+  // The phone and `t3` on PATH belong to the primary computer, so only it offers them.
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
   const scans = useProjectScans([environmentId]);
   const [storedSelection, storeSelection] = useLocalStorage(
@@ -263,6 +274,7 @@ export function WelcomePage({
                 projectImport={projectImport}
                 isImporting={isImporting}
               />
+              {isPrimary ? <PhoneSection relayPublicOrigin={relayPublicOrigin} /> : null}
             </div>
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
               {agentReady ? (
@@ -324,6 +336,88 @@ function WelcomeSection({
       <h2 className="text-sm leading-10 text-muted-foreground">{title}</h2>
       <div className="min-w-0">{children}</div>
     </section>
+  );
+}
+
+function PhoneSection({ relayPublicOrigin }: { readonly relayPublicOrigin: string | null }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <WelcomeSection title="Phone">
+      <Collapsible open={open} onOpenChange={setOpen}>
+        <div className="flex min-h-10 items-center justify-between gap-4">
+          <CollapsibleTrigger className="flex min-w-0 flex-1 items-center gap-3 text-left">
+            <RowIcon>
+              <SmartphoneIcon className="size-4" />
+            </RowIcon>
+            <span className="min-w-0 flex-1 text-sm font-medium text-foreground">
+              Use T3 Code on your phone
+            </span>
+            {open ? (
+              <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
+            ) : (
+              <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
+            )}
+          </CollapsibleTrigger>
+        </div>
+        <CollapsiblePanel>
+          <div className="flex items-center gap-8 pt-2 pb-3 pl-8">
+            <ol className="min-w-0 flex-1 space-y-5">
+              <PhoneStep step={1}>
+                <p className="text-sm text-foreground">Scan with your phone to get the app.</p>
+              </PhoneStep>
+              <PhoneStep step={2}>
+                {relayPublicOrigin !== null ? (
+                  <>
+                    <p className="flex gap-1.5 text-sm text-foreground">
+                      <CheckIcon className="mt-0.5 size-4 shrink-0 text-success-foreground" />
+                      This computer is publishing through your self-hosted relay. Issue a device
+                      pairing in Relay settings to connect your phone.
+                    </p>
+                    <Button variant="outline" size="xs" render={<Link to="/settings/relay" />}>
+                      Open Relay settings
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-sm text-foreground">
+                      Pair your phone directly on your network, or set up a self-hosted relay to
+                      reach this computer from anywhere.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant="outline" size="xs" render={<Link to="/settings/relay" />}>
+                        Set up relay
+                      </Button>
+                      <Button variant="outline" size="xs" render={<Link to="/settings/access" />}>
+                        Pair directly
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </PhoneStep>
+            </ol>
+            {/* One code for both stores: the link opens the store that matches the phone. */}
+            <div className="shrink-0 rounded-lg bg-white p-1.5">
+              <QRCodeSvg
+                value={MOBILE_APP_URL}
+                size={124}
+                level="M"
+                marginSize={2}
+                title="T3 Code app for iPhone and Android"
+              />
+            </div>
+          </div>
+        </CollapsiblePanel>
+      </Collapsible>
+    </WelcomeSection>
+  );
+}
+
+function PhoneStep({ step, children }: { readonly step: number; readonly children: ReactNode }) {
+  return (
+    <li className="flex gap-3">
+      <span className="w-3 shrink-0 text-sm text-muted-foreground tabular-nums">{step}</span>
+      <div className="flex min-w-0 flex-col items-start gap-2">{children}</div>
+    </li>
   );
 }
 

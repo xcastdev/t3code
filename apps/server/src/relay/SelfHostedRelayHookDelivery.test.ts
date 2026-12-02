@@ -35,6 +35,7 @@ it.effect.each([
           openPublisher: () => Effect.die("unexpected publisher"),
           forward: () => Effect.die("unexpected forward"),
           forwardGuest: () => Effect.die("unexpected forward"),
+          forwardPublicMcp: () => Effect.die("unexpected forward"),
           deliverHook: () =>
             Effect.fail(new Forwarding.RelayForwardingUnavailableError({ reason })),
         }),

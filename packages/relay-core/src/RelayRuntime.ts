@@ -254,10 +254,17 @@ export class RelayRuntime extends Context.Service<
       operation: LiveOperation,
     ) => Effect.Effect<AbortSignal, OperationError, Scope.Scope>;
     /**
-     * Admits an anonymous guest-link exchange to an enrolled environment while its forwarding is
-     * on. The environment checks the guest credential.
+     * Admits an anonymous guest-link exchange to an enrolled environment while its forwarding and
+     * guest access are on. The environment checks the guest credential.
      */
     readonly authorizeGuest: (
+      environmentId: EnvironmentId,
+    ) => Effect.Effect<AbortSignal, OperationError, Scope.Scope>;
+    /**
+     * Admits a public MCP or OAuth exchange to an enrolled environment while its forwarding is on.
+     * The environment checks the OAuth credential or approval code.
+     */
+    readonly authorizePublicMcp: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<AbortSignal, OperationError, Scope.Scope>;
   }
@@ -1557,6 +1564,16 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
     );
   });
 
+  const authorizePublicMcp = Effect.fn("RelayRuntime.authorizePublicMcp")(function* (
+    environmentId: EnvironmentId,
+  ) {
+    return yield* admitStream(
+      { kind: "forward", environmentId },
+      Effect.succeed({ grantId: null }),
+      false,
+    );
+  });
+
   const pushTargets = Effect.fn("RelayRuntime.pushTargets")(function* () {
     return yield* transaction(
       Effect.gen(function* () {
@@ -1860,6 +1877,7 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
     revokeDevice,
     authorizeLive,
     authorizeGuest,
+    authorizePublicMcp,
     setHookPolicy,
     getHookPolicy,
     authorizeHook,

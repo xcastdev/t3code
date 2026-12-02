@@ -993,8 +993,12 @@ it.live.each([
         ),
       );
 
-    // Guest access is off per environment by default on the relay.
+    // Guest access is off per environment by default on the relay, while public MCP / OAuth routes
+    // forward as long as Forwarding is on (the environment checks OAuth credentials itself).
     expect((yield* request("GET", "/guest")).status).toBe(403);
+    expect((yield* request("GET", "/.well-known/oauth-protected-resource/mcp")).status).toBe(200);
+    expect((yield* request("POST", "/mcp")).status).toBe(200);
+    seen.length = 0;
     expect((yield* setGuestAccess(true)).status).toBe(204);
 
     const guest: ReadonlyArray<readonly [string, string]> = [

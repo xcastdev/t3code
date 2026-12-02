@@ -2608,6 +2608,9 @@ const layerCoreWsRpc = (
         const auth = yield* serverAuth.getDescriptor();
         const scratchWorkspaceRoot = yield* managedFolders.scratchRoot;
         const lastEventLoopStall = yield* eventLoopMonitor.latestNoticeableStall;
+        const relayPublicHost = yield* yield* GuestShareService.GuestLinkHost;
+        const relayPublicOrigin =
+          relayPublicHost === null ? undefined : `https://${relayPublicHost}`;
         const discovery = yield* resolveOpenDiscoveryForConfig({
           editors: externalLauncher.resolveAvailableEditors(),
           fileManagerRevealKind: externalLauncher.resolveFileManagerRevealKind(),
@@ -2629,6 +2632,7 @@ const layerCoreWsRpc = (
           issues: keybindingsConfig.issues,
           providers,
           ...discovery,
+          ...(relayPublicOrigin === undefined ? {} : { relayPublicOrigin }),
           observability: {
             logsDirectoryPath: config.logsDir,
             localTracingEnabled: true,
