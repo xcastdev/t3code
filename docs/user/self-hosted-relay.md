@@ -174,33 +174,43 @@ certificate.
 
 ### Behind Cloudflare Tunnel or a reverse proxy
 
-The `ingress` listener can sit behind a proxy that terminates TLS for your
-public domain. Replace its `certificates` with `"behindProxy": true` and give it
-a loopback or private address:
+The `ingress` and `hookIngress` listeners can sit behind a proxy that terminates
+TLS for your public domains. Replace their certificate paths with
+`"behindProxy": true` and give each a loopback or private address:
 
 ```json
 "ingress": {
   "listen": { "host": "127.0.0.1", "port": 8481 },
   "behindProxy": true
+},
+"hookIngress": {
+  "listen": { "host": "127.0.0.1", "port": 8482 },
+  "origin": "https://hooks.relay.example.com",
+  "behindProxy": true,
+  "signingKeyPath": "hook-signing.key"
 }
 ```
 
-The relay then speaks plain HTTP on that address and serves only the public
-origins in `bindings`, matched exactly against the request's `Host` header.
-Proxies must pass the original `Host` through. The relay ignores
-`X-Forwarded-*` headers. A binding's `publicOrigin` no longer has to use the
-listener's port, so `https://laptop.relay.example.com` works. The `control`,
-`management` and `hookIngress` listeners keep their own TLS: environments pin
-the control certificate and open their tunnel with mutual TLS, so they must
-reach those listeners directly, for example over your tailnet.
+The relay then speaks plain HTTP on those addresses and serves only the
+configured origins (`bindings` on `ingress`, `origin` on `hookIngress`), matched
+exactly against the request's `Host` header. Proxies must pass the original
+`Host` through. The relay ignores `X-Forwarded-*` headers. A binding's
+`publicOrigin` and `hookIngress.origin` no longer have to use the listener's
+port, so standard HTTPS URLs (`https://laptop.relay.example.com`,
+`https://hooks.relay.example.com`) work. The `control` and `management`
+listeners keep their own TLS: environments pin the control certificate and open
+their tunnel with mutual TLS, so they must reach those listeners directly, for
+example over your tailnet.
 
-With Cloudflare Tunnel, route the hostname to the listener in the `cloudflared`
+With Cloudflare Tunnel, route each hostname to its listener in the `cloudflared`
 config:
 
 ```yaml
 ingress:
   - hostname: laptop.relay.example.com
     service: http://127.0.0.1:8481
+  - hostname: hooks.relay.example.com
+    service: http://127.0.0.1:8482
   - service: http_status:404
 ```
 

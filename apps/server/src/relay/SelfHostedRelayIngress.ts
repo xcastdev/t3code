@@ -58,7 +58,7 @@ import {
  */
 const GUEST_EXCHANGES_PER_PEER = 8;
 
-function isTrustedPeer(proxies: NodeNet.BlockList, address: string | undefined): boolean {
+export function isTrustedPeer(proxies: NodeNet.BlockList, address: string | undefined): boolean {
   if (address === undefined) return false;
   const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/iu.exec(address)?.[1];
   if (mapped !== undefined) return proxies.check(mapped, "ipv4");

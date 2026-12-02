@@ -128,14 +128,20 @@ const availablePorts = Effect.scoped(
   ),
 );
 
-const fixture = Effect.fn("SelfHostedRelayHookTest.fixture")(function* () {
+const fixture = Effect.fn("SelfHostedRelayHookTest.fixture")(function* (options?: {
+  readonly hookBehindProxy?: boolean;
+  readonly hookTrustedProxies?: ReadonlyArray<string>;
+}) {
   const files = yield* FileSystem.FileSystem;
   const directory = yield* files.makeTempDirectoryScoped({ prefix: "t3-hook-tls-" });
   const homeDirectory = `${directory}/relay`;
   const [ingressPort, controlPort, tunnelPort, hookPort, embeddedPort] = yield* availablePorts;
   const publicOrigin = `https://localhost:${ingressPort!}`;
   const controlOrigin = `https://localhost:${controlPort!}`;
-  const hookOrigin = `https://localhost:${hookPort!}`;
+  const hookBehindProxy = options?.hookBehindProxy === true;
+  const hookOrigin = hookBehindProxy
+    ? "https://hooks.relay.example"
+    : `https://localhost:${hookPort!}`;
   const listen = (port: number) => ({ host, port });
   const keys = NodeCrypto.generateKeyPairSync("ed25519", {
     privateKeyEncoding: { type: "pkcs8", format: "pem" },
@@ -204,12 +210,22 @@ const fixture = Effect.fn("SelfHostedRelayHookTest.fixture")(function* () {
         certificates: [{ ...pair, serverNames: ["localhost"] }],
       },
       control: { ...pair, listen: listen(controlPort!), origin: controlOrigin },
-      hookIngress: {
-        ...pair,
-        listen: listen(hookPort!),
-        origin: hookOrigin,
-        signingKeyPath: "hook-key.pem",
-      },
+      hookIngress: hookBehindProxy
+        ? {
+            listen: listen(hookPort!),
+            origin: hookOrigin,
+            behindProxy: true,
+            ...(options?.hookTrustedProxies === undefined
+              ? {}
+              : { trustedProxies: options.hookTrustedProxies }),
+            signingKeyPath: "hook-key.pem",
+          }
+        : {
+            ...pair,
+            listen: listen(hookPort!),
+            origin: hookOrigin,
+            signingKeyPath: "hook-key.pem",
+          },
       bindings: [
         {
           environmentId,
@@ -960,4 +976,83 @@ it.live("rejects permanently unsignable requests without accepting an offline ho
     assert.equal(result.status, 400);
     assert.equal(result.headers["x-t3-hook-outcome"], "rejected");
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+function sendPlainHook(
+  port: number,
+  path: string,
+  authority: string,
+  body: Buffer = rawBody,
+  method = "POST",
+) {
+  return new Promise<{
+    status: number | undefined;
+    headers: NodeHttp.IncomingHttpHeaders;
+    body: string;
+  }>((resolve, reject) => {
+    const request = NodeHttp.request(
+      {
+        host,
+        port,
+        method,
+        path,
+        headers: {
+          host: authority,
+          "content-type": "application/octet-stream",
+          "content-length": body.byteLength,
+        },
+      },
+      (response) => {
+        let result = "";
+        response.setEncoding("utf8");
+        response.on("data", (chunk: string) => {
+          result += chunk;
+        });
+        response.on("error", reject);
+        response.on("end", () =>
+          resolve({ status: response.statusCode, headers: response.headers, body: result }),
+        );
+      },
+    );
+    request.on("error", reject);
+    request.end(body);
+  });
+}
+
+it.live(
+  "accepts plain HTTP hooks behind a proxy only for the configured host and trusted peers",
+  () =>
+    Effect.gen(function* () {
+      const setup = yield* fixture({ hookBehindProxy: true, hookTrustedProxies: ["127.0.0.1"] });
+      const relay = yield* setup.start();
+      assert.equal((yield* relay.setPolicy("proxied-hook", true, true)).status, 200);
+
+      const wrongHost = yield* Effect.promise(() =>
+        sendPlainHook(setup.hookPort, rawHook("proxied-hook", "token"), "other.relay.example"),
+      );
+      assert.equal(wrongHost.status, 421);
+
+      const accepted = yield* Effect.promise(() =>
+        sendPlainHook(setup.hookPort, rawHook("proxied-hook", "token"), "hooks.relay.example"),
+      );
+      assert.equal(accepted.status, 202);
+      assert.equal(accepted.headers["x-t3-hook-outcome"], "held");
+
+      // Untrusted peer is closed at the TCP layer before sending any HTTP response.
+      const untrusted = yield* fixture({
+        hookBehindProxy: true,
+        hookTrustedProxies: ["10.255.255.1"],
+      });
+      yield* untrusted.start();
+      const refused = yield* Effect.result(
+        Effect.tryPromise(() =>
+          sendPlainHook(
+            untrusted.hookPort,
+            rawHook("proxied-hook", "token"),
+            "hooks.relay.example",
+          ),
+        ),
+      );
+      assert.equal(refused._tag, "Failure");
+    }).pipe(Effect.provide(NodeServices.layer)),
 );

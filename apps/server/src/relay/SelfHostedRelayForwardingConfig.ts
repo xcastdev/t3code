@@ -134,7 +134,18 @@ const decodeForwarding = Schema.decodeUnknownSync(
     ]),
     control: Schema.Struct({ listen: Listen, origin: dnsOrigin, ...pemPaths }),
     hookIngress: Schema.optionalKey(
-      Schema.Struct({ listen: Listen, origin: dnsOrigin, ...pemPaths, signingKeyPath: filePath }),
+      Schema.Union([
+        Schema.Struct({ listen: Listen, origin: dnsOrigin, ...pemPaths, signingKeyPath: filePath }),
+        Schema.Struct({
+          listen: PrivateListen,
+          origin: dnsOrigin,
+          behindProxy: Schema.Literal(true),
+          trustedProxies: Schema.optionalKey(
+            Schema.Array(trustedProxy).check(Schema.isMinLength(1), Schema.isMaxLength(64)),
+          ),
+          signingKeyPath: filePath,
+        }),
+      ]),
     ),
     /** A TLS listener serving the management API to remote devices at `origin` only. */
     management: Schema.optionalKey(
@@ -203,11 +214,19 @@ export interface SelfHostedRelayForwardingConfig {
     readonly origin: string;
   };
   readonly bindings: readonly RelayForwardingBinding[];
-  readonly hookIngress?: PemPair & {
-    readonly listen: SelfHostedRelayListen;
-    readonly origin: string;
-    readonly signingKey: string;
-  };
+  readonly hookIngress?:
+    | (PemPair & {
+        readonly listen: SelfHostedRelayListen;
+        readonly origin: string;
+        readonly signingKey: string;
+      })
+    | {
+        readonly listen: SelfHostedRelayListen;
+        readonly origin: string;
+        readonly behindProxy: true;
+        readonly trustedProxies?: ReadonlyArray<string>;
+        readonly signingKey: string;
+      };
   readonly management?: PemPair & {
     readonly listen: SelfHostedRelayListen;
     readonly origin: string;
@@ -429,7 +448,8 @@ function validateForwarding(config: ReturnType<typeof decodeForwarding>): void {
   if (
     originPort(new URL(control.origin)) !== control.listen.port ||
     (hookIngress !== undefined &&
-      (originPort(new URL(hookIngress.origin)) !== hookIngress.listen.port ||
+      ((!("behindProxy" in hookIngress) &&
+        originPort(new URL(hookIngress.origin)) !== hookIngress.listen.port) ||
         hookIngress.origin === control.origin ||
         bindings.some(
           ({ publicOrigin, canonicalOrigin }) =>
@@ -521,17 +541,25 @@ export const loadSelfHostedRelayForwardingConfig = Effect.fn(
     }),
   );
   const hooks = config.hookIngress;
-  const hookIngress =
+  const hookIngress: SelfHostedRelayForwardingConfig["hookIngress"] =
     hooks === undefined
       ? undefined
-      : {
-          ...(yield* readPair(resolve(hooks.certPath), resolve(hooks.keyPath), [
-            new URL(hooks.origin).hostname,
-          ])),
-          signingKey: yield* readHookKey(resolve(hooks.signingKeyPath), "private"),
-          listen: hooks.listen,
-          origin: hooks.origin,
-        };
+      : "behindProxy" in hooks
+        ? {
+            behindProxy: true,
+            ...(hooks.trustedProxies === undefined ? {} : { trustedProxies: hooks.trustedProxies }),
+            signingKey: yield* readHookKey(resolve(hooks.signingKeyPath), "private"),
+            listen: hooks.listen,
+            origin: hooks.origin,
+          }
+        : {
+            ...(yield* readPair(resolve(hooks.certPath), resolve(hooks.keyPath), [
+              new URL(hooks.origin).hostname,
+            ])),
+            signingKey: yield* readHookKey(resolve(hooks.signingKeyPath), "private"),
+            listen: hooks.listen,
+            origin: hooks.origin,
+          };
   const managementConfig = config.management;
   const management =
     managementConfig === undefined

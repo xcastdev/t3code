@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The hook-only listener owns Node's TLS and HTTP parser.
+import * as NodeHttp from "node:http";
 import * as NodeHttps from "node:https";
-import type * as NodeHttp from "node:http";
+import type * as NodeNet from "node:net";
 import type * as NodeStream from "node:stream";
 import {
   isSelfHostedRelayHookApplicationHeader,
@@ -16,10 +17,12 @@ import * as Schema from "effect/Schema";
 import {
   SelfHostedRelayConfigError,
   type SelfHostedRelayForwardingConfig,
+  trustedProxyList,
 } from "./SelfHostedRelayForwardingConfig.ts";
 import {
   authorityStatus,
   http1Options,
+  isTrustedPeer,
   listenHttps,
   oneExchange,
   sendStatus,
@@ -131,17 +134,29 @@ export const start = Effect.fn("SelfHostedRelayHookIngress.start")(function* (
   const scope = yield* Effect.scope;
   const run = Effect.runForkWith(yield* Effect.context<never>());
   const origin = new URL(config.origin);
+  const behindProxy = "behindProxy" in config;
   const server = yield* Effect.try({
-    try: () =>
-      NodeHttps.createServer({
+    try: () => {
+      if (behindProxy) {
+        const { ALPNProtocols: _alpn, handshakeTimeout: _handshake, ...options } = http1Options;
+        return NodeHttp.createServer({ ...options, requestTimeout: 15_000 });
+      }
+      return NodeHttps.createServer({
         ...http1Options,
         cert: config.cert,
         key: config.key,
         minVersion: "TLSv1.3",
         requestTimeout: 15_000,
-      }),
+      });
+    },
     catch: () => new SelfHostedRelayConfigError(),
   });
+  if ("trustedProxies" in config && config.trustedProxies !== undefined) {
+    const proxies = trustedProxyList(config.trustedProxies);
+    server.on("connection", (socket: NodeNet.Socket) => {
+      if (!isTrustedPeer(proxies, socket.remoteAddress)) socket.destroy();
+    });
+  }
   server.maxConnections = 128;
   const begin = oneExchange();
   const handle = (
@@ -151,7 +166,7 @@ export const start = Effect.fn("SelfHostedRelayHookIngress.start")(function* (
   ) => {
     const exchange = { kind: "http", request, response } as const;
     if (!begin(exchange)) return;
-    const invalid = authorityStatus(request, origin);
+    const invalid = authorityStatus(request, origin, behindProxy);
     if (invalid !== undefined) return sendStatus(exchange, invalid);
     const target = hookTarget(request.url ?? "");
     if (target === undefined) return sendStatus(exchange, 404);
@@ -202,14 +217,14 @@ export const start = Effect.fn("SelfHostedRelayHookIngress.start")(function* (
     head: Buffer,
   ) => {
     const exchange = { kind: "upgrade", request, socket, head } as const;
-    if (begin(exchange)) sendStatus(exchange, authorityStatus(request, origin) ?? 404);
+    if (begin(exchange)) sendStatus(exchange, authorityStatus(request, origin, behindProxy) ?? 404);
   };
   const rejectExpectation = (
     request: NodeHttp.IncomingMessage,
     response: NodeHttp.ServerResponse,
   ) => {
     const exchange = { kind: "http", request, response } as const;
-    if (begin(exchange)) sendStatus(exchange, authorityStatus(request, origin) ?? 417);
+    if (begin(exchange)) sendStatus(exchange, authorityStatus(request, origin, behindProxy) ?? 417);
   };
   server.on("upgrade", rejectUpgrade);
   server.on("connect", rejectUpgrade);

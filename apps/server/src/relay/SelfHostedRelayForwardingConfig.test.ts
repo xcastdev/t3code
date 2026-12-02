@@ -217,6 +217,35 @@ it.effect(
         }),
       );
       expect((yield* Effect.result(load))._tag).toBe("Failure");
+
+      // Plain HTTP hook ingress behind a TLS-terminating proxy accepts an origin on port 443 and
+      // optional trustedProxies, while rejecting public bind addresses.
+      const proxiedHooks = {
+        listen: listen(9555),
+        origin: "https://hooks.relay.example",
+        behindProxy: true as const,
+        trustedProxies: ["127.0.0.1"],
+        signingKeyPath: "hook-signer.pem",
+      };
+      yield* files.writeFileString(
+        path,
+        JSON.stringify({ ...manifest, hookIngress: proxiedHooks }),
+      );
+      expect((yield* load).hookIngress).toEqual({
+        listen: proxiedHooks.listen,
+        origin: proxiedHooks.origin,
+        behindProxy: true,
+        trustedProxies: ["127.0.0.1"],
+        signingKey: privateKey,
+      });
+      yield* files.writeFileString(
+        path,
+        JSON.stringify({
+          ...manifest,
+          hookIngress: { ...proxiedHooks, listen: { host: "0.0.0.0", port: 9555 } },
+        }),
+      );
+      expect((yield* Effect.result(load))._tag).toBe("Failure");
     }).pipe(Effect.provide(NodeServices.layer)),
 );
 
