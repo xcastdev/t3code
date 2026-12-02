@@ -202,6 +202,7 @@ import * as CodexManagedTokenBroker from "./provider/CodexManagedTokenBroker.ts"
 import * as WebhookRoute from "./scheduledTasks/webhookRoute.ts";
 import * as RelayDeliveryProof from "./scheduledTasks/RelayDeliveryProof.ts";
 import * as HeldHooksWaker from "./relay/HeldHooksWaker.ts";
+import { GuestLinkHost } from "./guest/GuestShareService.ts";
 import * as McpOAuth from "./auth/McpOAuth.ts";
 import * as McpOAuthHttp from "./auth/mcpOAuthHttp.ts";
 import {
@@ -705,6 +706,13 @@ const layerCloudManagedEndpointRuntime = Layer.mergeAll(
   ),
 );
 
+const layerConnectGuestLinkHost = Layer.effect(
+  GuestLinkHost,
+  CloudManagedEndpointRuntime.CloudManagedEndpointRuntime.useSync((runtime) =>
+    runtime.inspectConnector.pipe(Effect.map((facts) => facts?.hostname ?? null)),
+  ),
+);
+
 const layerScheduledTaskWebhookOrigin = Layer.effectContext(
   Effect.gen(function* () {
     const secrets = yield* ServerSecretStore.ServerSecretStore;
@@ -777,6 +785,7 @@ const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
   Layer.provideMerge(layerMcpCatalogRuntime),
   Layer.provide(UsageLimitSources.layerResetFallback),
   Layer.provide(layerScheduledTaskWebhookOrigin),
+  Layer.provide(layerConnectGuestLinkHost),
   Layer.provide(ProviderUsageAnalytics.layer),
   Layer.provide(layerCheckpointStore),
   Layer.provide(layerGitWorkflow),

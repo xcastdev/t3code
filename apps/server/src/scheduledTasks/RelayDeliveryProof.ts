@@ -21,8 +21,12 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import { CLOUD_MINT_PUBLIC_KEY, RELAY_ISSUER_SECRET, RELAY_URL_SECRET } from "../cloud/config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+
+// Secret names written by retired T3 Connect links; held hosted deliveries still verify against them.
+export const CLOUD_MINT_PUBLIC_KEY = "cloud-mint-ed25519-public-key";
+export const RELAY_URL_SECRET = "cloud-relay-url";
+export const RELAY_ISSUER_SECRET = "cloud-relay-issuer";
 
 /** Covers the relay's 24-hour hold plus a margin. */
 const MAX_PROOF_AGE = "25 hours";
