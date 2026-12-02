@@ -49,8 +49,7 @@ it.effect("a database from the last Connect build upgrades with its linked rows 
     assert.equal(yield* count("scheduled_task_webhook_deliveries"), 1);
     assert.equal(yield* count("peer_environment_links"), 1);
   }).pipe(
-    Effect.provide(SqlitePersistence.layerFromPath(dbPath)),
-    Effect.provide(NodeServices.layer),
+    Effect.provide(Layer.provideMerge(SqlitePersistence.layerFromPath(dbPath), NodeServices.layer)),
     Effect.ensuring(Effect.sync(() => NodeFS.rmSync(directory, { recursive: true, force: true }))),
   );
 });

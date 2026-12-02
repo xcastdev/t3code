@@ -2,11 +2,9 @@
 import * as NodeCrypto from "node:crypto";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- The upgrade fixture is a SQL dump loaded into a temporary file.
 import * as NodeFS from "node:fs";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Temporary database directory.
 import * as NodeOS from "node:os";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Fixture paths.
 import * as NodePath from "node:path";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Loads the fixture dump.
 import * as NodeSqlite from "node:sqlite";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -584,8 +582,7 @@ it.effect("a database from the last Connect build drains its hosted deliveries o
       },
     );
   }).pipe(
-    Effect.provide(SqlitePersistence.layerFromPath(dbPath)),
-    Effect.provide(NodeServices.layer),
+    Effect.provide(Layer.provideMerge(SqlitePersistence.layerFromPath(dbPath), NodeServices.layer)),
     Effect.ensuring(Effect.sync(() => NodeFS.rmSync(directory, { recursive: true, force: true }))),
   );
 });

@@ -250,7 +250,7 @@ describe("DesktopConnectionCatalogStore", () => {
             `${import.meta.dirname}/../../../../packages/client-runtime/src/connection/fixtures/connect-upgrade/${name}`,
           ),
         );
-      const catalog = (yield* fixture("catalog.json")).trim();
+      const catalog: unknown = JSON.parse(yield* fixture("catalog.json"));
       const envelope = yield* fixture("desktop-connection-catalog.json");
       const registry = yield* fixture("desktop-saved-environments.json");
 
@@ -264,7 +264,7 @@ describe("DesktopConnectionCatalogStore", () => {
             `${environment.stateDir}/connection-catalog.json`,
             envelope,
           );
-          assert.deepStrictEqual(yield* store.get, Option.some(catalog));
+          assert.deepStrictEqual(Option.map(yield* store.get, JSON.parse), Option.some(catalog));
         }),
       );
 

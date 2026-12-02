@@ -23,6 +23,7 @@ vi.mock("react-native", () => ({
     <button onClick={onPress}>{children}</button>
   ),
 }));
+vi.mock("gt-react-native", () => ({ useGT: () => (text: string) => text }));
 vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({ isFocused: () => false }),
   usePreventRemove: () => {},
