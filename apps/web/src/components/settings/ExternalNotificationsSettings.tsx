@@ -16,6 +16,7 @@ import {
 } from "@t3tools/client-runtime/external-notification-presentation";
 import {
   isAtomCommandInterrupted,
+  runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -38,7 +39,7 @@ import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popov
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
-import { searchableSetting, type SettingsSearchItemId } from "./settingsSearch";
+import { type SettingsSearchItemId, useSearchableSetting } from "./settingsSearch";
 import { useSettingsScope } from "./SettingsScopeContext";
 
 const EMPTY: ReadonlyArray<ExternalNotificationDestination> = [];
@@ -46,6 +47,7 @@ const PERMISSION_INPUT = { patch: { externalNotifications: { destinations: EMPTY
 
 export function ExternalNotificationsSettings() {
   const gt = useGT();
+  const searchableSetting = useSearchableSetting();
   const { environment } = useSettingsScope();
   const connected =
     environment?.connection.phase === "connected" && environment.serverConfig !== null;
@@ -100,31 +102,41 @@ function DestinationsEditor({
           : gt("Home Assistant")
       }
       onSave={async (current, snapshot) => {
-        const result = await externalNotificationsEnvironment.updateSettings.run(registry, {
-          environmentId,
-          input: {
-            patch: {
-              externalNotifications: {
-                destinations: destinationsPatch(
-                  current,
-                  snapshot?.destinations ?? EMPTY,
-                  supportsWebhookOptions,
-                ),
-                ...(snapshot?.revision === undefined ? {} : { revision: snapshot.revision }),
+        const result = await runAtomCommand(
+          registry,
+          externalNotificationsEnvironment.updateSettings,
+          {
+            environmentId,
+            input: {
+              patch: {
+                externalNotifications: {
+                  destinations: destinationsPatch(
+                    current,
+                    snapshot?.destinations ?? EMPTY,
+                    supportsWebhookOptions,
+                  ),
+                  ...(snapshot?.revision === undefined ? {} : { revision: snapshot.revision }),
+                },
               },
             },
           },
-        });
+          { reportFailure: false },
+        );
         if (result._tag === "Success") return "saved";
         return isAtomCommandInterrupted(result)
           ? null
           : describeExternalNotificationCommandFailure(squashAtomCommandFailure(result));
       }}
       onTest={async (destinationId) => {
-        const result = await externalNotificationsEnvironment.test.run(registry, {
-          environmentId,
-          input: { destinationId },
-        });
+        const result = await runAtomCommand(
+          registry,
+          externalNotificationsEnvironment.test,
+          {
+            environmentId,
+            input: { destinationId },
+          },
+          { reportFailure: false },
+        );
         if (result._tag === "Success") {
           const outcome = describeTestResult(result.value);
           return { text: outcome.message, ok: outcome.delivered };
@@ -175,6 +187,7 @@ export function DestinationListEditor({
   ) => Promise<{ readonly text: TestOutcome | CommandFailure; readonly ok: boolean } | null>;
 }) {
   const gt = useGT();
+  const searchableSetting = useSearchableSetting();
   const adapterLabels = {
     "home-assistant": gt("Home Assistant"),
     "generic-webhook": gt("Generic webhook"),

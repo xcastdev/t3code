@@ -4,7 +4,9 @@ import {
   type DestinationDraft,
 } from "@t3tools/client-runtime/external-notification-presentation";
 import {
+  type AtomCommandResult,
   isAtomCommandInterrupted,
+  runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -101,14 +103,14 @@ function useRelayCommand() {
     key: string,
     execute: (
       registry: React.ContextType<typeof RegistryContext>,
-    ) => Promise<Parameters<typeof isAtomCommandInterrupted>[0] & { _tag: string; value?: A }>,
+    ) => Promise<AtomCommandResult<A, unknown>>,
   ): Promise<A | null> => {
     if (pending !== null) return null;
     setPending(key);
     setProblem(null);
     const result = await execute(registry);
     setPending(null);
-    if (result._tag === "Success") return (result.value ?? null) as A | null;
+    if (result._tag === "Success") return result.value;
     if (!isAtomCommandInterrupted(result)) {
       setProblem({ key, problem: selfHostedRelayAdminProblem(squashAtomCommandFailure(result)) });
     }
@@ -117,8 +119,10 @@ function useRelayCommand() {
   return { pending, problem, run, registry };
 }
 
-/** Linking, pairing, revoking grants and exporting also need this environment's access grant. */
-const ACCESS_WRITE = { kind: "unlink" } as const;
+/** Pairing, revoking grants and exporting also need this environment's access grant. */
+const ACCESS_WRITE = { kind: "revokeGrant" } as const;
+/** Linking and unlinking also need `relay:configure`. */
+const LINK_WRITE = { kind: "link" } as const;
 
 /** One relay read, narrowed to the result its `kind` asked for. */
 function useRelayRead<K extends SelfHostedRelayAdminRead["kind"]>(
@@ -211,16 +215,21 @@ export function RelayAdministration() {
 function LinkRelayForm({ environmentId, embedded }: Scoped & { readonly embedded: boolean }) {
   const gt = useGT();
   const problems = useProblemMessages();
-  const canWrite = useAtomValue(relayAdmin.write.permissionAtom(environmentId, ACCESS_WRITE));
+  const canWrite = useAtomValue(relayAdmin.write.permissionAtom(environmentId, LINK_WRITE));
   const { pending, problem, run } = useRelayCommand();
   const [pairingLink, setPairingLink] = useState("");
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     await run("link", (registry) =>
-      relayAdmin.write.run(registry, {
-        environmentId,
-        input: { kind: "link", pairingLink: pairingLink.trim() },
-      }),
+      runAtomCommand(
+        registry,
+        relayAdmin.write,
+        {
+          environmentId,
+          input: { kind: "link", pairingLink: pairingLink.trim() },
+        },
+        { reportFailure: false },
+      ),
     );
   };
   return (
@@ -229,6 +238,8 @@ function LinkRelayForm({ environmentId, embedded }: Scoped & { readonly embedded
       description={
         problem !== null ? (
           <Problem>{problems[problem.problem]}</Problem>
+        ) : !canWrite ? (
+          gt("This connection lacks permission to change which relay this environment uses.")
         ) : embedded ? (
           gt(
             "This environment runs a relay but holds no link to it. Paste a pairing link from `t3 relay` to administer it here.",
@@ -269,7 +280,7 @@ function RelayStatus({
 }: Scoped & { readonly link: SelfHostedRelayAdminLink }) {
   const gt = useGT();
   const problems = useProblemMessages();
-  const canWrite = useAtomValue(relayAdmin.write.permissionAtom(environmentId, ACCESS_WRITE));
+  const canWrite = useAtomValue(relayAdmin.write.permissionAtom(environmentId, LINK_WRITE));
   const { pending, problem, run } = useRelayCommand();
   const [armed, setArmed] = useState(false);
   const health = {
@@ -288,8 +299,17 @@ function RelayStatus({
         description={
           problem !== null ? (
             <Problem>{problems[problem.problem]}</Problem>
-          ) : (
+          ) : canWrite || link.bootstrappedOwner ? (
             gt("Relay {relayId} · {health}", { relayId: link.relayId, health })
+          ) : (
+            <>
+              {gt("Relay {relayId} · {health}", { relayId: link.relayId, health })}
+              <span className="block">
+                {gt(
+                  "This connection lacks permission to change which relay this environment uses.",
+                )}
+              </span>
+            </>
           )
         }
         control={
@@ -301,7 +321,12 @@ function RelayStatus({
               onClick={() => {
                 if (!armed) return setArmed(true);
                 void run("unlink", (registry) =>
-                  relayAdmin.write.run(registry, { environmentId, input: { kind: "unlink" } }),
+                  runAtomCommand(
+                    registry,
+                    relayAdmin.write,
+                    { environmentId, input: { kind: "unlink" } },
+                    { reportFailure: false },
+                  ),
                 );
               }}
             >
@@ -458,10 +483,15 @@ function RelayEnvironmentsSection({ environmentId, grant, canWrite, environments
                       disabled={!canExpose || pending !== null}
                       onCheckedChange={(enabled) =>
                         void run(`forward:${key}`, (registry) =>
-                          relayAdmin.write.run(registry, {
-                            environmentId,
-                            input: { kind: "setForwarding", environmentId: key, enabled },
-                          }),
+                          runAtomCommand(
+                            registry,
+                            relayAdmin.write,
+                            {
+                              environmentId,
+                              input: { kind: "setForwarding", environmentId: key, enabled },
+                            },
+                            { reportFailure: false },
+                          ),
                         )
                       }
                     />
@@ -473,10 +503,15 @@ function RelayEnvironmentsSection({ environmentId, grant, canWrite, environments
                       disabled={!canExpose || pending !== null}
                       onCheckedChange={(enabled) =>
                         void run(`guest:${key}`, (registry) =>
-                          relayAdmin.write.run(registry, {
-                            environmentId,
-                            input: { kind: "setGuestAccess", environmentId: key, enabled },
-                          }),
+                          runAtomCommand(
+                            registry,
+                            relayAdmin.write,
+                            {
+                              environmentId,
+                              input: { kind: "setGuestAccess", environmentId: key, enabled },
+                            },
+                            { reportFailure: false },
+                          ),
                         )
                       }
                     />
@@ -490,10 +525,15 @@ function RelayEnvironmentsSection({ environmentId, grant, canWrite, environments
                       onClick={() => {
                         if (armed !== key) return setArmed(key);
                         void run(`revoke:${key}`, (registry) =>
-                          relayAdmin.write.run(registry, {
-                            environmentId,
-                            input: { kind: "revokeEnvironment", environmentId: key },
-                          }),
+                          runAtomCommand(
+                            registry,
+                            relayAdmin.write,
+                            {
+                              environmentId,
+                              input: { kind: "revokeEnvironment", environmentId: key },
+                            },
+                            { reportFailure: false },
+                          ),
                         );
                       }}
                     >
@@ -553,20 +593,25 @@ function RelayAccessSection({ environmentId, grant, canAccess, environments }: S
         ? { kind: "all" }
         : { kind: "selected", environmentIds: [scopedEnvironment.environmentId] };
     const result = await run("issue", (registry) =>
-      relayAdmin.write.run(registry, {
-        environmentId,
-        input: {
-          kind: "issuePairing",
-          subject: relayPairingSubject(kind, {
-            deviceId: randomUUID(),
-            environmentId: publisherEnvironment,
-          }),
-          permissions,
-          environments: relayPairingEnvironments(kind, publisherEnvironment, chosen),
-          ...(label.trim() === "" ? {} : { label: label.trim() }),
-          expiresInMinutes: expires,
+      runAtomCommand(
+        registry,
+        relayAdmin.write,
+        {
+          environmentId,
+          input: {
+            kind: "issuePairing",
+            subject: relayPairingSubject(kind, {
+              deviceId: randomUUID(),
+              environmentId: publisherEnvironment,
+            }),
+            permissions,
+            environments: relayPairingEnvironments(kind, publisherEnvironment, chosen),
+            ...(label.trim() === "" ? {} : { label: label.trim() }),
+            expiresInMinutes: expires,
+          },
         },
-      }),
+        { reportFailure: false },
+      ),
     );
     if (result?.kind === "pairing") {
       setIssued(result.pairing);
@@ -757,14 +802,19 @@ function RelayAccessSection({ environmentId, grant, canAccess, environments }: S
                     disabled={pending !== null}
                     onClick={() =>
                       void run(entry.grantId, (registry) =>
-                        relayAdmin.write.run(registry, {
-                          environmentId,
-                          input: {
-                            kind: "revokeGrant",
-                            grantId: entry.grantId,
-                            grant: entry.state === "pending" ? "pairing" : "session",
+                        runAtomCommand(
+                          registry,
+                          relayAdmin.write,
+                          {
+                            environmentId,
+                            input: {
+                              kind: "revokeGrant",
+                              grantId: entry.grantId,
+                              grant: entry.state === "pending" ? "pairing" : "session",
+                            },
                           },
-                        }),
+                          { reportFailure: false },
+                        ),
                       )
                     }
                   >
@@ -848,14 +898,19 @@ function RelayDevicesSection({ environmentId, grant, canWrite, environments }: S
                                 environmentIds: chosen === undefined ? [] : [chosen.environmentId],
                               };
                         void run(device.deviceId, (registry) =>
-                          relayAdmin.write.run(registry, {
-                            environmentId,
-                            input: {
-                              kind: "setDeviceEntitlement",
-                              deviceId: device.deviceId,
-                              environments: entitlement,
+                          runAtomCommand(
+                            registry,
+                            relayAdmin.write,
+                            {
+                              environmentId,
+                              input: {
+                                kind: "setDeviceEntitlement",
+                                deviceId: device.deviceId,
+                                environments: entitlement,
+                              },
                             },
-                          }),
+                            { reportFailure: false },
+                          ),
                         );
                       }}
                     >
@@ -885,10 +940,15 @@ function RelayDevicesSection({ environmentId, grant, canWrite, environments }: S
                       disabled={pending !== null}
                       onClick={() =>
                         void run(device.deviceId, (registry) =>
-                          relayAdmin.write.run(registry, {
-                            environmentId,
-                            input: { kind: "revokeDevice", deviceId: device.deviceId },
-                          }),
+                          runAtomCommand(
+                            registry,
+                            relayAdmin.write,
+                            {
+                              environmentId,
+                              input: { kind: "revokeDevice", deviceId: device.deviceId },
+                            },
+                            { reportFailure: false },
+                          ),
                         )
                       }
                     >
@@ -930,17 +990,22 @@ function RelayDestinationsSection({ environmentId, grant, canWrite, environments
         },
       }),
     );
-    const result = await relayAdmin.write.run(registry, {
-      environmentId,
-      input: {
-        kind: "saveDestinations",
-        destinations: patch,
-        // Only what this editor removed, so another administrator's additions stay.
-        deleted: saved
-          .filter((entry) => !current.some((draft) => draft.id === entry.id))
-          .map((entry) => entry.id),
+    const result = await runAtomCommand(
+      registry,
+      relayAdmin.write,
+      {
+        environmentId,
+        input: {
+          kind: "saveDestinations",
+          destinations: patch,
+          // Only what this editor removed, so another administrator's additions stay.
+          deleted: saved
+            .filter((entry) => !current.some((draft) => draft.id === entry.id))
+            .map((entry) => entry.id),
+        },
       },
-    });
+      { reportFailure: false },
+    );
     setSaveProblem(null);
     if (result._tag === "Success") return "saved" as const;
     if (isAtomCommandInterrupted(result)) return null;
@@ -982,10 +1047,19 @@ function RelayDestinationsSection({ environmentId, grant, canWrite, environments
             onSave={save}
             onTest={async (destinationId) => {
               if (sampleEnvironment === undefined) return null;
-              const result = await relayAdmin.write.run(registry, {
-                environmentId,
-                input: { kind: "testDestination", destinationId, environmentId: sampleEnvironment },
-              });
+              const result = await runAtomCommand(
+                registry,
+                relayAdmin.write,
+                {
+                  environmentId,
+                  input: {
+                    kind: "testDestination",
+                    destinationId,
+                    environmentId: sampleEnvironment,
+                  },
+                },
+                { reportFailure: false },
+              );
               if (result._tag === "Success") {
                 const outcome = result.value.kind === "test" ? result.value.result : null;
                 return outcome?.status === "delivered"
@@ -1046,10 +1120,15 @@ function RelayIngressSection({ environmentId, grant, canWrite, environments }: S
           const holdEnabled = policy?.holdEnabled === true;
           const set = (next: { readonly enabled: boolean; readonly holdEnabled: boolean }) =>
             void run(task.id, (registry) =>
-              relayAdmin.write.run(registry, {
-                environmentId,
-                input: { kind: "setHookPolicy", environmentId, hookId: task.id, ...next },
-              }),
+              runAtomCommand(
+                registry,
+                relayAdmin.write,
+                {
+                  environmentId,
+                  input: { kind: "setHookPolicy", environmentId, hookId: task.id, ...next },
+                },
+                { reportFailure: false },
+              ),
             );
           return (
             <SettingsRow
@@ -1184,10 +1263,15 @@ function RelayBackupSection({
   const exportBackup = async (event: FormEvent) => {
     event.preventDefault();
     const result = await run("export", (registry) =>
-      relayAdmin.exportBackup.run(registry, {
-        environmentId,
-        input: { kind: "exportBackup", passphrase },
-      }),
+      runAtomCommand(
+        registry,
+        relayAdmin.exportBackup,
+        {
+          environmentId,
+          input: { kind: "exportBackup", passphrase },
+        },
+        { reportFailure: false },
+      ),
     );
     if (result?.kind !== "export") return;
     // The single-use URL streams the archive from the environment; nothing is held in memory.

@@ -9,7 +9,7 @@ import { userEvent } from "vite-plus/test/browser";
 
 import { HostedAssetDocument } from "~/components/files/HostedAssetDocument";
 import { setAppearanceMode } from "~/hooks/useTheme";
-import { act, render, stubGlobal } from "../../test/render";
+import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 
 const mocks = vi.hoisted(() => ({
   createClient:
@@ -148,6 +148,30 @@ async function renderSurface(controller: PreviewStreamControl["controller"]) {
 }
 
 const keys = () => mocks.sent.filter((input) => input.type === "key");
+
+it("moves browser keyboard focus to the HTTP sign-in prompt", async () => {
+  setup();
+  const { screen, input } = await renderSurface("you");
+  await using _screen = screen;
+  input.focus();
+  const handlers = mocks.createClient.mock.calls.at(-1)![1];
+  await act(() =>
+    handlers.onControl?.({
+      canOperate: true,
+      controller: "you",
+      generation: 1,
+      dialog: {
+        type: "auth",
+        message: "Sign in to the preview",
+        defaultValue: "",
+        authChallengeId: "test-challenge",
+      },
+    }),
+  );
+  await expect.element(screen.getByRole("textbox", { name: "Username" })).toHaveFocus();
+  await userEvent.keyboard("tester");
+  expect(mocks.sent).toEqual([]);
+});
 
 describe("enrolled Electron widget stream", () => {
   const environmentId = EnvironmentId.make("widget-destination");
@@ -367,5 +391,40 @@ describe("ServerBrowserSurface history", () => {
 
     press("pointerdown", 0);
     expect(mouseInputs()).not.toEqual([]);
+  });
+});
+
+describe("ServerBrowserSurface frames", () => {
+  it("reports a connected stream that never delivers a frame until one arrives", async () => {
+    setup();
+    const onNoFrames = vi.fn();
+    const container = document.createElement("div");
+    container.style.cssText = "width: 400px; height: 300px; display: flex;";
+    await using _screen = await render(
+      <ServerBrowserSurface
+        environmentId={EnvironmentId.make("environment-frames")}
+        threadId="thread-frames"
+        tabId="tab-frames"
+        visible
+        followSize={false}
+        onNoFrames={onNoFrames}
+        className="flex-1"
+      />,
+      { container },
+    );
+    await vi.waitFor(() => expect(mocks.createClient).toHaveBeenCalled());
+    using _timers = fakeTimers();
+    const handlers = mocks.createClient.mock.calls.at(-1)![1];
+    await act(() => handlers.onConnectedChange(true));
+    await act(() => vi.advanceTimersByTime(9_999));
+    expect(onNoFrames).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+
+    await act(() => vi.advanceTimersByTime(1));
+    expect(onNoFrames).toHaveBeenCalledOnce();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("not drawing it");
+
+    await act(() => mocks.painted?.());
+    expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 });

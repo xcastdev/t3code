@@ -1,3 +1,4 @@
+import { useLocale, useMessages } from "gt-react-native";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { resolveMergeBackTargetThreadId } from "@t3tools/client-runtime/state/thread-relationships";
 import { resolveLatestMergeBackRun } from "@t3tools/client-runtime/state/thread-workflows";
@@ -11,11 +12,11 @@ import type { ScheduledTask } from "@t3tools/contracts";
 import {
   collectLimitAccounts,
   findThreadLimitAccount,
-  formatDuration,
   remainingPercent,
   resolveUsageLimitDriver,
   type LimitAccount,
 } from "@t3tools/shared/usageLimits";
+import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import type { Atom } from "effect/reactivity";
 import { useMemo, useState } from "react";
 import { Pressable, View, type LayoutChangeEvent } from "react-native";
@@ -46,7 +47,8 @@ import {
   formatNextScheduledTaskRun,
 } from "../settings/scheduledTaskPresentation";
 import { AccountLimits, useBarColor } from "../usage/UsageLimitsSection";
-import { environmentIdsKey, limitsAutoRefreshSetAtom } from "../usage/usageLimitsRefresh";
+import { environmentIdsKey } from "@t3tools/client-runtime/state/usage";
+import { limitsAutoRefreshSetAtom } from "../usage/usageLimitsRefresh";
 import {
   LinkedPullRequestRow,
   linkedPullRequestKey,
@@ -257,6 +259,8 @@ const RUN_STATUS_DOT: Record<ScheduledTask["lastRunStatus"], string> = {
 /** Scheduled tasks bound to this thread, each with Run now and its on/off switch. */
 export function ThreadAutomationsSection(props: { readonly target: LiveDetailsTarget }) {
   const { environmentId, threadId } = props.target;
+  const m = useMessages();
+  const locale = useLocale();
   const navigation = useNavigation();
   const tasks = useEnvironmentQuery(
     serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
@@ -318,7 +322,7 @@ export function ThreadAutomationsSection(props: { readonly target: LiveDetailsTa
       }
     >
       {bound.map((task, index) => {
-        const schedule = `${describeSchedule(task, tasks.data?.timeZone)}${
+        const schedule = `${describeSchedule(task, tasks.data?.timeZone, m, locale)}${
           task.blockedByPolicy !== undefined
             ? ` · ${task.blockedByPolicy}`
             : !task.enabled
@@ -420,12 +424,15 @@ export function ThreadSourceControlSection(props: {
     runId: useAtomValue(threadAtom, selectMergeBackRunId),
     onMerged: props.onOpenThread,
   });
+  // A plain project folder can still track repositories whose turn diffs are reviewable.
+  const tracksRepositories = (selectedThreadProject?.trackedFolders?.length ?? 0) > 0;
   const gitItems = useThreadGitPanelItems({
     environmentId,
     threadId,
     currentBranch: selectedThread?.branch ?? null,
     gitStatus: status.data,
     gitOperationLabel: operation.currentLabel,
+    tracksRepositories,
     ...(onMergeBack ? { onMergeBack } : {}),
     onPull: gitActions.onPullSelectedThreadBranch,
     onRunAction: gitActions.onRunSelectedThreadGitAction,
@@ -460,7 +467,11 @@ export function ThreadSourceControlSection(props: {
       title="Source control"
       summary={
         data !== null && !isRepo ? (
-          "Not a repo"
+          tracksRepositories ? (
+            "Repositories"
+          ) : (
+            "Not a repo"
+          )
         ) : hasChanges || branch ? (
           <View className="min-w-0 shrink flex-row items-center gap-1.5">
             {hasChanges ? (

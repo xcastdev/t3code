@@ -1,6 +1,7 @@
 import { EnvironmentId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import {
   BearerConnectionProfile,
@@ -20,11 +21,37 @@ export const StoredConnectionCredential = Schema.Struct({
 });
 export type StoredConnectionCredential = typeof StoredConnectionCredential.Type;
 
+// Builds with direct DPoP pairing saved `DpopConnectionCredential`s. They drop on load, so that
+// route asks to pair again instead of the whole catalog failing to decode.
+const RetiredStoredConnectionCredential = Schema.Struct({
+  connectionId: Schema.String,
+  credential: Schema.TaggedStruct("DpopConnectionCredential", {}),
+});
+
+const StoredConnectionCredentials = Schema.Array(
+  Schema.Union([StoredConnectionCredential, RetiredStoredConnectionCredential]),
+).pipe(
+  Schema.decodeTo(
+    Schema.Array(Schema.toType(StoredConnectionCredential)),
+    SchemaTransformation.transform<
+      ReadonlyArray<StoredConnectionCredential>,
+      ReadonlyArray<StoredConnectionCredential | typeof RetiredStoredConnectionCredential.Type>
+    >({
+      decode: (values) =>
+        values.filter(
+          (value): value is StoredConnectionCredential =>
+            value.credential._tag !== "DpopConnectionCredential",
+        ),
+      encode: (values) => values,
+    }),
+  ),
+);
+
 export const ConnectionCatalogDocument = Schema.Struct({
   schemaVersion: Schema.Literal(1),
   targets: Schema.Array(PersistedConnectionTarget),
   profiles: Schema.Array(ConnectionProfile),
-  credentials: Schema.Array(StoredConnectionCredential),
+  credentials: StoredConnectionCredentials,
   remoteDpopTokens: Schema.Array(TokenStore.RemoteDpopAccessToken),
   // Pull request routing grants. The field name predates the rename and stays, so older and
   // newer clients sharing this document keep reading and revoking the same grants.

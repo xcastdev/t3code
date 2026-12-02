@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -317,7 +318,9 @@ it.effect.each([false, true])(
             services,
             database,
             IdAllocator.layer,
-            ProjectionStore.layer.pipe(Layer.provide(database)),
+            ProjectionStore.layer.pipe(
+              Layer.provide(Layer.merge(database, NodeCrypto.layerDigest)),
+            ),
           ),
         ),
       );
@@ -686,7 +689,9 @@ it.effect.each([true, false])(
                 services,
                 database,
                 IdAllocator.layer,
-                ProjectionStore.layer.pipe(Layer.provide(database)),
+                ProjectionStore.layer.pipe(
+                  Layer.provide(Layer.merge(database, NodeCrypto.layerDigest)),
+                ),
                 ProjectStore.layer.pipe(Layer.provide(database)),
               ),
             ),

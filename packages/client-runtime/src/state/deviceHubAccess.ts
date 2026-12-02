@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import type { HttpClient } from "effect/http";
 
+import { issueWebSocketTicketWithFallback } from "../authorization/remote.ts";
 import type { PreparedConnection } from "../connection/model.ts";
 import { environmentEndpointUrl } from "../environment/endpoint.ts";
 import type { RemoteEnvironmentRequestError } from "../rpc/http.ts";
@@ -17,6 +18,25 @@ import type { DeviceHubAccess } from "../device/hubAccess.ts";
 export { type DeviceHubAccess, withDeviceHubQuery } from "../device/hubAccess.ts";
 
 const TICKET_TIMEOUT_MS = 8_000;
+
+/** Reusable across media requests until it expires; only for connections that send credentials. */
+export const mintMediaTicket = Effect.fn("clientRuntime.state.mintMediaTicket")(function* (
+  prepared: PreparedConnection,
+) {
+  return yield* issueWebSocketTicketWithFallback("media", (use) =>
+    executeAuthenticatedEnvironmentHttpRequest({
+      prepared,
+      group: "auth",
+      url: (urls) =>
+        use === undefined ? urls.webSocketTicket() : urls.webSocketTicketFor({ params: { use } }),
+      timeoutMs: TICKET_TIMEOUT_MS,
+      request: ({ client, headers }) =>
+        use === undefined
+          ? client.webSocketTicket({ headers })
+          : client.webSocketTicketFor({ headers, params: { use } }),
+    }),
+  );
+});
 
 export const resolveDeviceHubAccess = Effect.fn("clientRuntime.state.resolveDeviceHubAccess")(
   function* (input: {
@@ -28,14 +48,7 @@ export const resolveDeviceHubAccess = Effect.fn("clientRuntime.state.resolveDevi
     if (input.prepared.httpAuthorization === null) {
       return { httpBase, wsBase, query: {}, credentials: true };
     }
-    const ticket = yield* executeAuthenticatedEnvironmentHttpRequest({
-      prepared: input.prepared,
-      group: "auth",
-      url: (urls) => urls.webSocketTicketFor({ params: { use: "media" } }),
-      timeoutMs: TICKET_TIMEOUT_MS,
-      request: ({ client, headers }) =>
-        client.webSocketTicketFor({ headers, params: { use: "media" } }),
-    });
+    const ticket = yield* mintMediaTicket(input.prepared);
     return {
       environmentId: input.prepared.environmentId,
       httpBase,

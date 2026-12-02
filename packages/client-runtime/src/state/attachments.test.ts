@@ -7,7 +7,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { Atom, AtomRegistry } from "effect/reactivity";
 
 import type { AtomCommand } from "./runtime.ts";
 import {
@@ -37,8 +37,8 @@ function makeCreateUploadUrl(
 ): CreateUploadUrlCommand {
   return {
     label: "test:create-upload-url",
-    run: async () =>
-      AsyncResult.success<AttachmentCreateUploadUrlResult, never>({
+    run: () =>
+      Effect.succeed({
         attachmentId,
         relativeUrl: `/api/attachments/upload/${attachmentId}`,
         expiresAt: 1,
@@ -50,10 +50,10 @@ function makeCreateUploadUrl(
 const removeCalls: string[] = [];
 const remove: RemoveCommand = {
   label: "test:remove",
-  run: async (_registry, input) => {
-    removeCalls.push(input.input.attachmentId);
-    return AsyncResult.success(undefined);
-  },
+  run: (_registry, input) =>
+    Effect.sync(() => {
+      removeCalls.push(input.input.attachmentId);
+    }),
 };
 
 const uploadInput: AttachmentCreateUploadUrlInput = {
@@ -77,11 +77,11 @@ describe("runAttachmentUploadCycle", () => {
           createUploadUrl: makeCreateUploadUrl("pending-cancelled"),
           remove: {
             ...remove,
-            run: async (registry, input) => {
-              deleteStarted.resolve();
-              await finishDelete.promise;
-              return remove.run(registry, input);
-            },
+            run: (registry, input) =>
+              Effect.promise(() => {
+                deleteStarted.resolve();
+                return finishDelete.promise;
+              }).pipe(Effect.andThen(remove.run(registry, input))),
           },
           environmentId,
           upload: uploadInput,
@@ -168,6 +168,8 @@ describe("verifyPersistedAttachmentUpload", () => {
 
 describe("formatAttachmentSize", () => {
   it.each([
+    [0, "0 bytes"],
+    [1, "1 KB"],
     [1_047_552, "1023 KB"],
     [1_047_553, "1.0 MB"],
     [1_048_575, "1.0 MB"],

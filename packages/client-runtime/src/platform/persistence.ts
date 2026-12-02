@@ -77,6 +77,7 @@ export class ConnectionRegistrationStore extends Context.Service<
       registration: ConnectionRegistration,
       routes: ReadonlyArray<PersistedConnectionTarget>,
       removedRouteIds?: ReadonlySet<string>,
+      sshTunnelClaim?: string,
     ) => Effect.Effect<void, ConnectionPersistenceError>;
     /** Orders the visible routes and applies explicit removals. */
     readonly setRoutes: (

@@ -40,6 +40,7 @@ import {
 import {
   androidActivityData,
   androidAlertData,
+  androidRecipientData,
   apnsAlertPayload,
   chooseLiveActivityDelivery,
   fcmMessageBody,
@@ -416,8 +417,7 @@ const make = Effect.fn("RelayPush.make")(function* (options: RelayPushOptions) {
     if (!ready(key, nowMs)) return;
     const data = fitFcmData({
       t3_kind: "agent_activity",
-      device_id: card.device_id,
-      user_id: relayId,
+      ...androidRecipientData(relayId, card.device_id),
       updated_at: String(nowMs),
       ...androidActivityData(null),
     });
@@ -694,8 +694,7 @@ const make = Effect.fn("RelayPush.make")(function* (options: RelayPushOptions) {
         const token = android.fcmToken!;
         const data = fitFcmData({
           t3_kind: "agent_activity",
-          device_id: deviceId,
-          user_id: relayId,
+          ...androidRecipientData(relayId, deviceId),
           updated_at: String(nowMs),
           ...androidActivityData(displayed),
           ...(alert ? { ...alert, alert_id: sha256(alert.alert_id) } : {}),

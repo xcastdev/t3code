@@ -243,6 +243,7 @@ export const layerControlledProviders = Layer.unwrap(
           refreshInstance: Effect.fn("ProviderRegistry.ProviderRegistry.refreshInstance")(() =>
             Effect.succeed(visible),
           ),
+          rebuildMissingAndRefresh: Effect.succeed(visible),
           reloadSecretsAndRefresh: Effect.fn(
             "ProviderRegistry.ProviderRegistry.reloadSecretsAndRefresh",
           )(() => Effect.succeed(visible)),
@@ -259,6 +260,12 @@ export const layerControlledProviders = Layer.unwrap(
             "ProviderRegistry.ProviderRegistry.invalidateModelCaches",
           )(() => Effect.void),
           refreshModelCatalog: Effect.void,
+          runtimeModeLimits: Effect.fn("ProviderRegistry.ProviderRegistry.runtimeModeLimits")(() =>
+            Effect.succeed([]),
+          ),
+          refreshUsageLimits: Effect.fn("ProviderRegistry.ProviderRegistry.refreshUsageLimits")(
+            () => Effect.void,
+          ),
           getProviderMaintenanceCapabilitiesForInstance: Effect.fn(
             "ProviderRegistry.ProviderRegistry.getProviderMaintenanceCapabilitiesForInstance",
           )(() => Effect.die("Fixture provider maintenance is disabled")),

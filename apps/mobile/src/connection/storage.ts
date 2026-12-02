@@ -9,6 +9,7 @@ import {
   removeCatalogValue,
   replaceCatalogValue,
   Persistence,
+  ThreadTriageOutboxStore,
 } from "@t3tools/client-runtime/platform";
 import { SelfHostedRelayAccountStore } from "@t3tools/client-runtime/self-hosted-relay";
 import {
@@ -25,6 +26,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
+import { mobileThreadTriageOutboxStore } from "../state/thread-triage-outbox-storage";
 import * as CatalogStore from "./catalog-store";
 import * as RelayAccountStore from "./selfHostedRelayAccountStore";
 import { routeOrigin, verifiedRouteFor } from "./verified-route";
@@ -200,6 +202,7 @@ export const layer = Layer.effectContext(
       Context.add(ProfileStore.ConnectionProfileStore, profileStore),
       Context.add(CredentialStore.ConnectionCredentialStore, credentialStore),
       Context.add(SelfHostedRelayAccountStore, relayAccount),
+      Context.add(ThreadTriageOutboxStore, mobileThreadTriageOutboxStore),
     );
   }),
 );

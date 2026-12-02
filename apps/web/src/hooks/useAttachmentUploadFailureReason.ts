@@ -1,8 +1,12 @@
-import { useGT } from "gt-react";
-import type { AttachmentUploadState } from "../lib/attachmentUploadState";
+import { useGT, useMessages } from "gt-react";
+import {
+  attachmentUploadFailureText,
+  type AttachmentUploadState,
+} from "../lib/attachmentUploadState";
 
 export function useAttachmentUploadFailureReason() {
   const gt = useGT();
+  const messages = useMessages();
   return (upload: Extract<AttachmentUploadState, { status: "failed" }>) => {
     switch (upload.failure) {
       case "relay-retired":
@@ -10,7 +14,7 @@ export function useAttachmentUploadFailureReason() {
       case "outcome-unknown":
         return gt("The server did not confirm whether the upload finished.");
       default:
-        return upload.reason;
+        return attachmentUploadFailureText(upload, messages);
     }
   };
 }

@@ -5,6 +5,7 @@ import type { RelayAgentActivityAggregateState } from "@t3tools/contracts/relay"
 import { sanitizeRow } from "./RelayActivityAggregate.ts";
 import {
   androidActivityData,
+  androidRecipientData,
   apnsAlertPayload,
   chooseLiveActivityDelivery,
   classifyApnsResponse,
@@ -207,8 +208,7 @@ describe("FCM data", () => {
     const data = fitFcmData({
       ...androidActivityData(aggregate),
       t3_kind: "agent_activity",
-      device_id: "d".repeat(128),
-      user_id: "u".repeat(128),
+      ...androidRecipientData("r".repeat(128), "d".repeat(128)),
       updated_at: "1788780000000",
       alert_id: "a".repeat(64),
       alert_title: "5 agents finished",

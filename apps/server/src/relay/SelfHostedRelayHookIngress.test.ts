@@ -50,9 +50,11 @@ import { fetch } from "undici";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as RelayDeliveryProof from "../scheduledTasks/RelayDeliveryProof.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as WebhookRoute from "../scheduledTasks/webhookRoute.ts";
+import * as Workflows from "../workflows/Workflows.ts";
 import { openProofRequest, serveLoopback } from "./fixtures/p1bIngress.testkit.ts";
 import {
   initializeRelayHomeOriginRegistry,
@@ -354,6 +356,8 @@ const destination = Effect.fn("SelfHostedRelayHookTest.destination")(function* (
       Layer.provide(
         Layer.mock(ScheduledTaskService.ScheduledTaskService)({ triggerWebhook: receive }),
       ),
+      // These hooks are scheduled tasks; no workflow hook is ever addressed.
+      Layer.provide([Layer.mock(Workflows.Workflows)({}), ManagedPolicy.layerTest()]),
       Layer.provide(
         Layer.mock(ServerSecretStore.ServerSecretStore)({ get: () => Effect.succeedNone }),
       ),

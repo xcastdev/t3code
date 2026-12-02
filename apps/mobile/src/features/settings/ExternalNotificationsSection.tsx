@@ -17,6 +17,7 @@ import {
 } from "@t3tools/client-runtime/external-notification-presentation";
 import {
   isAtomCommandInterrupted,
+  runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -195,10 +196,15 @@ function DestinationsEditor({
     if (!online || operation.active() !== null) return;
     setMessage(null);
     const run = await operation.run(destinationId, () =>
-      externalNotificationsEnvironment.test.run(appAtomRegistry, {
-        environmentId,
-        input: { destinationId },
-      }),
+      runAtomCommand(
+        appAtomRegistry,
+        externalNotificationsEnvironment.test,
+        {
+          environmentId,
+          input: { destinationId },
+        },
+        { reportFailure: false },
+      ),
     );
     if (!run.started) return;
     const result = run.value;
@@ -218,17 +224,22 @@ function DestinationsEditor({
     if (!online || error !== null || !dirty || operation.active() !== null) return;
     setMessage(null);
     const run = await operation.run("save", () =>
-      externalNotificationsEnvironment.updateSettings.run(appAtomRegistry, {
-        environmentId,
-        input: {
-          patch: {
-            externalNotifications: {
-              destinations: destinationsPatch(current, saved, supportsWebhookOptions),
-              ...(snapshot?.revision === undefined ? {} : { revision: snapshot.revision }),
+      runAtomCommand(
+        appAtomRegistry,
+        externalNotificationsEnvironment.updateSettings,
+        {
+          environmentId,
+          input: {
+            patch: {
+              externalNotifications: {
+                destinations: destinationsPatch(current, saved, supportsWebhookOptions),
+                ...(snapshot?.revision === undefined ? {} : { revision: snapshot.revision }),
+              },
             },
           },
         },
-      }),
+        { reportFailure: false },
+      ),
     );
     if (!run.started) return;
     const result = run.value;

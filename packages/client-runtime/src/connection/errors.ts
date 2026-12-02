@@ -1,6 +1,8 @@
 import type { EnvironmentId } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
 import type { RemoteEnvironmentAuthError } from "../authorization/remote.ts";
 import type { HostedRelayAdmissionRequiredError } from "../rpc/http.ts";
+import { detailFromError, translatableDetail } from "../errors/translatable.ts";
 import {
   ConnectionBlockedError,
   type ConnectionAttemptError,
@@ -10,7 +12,9 @@ import {
 export function profileMissingError(connectionId: string): ConnectionBlockedError {
   return new ConnectionBlockedError({
     reason: "configuration",
-    detail: `Connection profile ${connectionId} is unavailable.`,
+    ...translatableDetail(
+      msg("Connection profile {connectionId} is unavailable.", { connectionId }),
+    ),
     hop: "device",
   });
 }
@@ -18,7 +22,9 @@ export function profileMissingError(connectionId: string): ConnectionBlockedErro
 export function credentialMissingError(connectionId: string): ConnectionBlockedError {
   return new ConnectionBlockedError({
     reason: "authentication",
-    detail: `Connection credential ${connectionId} is unavailable.`,
+    ...translatableDetail(
+      msg("Connection credential {connectionId} is unavailable.", { connectionId }),
+    ),
     hop: "device",
   });
 }
@@ -38,7 +44,12 @@ export function environmentMismatchError(input: {
 }): ConnectionBlockedError {
   return new ConnectionBlockedError({
     reason: "configuration",
-    detail: `Connected environment ${input.actual} does not match ${input.expected}.`,
+    ...translatableDetail(
+      msg(
+        "This address now runs a different T3 Code install ({actual}, not {expected}). Remove this connection and add it again.",
+        { actual: input.actual, expected: input.expected },
+      ),
+    ),
   });
 }
 
@@ -62,7 +73,7 @@ export function mapRemoteEnvironmentError(
     case "EnvironmentAuthInvalidError":
       return new ConnectionBlockedError({
         reason: "authentication",
-        detail: "The environment credential is invalid.",
+        ...translatableDetail(msg("The environment credential is invalid.")),
         traceId: error.traceId,
         hop: "server",
         via,
@@ -71,7 +82,9 @@ export function mapRemoteEnvironmentError(
     case "EnvironmentOperationForbiddenError":
       return new ConnectionBlockedError({
         reason: "permission",
-        detail: "The environment credential does not grant the required access.",
+        ...translatableDetail(
+          msg("The environment credential does not grant the required access."),
+        ),
         traceId: error.traceId,
         hop: "server",
         via,
@@ -79,7 +92,7 @@ export function mapRemoteEnvironmentError(
     case "EnvironmentRequestInvalidError":
       return new ConnectionBlockedError({
         reason: "configuration",
-        detail: "The environment rejected the authentication request.",
+        ...translatableDetail(msg("The environment rejected the authentication request.")),
         traceId: error.traceId,
         hop: "server",
         via,
@@ -87,7 +100,7 @@ export function mapRemoteEnvironmentError(
     case "EnvironmentResourceNotFoundError":
       return new ConnectionBlockedError({
         reason: "configuration",
-        detail: "The environment endpoint could not be found.",
+        ...translatableDetail(msg("The environment endpoint could not be found.")),
         traceId: error.traceId,
         hop: "server",
         via,
@@ -95,21 +108,21 @@ export function mapRemoteEnvironmentError(
     case "RemoteEnvironmentAuthTimeoutError":
       return new ConnectionTransientError({
         reason: "timeout",
-        detail: error.message,
+        ...detailFromError(error),
         hop: "server",
         via,
       });
     case "RemoteEnvironmentAuthFetchError":
       return new ConnectionTransientError({
         reason: "network",
-        detail: error.message,
+        ...detailFromError(error),
         hop: "server",
         via,
       });
     case "EnvironmentInternalError":
       return new ConnectionTransientError({
         reason: "remote-unavailable",
-        detail: "The environment could not authorize the connection.",
+        ...translatableDetail(msg("The environment could not authorize the connection.")),
         traceId: error.traceId,
         hop: "server",
         via,
@@ -118,7 +131,7 @@ export function mapRemoteEnvironmentError(
     case "RemoteEnvironmentAuthUndeclaredStatusError":
       return new ConnectionTransientError({
         reason: "remote-unavailable",
-        detail: error.message,
+        ...detailFromError(error),
         hop: "server",
         via,
       });

@@ -35,8 +35,8 @@ export const FilesystemBrowseInput = Schema.Struct({
 export type FilesystemBrowseInput = typeof FilesystemBrowseInput.Type;
 
 export const FilesystemBrowseEntry = Schema.Struct({
-  name: TrimmedNonEmptyString,
-  fullPath: TrimmedNonEmptyString,
+  name: Schema.NonEmptyString,
+  fullPath: Schema.NonEmptyString,
   // Set only when the request had includeFiles.
   kind: Schema.optional(Schema.Literals(["file", "directory"])),
 });

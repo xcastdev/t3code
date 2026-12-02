@@ -60,6 +60,8 @@ import * as SelfHostedRelayAdmin from "../relay/SelfHostedRelayAdmin.ts";
 import * as TextGenerators from "../textGeneration/TextGenerators.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as DatabaseMigrationProgress from "../persistence/DatabaseMigrationProgress.ts";
+import * as LayoutCommandApprovalWrites from "../workspace/LayoutCommandApprovalWrites.ts";
 import * as Analytics from "../telemetry/AnalyticsService.ts";
 import * as ServerStartup from "../serverRuntimeStartup.ts";
 import * as ServerLifecycleEvents from "../serverLifecycleEvents.ts";
@@ -73,6 +75,9 @@ import * as EnvironmentTheme from "../environmentTheme.ts";
 import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
 import * as ServerBrowser from "../preview/ServerBrowser.ts";
 import * as OrchestrationEvents from "../persistence/OrchestrationEventStore.ts";
+import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
+import * as WorkspacePreviewRevisions from "../assets/WorkspacePreviewRevisions.ts";
+import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import {
   makeClientApplicationRoutes,
   layerClientWebSocketRoutes,
@@ -85,6 +90,7 @@ import {
   assertPreparedUpgradeSnapshot,
   type UpgradeSnapshot,
 } from "./prepareUpgradeSnapshot.ts";
+import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import { upgradeValidationBaseRuntime } from "./upgradeValidationRuntime.ts";
 import { layerControlledFixtureBoundaries } from "./controlledFixtureBoundaries.ts";
 import { buildPairingUrl } from "../startupAccess.ts";
@@ -187,7 +193,7 @@ export function controlledUpgradeApplicationLayer(
   );
   const localReadServices = Layer.mergeAll(
     Layer.mock(Analytics.AnalyticsService)({
-      record: () => Effect.void,
+      record: () => Effect.succeed(true),
       recordOwners: () => Effect.void,
     }),
     Layer.succeed(ServerStartup.ServerRuntimeStartup, {
@@ -234,6 +240,8 @@ export function controlledUpgradeApplicationLayer(
         Effect.die(new Error("External HTTP is disabled in the controlled fixture")),
       ),
     ),
+    // Proxied source-control media needs a forge; the fixture has none to reach.
+    Layer.succeed(BuiltInDrivers.SourceControlDrivers, []),
     Layer.mock(OwnerDeadline.OwnerDeadlineControl)({}),
     Layer.mock(Cleanup.ResourceCleanupService)({}),
     // The fixture runs no plugin workers and serves no plugin panels.
@@ -244,6 +252,10 @@ export function controlledUpgradeApplicationLayer(
     WorkspacePaths.layer,
     WorktreeSetup.layer,
     OrchestrationEvents.layer,
+    ThreadViewers.layer,
+    WorkspacePreviewRevisions.layer,
+    // Developer feature-flag environment must not change the fixture.
+    FeatureFlags.layerTest(),
   ).pipe(Layer.provide(base));
   const safeServices = Layer.mergeAll(
     layerControlledFixtureBoundaries,
@@ -260,6 +272,7 @@ export function controlledUpgradeApplicationLayer(
     Layer.mock(ProviderInstallation.ProviderInstallation)({}),
     Layer.mock(TextGenerators.TextGenerators)({}),
     Layer.mock(SelfHostedRelayAdmin.SelfHostedRelayAdmin)({}),
+    LayoutCommandApprovalWrites.layer,
   ).pipe(Layer.provideMerge(base));
   const terminals = layerControlledTerminal(snapshot).pipe(Layer.provideMerge(safeServices));
   const business = layerControlledBusiness(snapshot).pipe(Layer.provideMerge(terminals));
@@ -333,7 +346,9 @@ export function controlledUpgradeApplicationLayer(
     ServerHttp.withUntracedRequests,
     Layer.provideMerge(consuming),
     Layer.provideMerge(
-      layerApplicationHttpServer.pipe(Layer.provide(Layer.merge(config, NetService.layer))),
+      layerApplicationHttpServer.pipe(
+        Layer.provide(Layer.mergeAll(config, NetService.layer, DatabaseMigrationProgress.layer)),
+      ),
     ),
     Layer.provideMerge(Layer.merge(NodeServices.layer, PlatformNodeCrypto.layer)),
   );

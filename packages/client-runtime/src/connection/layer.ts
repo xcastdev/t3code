@@ -12,7 +12,10 @@ import { SelfHostedRelayDirectory } from "../selfHostedRelay/index.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import * as RpcSession from "../rpc/session.ts";
 
-export function layerWithOptions(options: RpcSession.RpcSessionOptions) {
+export type ConnectionLayerOptions = RpcSession.RpcSessionOptions &
+  RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorizationOptions;
+
+export function layerWithOptions(options: ConnectionLayerOptions) {
   const layerDriver = ConnectionDriver.layer.pipe(
     Layer.provide(Layer.mergeAll(ConnectionResolver.layer, RpcSession.layer(options))),
   );
@@ -40,7 +43,11 @@ export function layerWithOptions(options: RpcSession.RpcSessionOptions) {
   );
   return layerConnectionStartup.pipe(
     Layer.provideMerge(layerConnectionServices),
-    Layer.provideMerge(RemoteEnvironmentAuthorization.layer),
+    Layer.provideMerge(
+      RemoteEnvironmentAuthorization.layerWithOptions(
+        options.directWebSocketHeaders === true ? { directWebSocketHeaders: true } : {},
+      ),
+    ),
   );
 }
 

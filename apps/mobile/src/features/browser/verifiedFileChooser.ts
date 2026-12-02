@@ -14,6 +14,7 @@ export function multipartFileHeader(boundary: string, file: PickedFile) {
   const mime = file.mimeType;
   const type =
     mime && /^[\w!#$&^.+-]+\/[\w!#$&^.+-]+$/.test(mime) ? mime : "application/octet-stream";
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- multipart request header, not copy
   return `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: ${type}\r\n\r\n`;
 }
 

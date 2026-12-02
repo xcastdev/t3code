@@ -65,18 +65,16 @@ function useProblemMessages(): Record<SelfHostedRelayAccountProblem, string> {
   };
 }
 
-function defaultDeviceName(): string {
-  return (
-    Constants.deviceName?.trim() || (Platform.OS === "android" ? "Android device" : "iOS device")
-  );
-}
-
 function ConnectRelaySection() {
   const gt = useGT();
   const problems = useProblemMessages();
   const connect = useAtomCommand(selfHostedRelayAccount.connect, { reportFailure: false });
   const [pairing, setPairing] = useState("");
-  const [label, setLabel] = useState(defaultDeviceName);
+  const [label, setLabel] = useState(
+    () =>
+      Constants.deviceName?.trim() ||
+      (Platform.OS === "android" ? gt("Android device") : gt("iOS device")),
+  );
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<SelfHostedRelayAccountProblem | null>(null);
 

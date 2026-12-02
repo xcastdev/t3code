@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import { runAtomCommand } from "./runtime.ts";
 import {
   AuthSettingsWriteScope,
   EnvironmentId,
@@ -130,6 +131,7 @@ it.effect(
         const rpcSession: RpcSession = {
           client,
           inboundFrames: Effect.succeed(0),
+          awaitingReply: Effect.succeed(false),
           initialConfig: Effect.die("unused"),
           subscribeServerConfig: () => Stream.die("unused"),
           ready: Effect.void,
@@ -327,7 +329,7 @@ it.effect(
             snapshot: { ...materialized, desiredRevision: current.snapshot!.desiredRevision + 1 },
           };
           const result = yield* Effect.promise(() =>
-            command.run(registry, { environmentId, input }),
+            runAtomCommand(registry, command, { environmentId, input }),
           );
           expect(result._tag).toBe("Success");
           expect(yield* Queue.take(observed)).toEqual(current);

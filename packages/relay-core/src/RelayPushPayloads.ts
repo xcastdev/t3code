@@ -5,6 +5,7 @@ import type {
   RelayAgentActivityState,
 } from "@t3tools/contracts/relay";
 import type { SelfHostedRelayPushFailureReason } from "@t3tools/contracts/selfHostedRelayPush";
+import { hashTelemetryId } from "@t3tools/shared/telemetryId";
 
 import {
   activityPhasePriority,
@@ -303,6 +304,11 @@ export function chooseLiveActivityDelivery(input: {
   })
     ? { kind: "update", aggregate }
     : { kind: "none" };
+}
+
+/** Lets the device drop pushes for a relay it left without FCM seeing the relay id. */
+export function androidRecipientData(relayId: string, deviceId: string) {
+  return { device_id: deviceId, user_hash: hashTelemetryId(`${relayId}:${deviceId}`) };
 }
 
 export function androidActivityData(aggregate: RelayAgentActivityAggregateState | null) {

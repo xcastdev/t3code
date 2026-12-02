@@ -5,6 +5,7 @@ import { webhookAddress, webhookRelayAddress } from "./webhookAddress.ts";
 const path = "/api/hooks/task/token";
 const retiredUrl = "https://relay.connect.invalid/v1/hooks/0123456789abcdef/task/token";
 const relayUrl = "https://hooks.example/env/task/token";
+const endpoint = { path: "/hooks/abc", url: null, hasSecret: true };
 
 describe("webhookAddress", () => {
   it.each([
@@ -24,6 +25,37 @@ describe("webhookAddress", () => {
       retiredUrl,
     });
     expect(resolved.note ?? "").not.toContain("T3 Connect");
+  });
+
+  it("returns the public endpoint URL copyable with no note", () => {
+    const result = webhookAddress(
+      { ...endpoint, url: "https://hooks.example.com/hooks/abc" },
+      null,
+    );
+    expect(result.address).toBe("https://hooks.example.com/hooks/abc");
+    expect(result.copyable).toBe(true);
+    expect(result.note).toBeNull();
+  });
+
+  it("is not copyable and has no note when no base URL exists", () => {
+    const result = webhookAddress(endpoint, null);
+    expect(result.address).toBe("/hooks/abc");
+    expect(result.copyable).toBe(false);
+    expect(result.note).toBeNull();
+  });
+
+  it("warns that loopback addresses only work on this computer", () => {
+    const result = webhookAddress(endpoint, "http://127.0.0.1:8787");
+    expect(result.address).toBe("http://127.0.0.1:8787/hooks/abc");
+    expect(result.copyable).toBe(true);
+    expect(result.note).toContain("Only this computer");
+  });
+
+  it("explains reachability for non-loopback hosts", () => {
+    const result = webhookAddress(endpoint, "https://home.example.net");
+    expect(result.address).toBe("https://home.example.net/hooks/abc");
+    expect(result.copyable).toBe(true);
+    expect(result.note).toContain("Tailscale");
   });
 });
 

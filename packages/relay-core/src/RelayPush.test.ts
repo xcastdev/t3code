@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Each relay writer uses a disposable directory.
+import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -620,14 +621,25 @@ it.effect("keeps two devices' entitlements and preferences apart in every serial
         assert.notInclude(body, "Approval");
       }
       const fcmAlert = limited.find(({ payload }) => payload.message?.data.alert_title);
+      const { relayId } = yield* RelayStore;
       assert.deepEqual(
         [
           fcmAlert?.payload.message?.data.alert_title,
           fcmAlert?.payload.message?.data.alert_path,
           fcmAlert?.payload.message?.android.restricted_package_name,
-          fcmAlert?.payload.message?.data.user_id !== undefined,
+          fcmAlert?.payload.message?.data.user_id,
+          fcmAlert?.payload.message?.data.user_hash,
         ],
-        ["Thread a1", "/threads/environment-a/a1", "codes.t3.private.android", true],
+        [
+          "Thread a1",
+          "/threads/environment-a/a1",
+          "codes.t3.private.android",
+          undefined,
+          // The phone checks sha256("<relay id>:<device id>") before showing a push.
+          NodeCrypto.createHash("sha256")
+            .update(`${relayId}:${fcmAlert?.payload.message?.data.device_id}`)
+            .digest("hex"),
+        ],
       );
       // Counts come only from the entitled environment.
       assert.isTrue(

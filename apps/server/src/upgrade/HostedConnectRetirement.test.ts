@@ -50,7 +50,7 @@ it.effect("a database from the last Connect build upgrades with its linked rows 
         Effect.map((rows) => rows[0]?.n),
       );
     assert.equal(yield* count("scheduled_tasks"), 3);
-    assert.equal(yield* count("scheduled_task_webhook_relay_receipts"), 1);
+    assert.equal(yield* count("scheduled_task_webhook_relay_receipts"), 0);
     assert.equal(yield* count("scheduled_task_webhook_relay_deliveries"), 1);
     assert.equal(yield* count("scheduled_task_webhook_deliveries"), 1);
     assert.equal(yield* count("peer_environment_links"), 1);

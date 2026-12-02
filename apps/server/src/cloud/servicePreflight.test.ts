@@ -98,6 +98,23 @@ it.layer(NodeServices.layer)("service preflight database", (it) => {
           .status,
       ).toBe("ready");
 
+      // So does a relay dev build's WebhookRelayReceipts at main's id 99.
+      const relayDev = path.join(path.dirname(databasePath), "relay-dev.sqlite");
+      const relayDevDb = new NodeSqlite.DatabaseSync(relayDev);
+      relayDevDb.exec(
+        "CREATE TABLE effect_sql_migrations (migration_id INTEGER PRIMARY KEY, name TEXT)",
+      );
+      const insertRelayDev = relayDevDb.prepare("INSERT INTO effect_sql_migrations VALUES (?, ?)");
+      for (const [id, name] of migrationManifest.filter(([id]) => id < 99)) {
+        insertRelayDev.run(id, name);
+      }
+      insertRelayDev.run(99, "WebhookRelayReceipts");
+      relayDevDb.close();
+      expect(
+        runServicePreflight({ databasePath: relayDev, launcherProtocol: SERVICE_LAUNCHER_PROTOCOL })
+          .status,
+      ).toBe("ready");
+
       const newerId = Math.max(...migrationManifest.map(([id]) => id)) + 1;
       insert.run(newerId, "FromNightly");
       db.close();

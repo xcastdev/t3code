@@ -1,5 +1,6 @@
 import DOMPurify from "dompurify";
 import { useAtomValue } from "@effect/atom-react";
+import { useGT } from "gt-react";
 import {
   type EnvironmentId,
   type KeybindingCommand,
@@ -15,6 +16,7 @@ import {
   readFilePreviewScroll,
   type HtmlRenderShortcut,
   htmlRenderShortcutsMessage,
+  HTML_RENDER_CONTAIN_SCROLL_FRAGMENT,
   htmlRenderThemeFragment,
   htmlRenderThemeMessage,
   htmlRenderResult,
@@ -31,6 +33,7 @@ import {
 import { verifiedDocumentCsp } from "@t3tools/shared/verifiedDocumentCsp";
 import {
   lazy,
+  type ReactNode,
   Suspense,
   useEffect,
   useEffectEvent,
@@ -50,6 +53,7 @@ import { ExpandedImageDialog } from "~/components/chat/ExpandedImageDialog";
 import type { ExpandedImagePreview } from "~/components/chat/ExpandedImagePreview";
 import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
 import { shortcutConflictKey } from "~/keybindings";
+import { useOpenIssueLink } from "~/lib/openIssueLink";
 import { useOpenChangeRequestLink } from "~/lib/openPullRequestLink";
 import { readLocalApi } from "~/localApi";
 import { cn } from "~/lib/utils";
@@ -79,8 +83,7 @@ const HTML_RENDER_SHORTCUT_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
   ...MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
 ]);
 
-export const isPdfPreviewFile = (path: string): boolean =>
-  /\.pdf$/i.test(path.split(/[?#]/, 1)[0] ?? "");
+export const isPdfPreviewFile = (path: string): boolean => /\.pdf$/i.test(path);
 
 const PdfViewer = lazy(() => import("./PdfViewer"));
 
@@ -91,6 +94,8 @@ function PdfDocument(props: {
   documentKey: string;
   local: boolean;
   verified: boolean;
+  threadRef: ScopedThreadRef | undefined;
+  actions?: ReactNode;
 }) {
   const [view, setView] = useState<PdfViewState>({ page: 0, offset: 0, zoom: null, left: 0 });
   return (
@@ -103,6 +108,8 @@ function PdfDocument(props: {
       positionKey={props.documentKey}
       initialView={view}
       onViewChange={setView}
+      threadRef={props.threadRef}
+      actions={props.actions}
     />
   );
 }
@@ -116,8 +123,11 @@ function PdfDocumentRevision(props: {
   verified: boolean;
   initialView: PdfViewState;
   onViewChange: (view: PdfViewState) => void;
+  threadRef: ScopedThreadRef | undefined;
+  actions?: ReactNode;
 }) {
   const [src] = useState(props.src);
+  const openLink = useOpenLink(props.threadRef);
   // The Electron shell does not enable PDF plugins. WebKit embeds on iOS
   // expose only the first page, even when pdfViewerEnabled reports support.
   const native =
@@ -143,6 +153,10 @@ function PdfDocumentRevision(props: {
         positionKey={props.positionKey}
         initialView={props.initialView}
         onViewChange={props.onViewChange}
+        onOpenLink={(url, event) => {
+          void openLink(url, { event }).catch((cause: unknown) => console.error(cause));
+        }}
+        actions={props.actions}
       />
     </Suspense>
   );
@@ -166,11 +180,14 @@ export function BrowserDocumentFrame(props: {
   readonly documentKey?: string | undefined;
   /** Resource identity without its revision, so PDF reloads can retain the reading position. */
   readonly documentId?: string | undefined;
+  /** Toolbar actions for the in-app PDF viewer; Chromium's own viewer brings its own. */
+  readonly pdfActions?: ReactNode;
 }) {
+  const gt = useGT();
   const key = props.documentKey ?? props.src;
   const environmentId = props.environmentId ?? props.threadRef?.environmentId;
   if (!props.pdf && environmentRelayAdmissionRequired(props.src)) {
-    if (!environmentId) return <FileSurfaceFailure message="Unable to load file preview." />;
+    if (!environmentId) return <FileSurfaceFailure message={gt("Unable to load file preview.")} />;
     return (
       <HostedAssetDocument
         key={key}
@@ -190,6 +207,8 @@ export function BrowserDocumentFrame(props: {
       verified={props.verified === true}
       src={props.src}
       title={props.title}
+      threadRef={props.threadRef}
+      actions={props.pdfActions}
     />
   ) : props.htmlRender ? (
     <HtmlRenderDocument
@@ -212,6 +231,7 @@ export function BrowserDocumentFrame(props: {
 }
 
 export function OfflineHtmlFile(props: { readonly file: Blob; readonly title: string }) {
+  const gt = useGT();
   const [source, setSource] = useState<{ file: Blob; html: string | null } | null>(null);
   const { file } = props;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the local Blob and ignores results from an obsolete file
@@ -238,7 +258,8 @@ export function OfflineHtmlFile(props: { readonly file: Blob; readonly title: st
     };
   }, [file]);
   if (source?.file !== file) return <FileSurfaceLoading />;
-  if (source.html === null) return <FileSurfaceFailure message="Unable to load file preview." />;
+  if (source.html === null)
+    return <FileSurfaceFailure message={gt("Unable to load file preview.")} />;
   const policy =
     "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
   return (
@@ -371,12 +392,15 @@ export function HtmlRenderDocument(props: {
   readonly className?: string;
   readonly threadRef?: ScopedThreadRef | undefined;
   readonly onContentHeight?: (height: number) => void;
+  /** Keeps the page's scrollIntoView calls from scrolling the host, for frames inline in the chat. */
+  readonly containScroll?: boolean | undefined;
   /** Reports fullscreen changes so virtualized rows can stay mounted. */
   readonly onFullscreenChange?: ((fullscreen: boolean) => void) | undefined;
 }) {
+  const gt = useGT();
   const environmentId = props.environmentId ?? props.threadRef?.environmentId;
   if (!hostedAdmissionRequired(props.src)) return <InlineHtmlRenderDocument {...props} />;
-  if (!environmentId) return <FileSurfaceFailure message="Unable to load file preview." />;
+  if (!environmentId) return <FileSurfaceFailure message={gt("Unable to load file preview.")} />;
   return (
     <HostedAssetDocument
       key={environmentId}
@@ -393,7 +417,10 @@ export function HtmlRenderDocument(props: {
 function InlineHtmlRenderDocument(props: Parameters<typeof HtmlRenderDocument>[0]) {
   const theme = useHtmlRenderTheme();
   const frameRef = useRef<HTMLIFrameElement>(null);
-  const [src] = useState(() => `${props.src.split("#", 1)[0]}${htmlRenderThemeFragment(theme)}`);
+  const [src] = useState(
+    () =>
+      `${props.src.split("#", 1)[0]}${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}`,
+  );
   const [loaded, setLoaded] = useState(false);
   const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);
   const postTheme = () => {
@@ -453,6 +480,7 @@ function InlineHtmlRenderDocument(props: Parameters<typeof HtmlRenderDocument>[0
     },
   );
   const openChangeRequestLink = useOpenChangeRequestLink(props.threadRef);
+  const openIssueLink = useOpenIssueLink(props.threadRef);
   const openLink = useOpenLink(props.threadRef);
   const open = useEffectEvent((url: string, modifiers: { metaKey: boolean; ctrlKey: boolean }) => {
     if (modifiers.metaKey || modifiers.ctrlKey) {
@@ -461,14 +489,15 @@ function InlineHtmlRenderDocument(props: Parameters<typeof HtmlRenderDocument>[0
         .catch((cause: unknown) => console.error(cause));
       return;
     }
+    const event = {
+      ...modifiers,
+      preventDefault: () => undefined,
+      stopPropagation: () => undefined,
+    };
     if (
       props.threadRef !== undefined &&
-      openChangeRequestLink(
-        { ...modifiers, preventDefault: () => undefined, stopPropagation: () => undefined },
-        url,
-        undefined,
-        props.threadRef.environmentId,
-      )
+      (openChangeRequestLink(event, url, undefined, props.threadRef.environmentId) ||
+        openIssueLink(event, url, props.threadRef.environmentId))
     ) {
       return;
     }

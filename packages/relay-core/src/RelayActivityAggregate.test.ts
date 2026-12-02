@@ -7,6 +7,7 @@ import {
   MAX_ACTIVITY_ROWS,
   makeAggregateState,
   TERMINAL_AGENT_ACTIVITY_DISPLAY_TTL_MS,
+  truncateText,
 } from "./RelayActivityAggregate.ts";
 
 const now = Date.parse("2026-01-01T12:00:00.000Z");
@@ -66,4 +67,8 @@ it("keeps terminal rows for the display window only and sanitizes links", () => 
   );
   assert.isNull(aggregate([state("old", "completed", TERMINAL_AGENT_ACTIVITY_DISPLAY_TTL_MS + 1)]));
   assert.isNull(aggregate([]));
+});
+
+it("never cuts an emoji in half at the length limit", () => {
+  assert.strictEqual(truncateText("😀".repeat(120), 120), `${"😀".repeat(58)}...`);
 });

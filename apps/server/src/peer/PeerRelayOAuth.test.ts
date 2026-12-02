@@ -521,7 +521,7 @@ it.live("preserves canonical peer OAuth and MCP across independent P3 relay admi
         ),
       }),
     ).pipe(Layer.provide(Layer.mock(ThreadManagement.ThreadManagementService)({})));
-    const peer = yield* servePeer(destination, Layer.merge(tools, mutationTools), {
+    const peer = yield* servePeer(destination, Layer.merge(tools, mutationTools), Layer.empty, {
       before: (request) => {
         const external = relayExternalOrigin(request);
         const relayHeader = request.headers["proxy-authorization"];

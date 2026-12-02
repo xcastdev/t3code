@@ -1,7 +1,6 @@
 import { environmentRelayAdmissionRequired } from "~/connection/environmentTransport";
 
-export const isBrowserPreviewFile = (path: string): boolean =>
-  /\.(?:html?|pdf)$/i.test(path.split(/[?#]/, 1)[0] ?? "");
+export const isBrowserPreviewFile = (path: string): boolean => /\.(?:html?|pdf)$/i.test(path);
 
 export const isRelayDocumentPath = (path: string): boolean => /\.(?:html?|svg)$/i.test(path);
 

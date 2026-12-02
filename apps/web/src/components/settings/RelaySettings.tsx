@@ -1,6 +1,7 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   isAtomCommandInterrupted,
+  runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -65,10 +66,15 @@ function ConnectRelayForm() {
     if (locked) return;
     setPending(true);
     setProblem(null);
-    const result = await selfHostedRelayAccount.connect.run(registry, {
-      pairing,
-      label: label.trim(),
-    });
+    const result = await runAtomCommand(
+      registry,
+      selfHostedRelayAccount.connect,
+      {
+        pairing,
+        label: label.trim(),
+      },
+      { reportFailure: false },
+    );
     setPending(false);
     if (result._tag === "Success") setPairing("");
     else if (!isAtomCommandInterrupted(result)) {
@@ -146,7 +152,7 @@ function ConnectedRelay() {
     setProblem(null);
     const command =
       action === "disconnect" ? selfHostedRelayAccount.disconnect : selfHostedRelayAccount.refresh;
-    const result = await command.run(registry, undefined);
+    const result = await runAtomCommand(registry, command, undefined, { reportFailure: false });
     setPending(null);
     // A failed refresh lands in state.error, which the next successful refresh clears.
     if (action === "disconnect" && result._tag === "Failure" && !isAtomCommandInterrupted(result)) {

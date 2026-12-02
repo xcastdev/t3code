@@ -16,6 +16,7 @@ import {
   openEnvironmentSocket,
 } from "~/connection/environmentTransport";
 import { fetchDeviceHubResource } from "./deviceHubApi";
+import { m } from "~/i18n/messages";
 import { refreshDeviceHubAccess } from "~/state/device";
 
 export interface DeviceStreamState {
@@ -136,6 +137,7 @@ export const deviceStreamSessionAtom = Atom.family((key: DeviceStreamKey) =>
         onInputConnected: (connected, detail) =>
           update({ input: { connected, ...(detail ? { detail } : {}) } }),
       },
+      m,
     );
     session = {
       stream: client,

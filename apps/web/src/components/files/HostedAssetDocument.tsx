@@ -5,6 +5,7 @@ import type {
   PreviewAssetStreamOpen,
   PreviewAssetWidgetKind,
 } from "@t3tools/contracts";
+import { useGT } from "gt-react";
 import { lazy, Suspense, useEffect, useId, useState, useSyncExternalStore } from "react";
 
 import { requiresDesktopRelayTransport } from "~/connection/environmentTransport";
@@ -47,6 +48,7 @@ export function HostedAssetDocument(props: HostedAssetDocumentProps) {
 }
 
 function HostedAssetView(props: HostedAssetDocumentProps) {
+  const gt = useGT();
   const theme = useHtmlRenderTheme();
   const viewId = useId();
   const documentIsVisible = useSyncExternalStore(subscribeVisibility, documentVisible, () => true);
@@ -115,7 +117,7 @@ function HostedAssetView(props: HostedAssetDocumentProps) {
       ? binding?.environmentId === props.environmentId && binding.transportRole === "relay"
       : desktopAdmission?.allowed === true;
   if (failed || !admitted) {
-    return <FileSurfaceFailure message="Unable to load file preview." />;
+    return <FileSurfaceFailure message={gt("Unable to load file preview.")} />;
   }
 
   return (

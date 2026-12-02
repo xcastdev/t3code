@@ -1,6 +1,8 @@
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { vi } from "@effect/vitest";
 import {
   ProjectId,
@@ -16,6 +18,10 @@ import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { layerNoTaskFolders } from "../orchestration-v2/ProviderTurnStartService.testkit.ts";
+import type * as TaskFolders from "../workspace/TaskFolders.ts";
+import { layerRestoredWorktreeSetups } from "../workspace/restoreMissingWorktree.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -65,6 +71,8 @@ export interface HarnessOptions {
   readonly generateBranchName?: TextGeneration.TextGeneration["Service"]["generateBranchName"];
   readonly runSetup?: ProjectSetupScriptRunner.ProjectSetupScriptRunner["Service"]["runForThread"];
   readonly providers: ReadonlyArray<ServerProvider>;
+  /** Defaults to a project that tracks no Git folder. */
+  readonly taskFolders?: Layer.Layer<TaskFolders.TaskFolders>;
 }
 
 export function makeHarness(options: HarnessOptions) {
@@ -156,6 +164,8 @@ export function makeHarness(options: HarnessOptions) {
       isScratchProject: () => Effect.succeed(false),
       folderForThread: () => Effect.succeedNone,
     }),
+    options.taskFolders ?? layerNoTaskFolders,
+    layerRestoredWorktreeSetups,
   );
   const layerLaunch = ThreadLaunch.layer.pipe(
     Layer.provide(
@@ -164,8 +174,12 @@ export function makeHarness(options: HarnessOptions) {
         layerThreadManagement,
         layerOrchestrator,
         layerReceipts,
+        ProjectionStore.layer.pipe(
+          Layer.provide(Layer.merge(layerDatabase, NodeCrypto.layerDigest)),
+        ),
         WorkAdmission.layer.pipe(Layer.provide(layerDatabase)),
         IdAllocator.layer,
+        NodeServices.layer,
       ),
     ),
   );

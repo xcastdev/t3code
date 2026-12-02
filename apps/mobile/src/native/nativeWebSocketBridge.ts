@@ -133,6 +133,7 @@ export class Connection implements Socket.WebSocketLike {
       if (this.readyState !== Connection.CONNECTING) return;
       this.#dispatch("error", {
         type: "error",
+        // oxlint-disable-next-line t3code/no-untranslated-copy -- WebSocket error event text, like the browser's own
         message: error instanceof Error ? error.message : "Verified WebSocket failed.",
       });
       this.#finish(1006, "", false);

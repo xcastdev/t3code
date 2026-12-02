@@ -1,7 +1,9 @@
 import * as Dialog from "./Dialog";
 import { requireNativeModule } from "expo";
+import { msg, useGT } from "gt-react-native";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 
+import { m } from "../../i18n/messages";
 import type {
   FilePreviewImage,
   FilePreviewModalProps,
@@ -38,6 +40,7 @@ const NativeControls = requireNativeModule<{
 const nativeUri = (image: FilePreviewImage) => (image.failed ? null : image.uri);
 
 function NativeFilePreview(props: FilePreviewViewerProps) {
+  const gt = useGT();
   const viewId = useId();
   const generation = useRef(0);
   // Later URLs reach the native presentation through updateFile instead of presenting again.
@@ -51,7 +54,11 @@ function NativeFilePreview(props: FilePreviewViewerProps) {
   const onPresent = useEffectEvent((isFinished: () => boolean) => props.onPresent?.(isFinished));
   const onOpenError = useEffectEvent((error: unknown) => {
     if (props.onOpenError) props.onOpenError(error);
-    else Dialog.alert("Could not open preview", "The file could not be loaded. Please try again.");
+    else
+      Dialog.alert(
+        gt("Could not open preview"),
+        gt("The file could not be loaded. Please try again."),
+      );
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- presents the native file preview and dismisses it on cleanup
@@ -71,7 +78,9 @@ function NativeFilePreview(props: FilePreviewViewerProps) {
       }
       presentation = NativeControls.presentFiles(
         images.map((image) => image.uri ?? null),
-        images.map((image) => image.name ?? "Preview"),
+        images.map(
+          (image) => image.name ?? m(msg("Preview", { $context: "noun, preview window title" })),
+        ),
         selectedIndex,
         images.map((image) => image.sourceIdentifier ?? ""),
         identifier,
@@ -81,7 +90,7 @@ function NativeFilePreview(props: FilePreviewViewerProps) {
       if (presented.lease) releases.push(presented.lease.retain());
       presentation = NativeControls.presentFile(
         uri,
-        name ?? "Preview",
+        name ?? m(msg("Preview", { $context: "noun, preview window title" })),
         sourceIdentifier ?? "",
         identifier,
       );

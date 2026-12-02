@@ -1,55 +1,21 @@
 # Guest links
 
-A guest link lets a teammate follow one thread in their browser and ask the agent questions, with no
-account. They see your messages and the agent's replies as they stream. Each message they send waits
-until you send or dismiss it.
+Share a single thread with a teammate in their browser—no account required. Guests see messages and agent activity stream live, and any message they send waits for your approval before running.
 
-## Share a thread
+## Prerequisites and sharing
 
-Guest links are a beta. Turn on **Settings → Labs → Guest links** for the machine that runs the
-thread, and turn on **Guest access** for that environment under **Settings → Relay → Enrolled
-environments**. A link opens on the public domain of the [self-hosted relay](./self-hosted-relay.md#guest-links)
-that machine is paired with, so pair it with a relay whose binding has a public domain, for example
-one behind Cloudflare Tunnel. Without one, **Share with guest** reports that guest links need a
-public address. The machine must stay online while the guest uses it, and a link stops working if
-the machine moves to a different relay domain.
-While the Labs setting or the relay's **Guest access** switch is off, every guest link on that
-machine stops working; links that have not expired work again when you turn them back on.
+- Enable **Settings → Labs → Guest links** on the host machine (turning it off pauses all active guest links on that machine).
+- Turn on **Guest access** for that environment under **Settings → Relay → Enrolled environments** (turning it off also pauses its guest links).
+- Pair the host with a [self-hosted relay](./self-hosted-relay.md#guest-links) whose binding has a public domain, for example one behind Cloudflare Tunnel; the link opens on that domain. Without one, **Share with guest** reports that guest links need a public address. Keep the host online while the guest uses the link; the link stops working if the host moves to a different relay domain.
 
-1. Right-click the thread in the sidebar and choose **Share with guest**. It is also in the thread
-   menu and the command palette. Turn on **Read-only thread** if the guest should watch live without
-   proposing messages.
-2. Copy the link and send it to one person. It works in one browser and expires after 24 hours.
-   Opening it again in that browser takes them back to the thread.
-3. When they send a message, it appears at the end of the thread and the sidebar shows **Request**.
-   Choose **Send** to run it as a normal turn, or **Dismiss**. Files they attached show with the
-   message, and **Send** includes them.
+1. Open the thread's menu (or command palette / mobile long-press) and choose **Share with guest**. Turn on **Read-only thread** if the guest should watch live without proposing messages.
+2. Send the copied link to one person (works in one browser and expires after 24 hours).
+3. Guest messages appear at the end of the thread (**Request** in the sidebar). Choose **Send** to run as a normal turn (in the thread's current permission mode—review text and files first) or **Dismiss**.
 
-Choose **Read-only** / **Allow messages** in the thread header to change a live link's mode without
-replacing it, or **Stop sharing** to end the link at once. Archiving the thread or creating a new
-link also ends it. You can toggle read-only, stop sharing, and send or dismiss guest messages from
-the mobile app.
+Choose **Read-only** / **Allow messages** in the thread header (or on mobile) to change a live link's mode without replacing it, or **Stop sharing** to revoke it immediately. Archiving the thread or generating a new link also ends the link.
 
-## What the guest sees
+## What guests can see and attach
 
-The guest sees the thread's recent history and everything after, in the same timeline you see, as
-it streams: messages and their files, the agent's replies with the images they show from your
-machine, its reasoning, plans, questions, and its work, with command output when they expand a
-command. Their composer shows the thread's model, but they cannot change it. They do not see diffs, and they cannot act on the thread: no forking,
-reverting, opening files on your machine, or answering the agent for you.
-
-Anything the agent read or printed can show, such as a value from a file. Share only threads you
-are comfortable showing.
-
-## Guest attachments
-
-Guests can attach images and other files to a message: use the paperclip, paste, or drop them on
-the message box. A message holds up to 4 files and 10 MB in total. Images must be PNG, JPEG, GIF, or
-WebP. While messages wait for you, their files can total 20 MB; the guest can attach more once you
-send or dismiss some.
-
-Dismissing a message, ending the link, or archiving the thread deletes the files of messages that
-still wait. A sent message keeps its files, like any message in the thread.
-
-The guest's text and files run with the thread's current permission mode once you send them. Check
-them before you choose **Send**, as you would anything pasted from a chat.
+- **Visible**: Thread messages, files, agent replies, images, reasoning, plans, questions, and command output. Anything the agent printed is visible—only share threads you're comfortable exposing.
+- **Restricted**: No diffs, file browser, model switching, forking, reverting, or answering approvals/questions.
+- **Attachments**: Up to 4 files (10 MB total) per message (PNG, JPEG, GIF, WebP images + other files), up to 20 MB total across pending unapproved messages. Dismissing or ending the link deletes pending files.

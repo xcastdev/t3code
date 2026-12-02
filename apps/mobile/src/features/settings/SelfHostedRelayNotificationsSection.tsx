@@ -1,4 +1,4 @@
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { SelfHostedRelayPushPreferences } from "@t3tools/contracts/selfHostedRelayPush";
 import { settleAsyncResult } from "@t3tools/client-runtime/state/runtime";
@@ -10,7 +10,8 @@ import { Platform } from "react-native";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { runtime } from "../../lib/runtime";
-import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "../../state/preferences";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { supportsAgentAwarenessPush } from "../agent-awareness/capabilities";
 import { requestAgentNotificationPermission } from "../agent-awareness/notificationPermissions";
 import {
@@ -53,7 +54,7 @@ function SelfHostedRelayNotifications(props: {
 }) {
   const gt = useGT();
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
-  const savePreferences = useAtomSet(updateMobilePreferencesAtom, { mode: "promiseExit" });
+  const savePreferences = useAtomCommand(saveMobilePreferences, { reportFailure: false });
   const pushAvailable = supportsAgentAwarenessPush();
   const liveActivitiesAvailable = pushAvailable && iosSupportsLiveActivities();
   const preferences =

@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -44,7 +45,11 @@ const providerInstanceId = ProviderInstanceId.make("codex");
 const encodeFrame = Schema.encodeSync(
   Schema.toCodecJson(OrchestrationV2RpcSchemas.subscribeShell.output),
 );
-const layer = Layer.mergeAll(Projection.layer, AssistantRepository.layer, Events.layer).pipe(
+const layer = Layer.mergeAll(
+  Projection.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+  AssistantRepository.layer,
+  Events.layer,
+).pipe(
   Layer.provideMerge(memoryLayer),
   Layer.provide(
     Layer.succeed(Environment.ServerEnvironment, {

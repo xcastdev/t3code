@@ -550,11 +550,10 @@ const make = Effect.fn("RelayRuntime.make")(function* ({
               closed
                 ? Effect.fail(new RelayRuntimeStateError({ reason: "unavailable" }))
                 : sql.withTransaction(
-                    Effect.suspend(
-                      (): Effect.Effect<A, E | SqlError | RelayRuntimeStateError, R> =>
-                        closed
-                          ? Effect.fail(new RelayRuntimeStateError({ reason: "unavailable" }))
-                          : body,
+                    Effect.suspend((): Effect.Effect<A, E | SqlError | RelayRuntimeStateError, R> =>
+                      closed
+                        ? Effect.fail(new RelayRuntimeStateError({ reason: "unavailable" }))
+                        : body,
                     ),
                   ),
             ).pipe(

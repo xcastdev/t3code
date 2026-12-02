@@ -20,12 +20,13 @@ import {
   mcpAppFileName,
   type McpAppReference,
 } from "@t3tools/shared/mcpApp";
+import { msg, T, useGT, Var } from "gt-react";
 import { Minimize2Icon } from "lucide-react";
 import { useEffect, useRef, useState, type FocusEvent, type ToggleEvent } from "react";
 import { flushSync } from "react-dom";
 
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
-import { APP_VERSION } from "~/branding";
+import { APP_BASE_NAME, APP_VERSION } from "~/branding";
 import { isConfirmDialogActive, requestConfirmDialog } from "~/confirmDialog";
 import { HostedAssetDocument } from "~/components/files/HostedAssetDocument";
 import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
@@ -33,6 +34,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { Button } from "~/components/ui/button";
 import { isElectron } from "~/env";
 import { environmentRelayAdmissionRequired } from "~/connection/environmentTransport";
+import { m } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { useEnvironmentQuery } from "~/state/query";
 import { useTurnItemDetail } from "~/state/queries";
@@ -40,7 +42,8 @@ import { mcpAppEnvironment } from "~/state/mcpApps";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { observeResize } from "~/lib/observeResize";
 import { saveBlob } from "~/lib/saveBlob";
-import { listenToWidgetFrame } from "../widgetFrameConnection";
+import { attachMcpAppDocumentLink } from "./mcpAppDocumentLink";
+import { useNativeTitlebarHeight } from "~/lib/windowControlsOverlay";
 
 const commandFailure = (result: {
   readonly cause: Parameters<typeof squashAtomCommandFailure>[0]["cause"];
@@ -97,12 +100,15 @@ export function McpAppFrame(props: McpAppFrameProps) {
 
 function McpAppFrameView(props: McpAppFrameProps) {
   const { app } = props;
+  const gt = useGT();
   const theme = useHtmlRenderTheme();
+  const nativeTitlebarHeight = useNativeTitlebarHeight();
   const hostedSlotRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [height, setHeight] = useState(MCP_APP_DEFAULT_HEIGHT);
   const [navigatedAway, setNavigatedAway] = useState(false);
+  const [bridgeMissing, setBridgeMissing] = useState(false);
   const [displayMode, setDisplayMode] = useState<McpAppDisplayMode>("inline");
   const [closed, setClosed] = useState(false);
   const [documentGeneration, setDocumentGeneration] = useState(0);
@@ -314,7 +320,7 @@ function McpAppFrameView(props: McpAppFrameProps) {
           throw new McpAppHostRefusal({ message: "This app cannot call that tool." });
         if (!info.value.readOnly) {
           const approved = await ask(
-            `Allow ${app.server} to run ${info.value.title ?? name}?\n${JSON.stringify(args, null, 2)}`,
+            `${m(msg("Allow {server} to run {tool}?", { server: app.server, tool: info.value.title ?? name }))}\n${JSON.stringify(args, null, 2)}`,
           );
           if (approved !== true) throw new McpAppHostRefusal({ message: "Declined by the user." });
         }
@@ -343,7 +349,9 @@ function McpAppFrameView(props: McpAppFrameProps) {
         const send = readLive().props.onSendMessage;
         if (send === undefined)
           throw new McpAppHostRefusal({ message: "Messages are not available here." });
-        const approved = await ask(`Send this message from ${app.server}?\n${text}`);
+        const approved = await ask(
+          `${m(msg("Send this message from {server}?", { server: app.server }))}\n${text}`,
+        );
         if (approved !== true) throw new McpAppHostRefusal({ message: "Declined by the user." });
         await send(text);
       },
@@ -377,7 +385,9 @@ function McpAppFrameView(props: McpAppFrameProps) {
       },
       downloadFile: async (files) => {
         const names = files.map((file) => file.name).join(", ");
-        const approved = await ask(`Save ${names} from ${app.server}?`);
+        const approved = await ask(
+          m(msg("Save {names} from {server}?", { names, server: app.server })),
+        );
         if (approved !== true) throw new McpAppHostRefusal({ message: "Declined by the user." });
         for (const file of files) {
           let bytes: Uint8Array | undefined;
@@ -449,15 +459,21 @@ function McpAppFrameView(props: McpAppFrameProps) {
   const connect = useStableCallback(connectHost);
 
   const attachFrame = useStableCallback((frame: HTMLIFrameElement) => {
-    const target = frame.contentWindow;
-    // The opaque document has no origin for a narrower postMessage target.
-    const connection = connect((message) => target?.postMessage(message, "*"), frame);
+    let connection: PreviewAssetWidgetConnection | undefined;
+    // The bridge follows the port the frame's first document sends, not the frame's window.
+    const documentLink = attachMcpAppDocumentLink(
+      frame,
+      (data) => connection?.receive(data, false),
+      () => setBridgeMissing(true),
+    );
+    const attached = connect(documentLink.post, frame);
+    connection = attached;
     const host = hostRef.current;
-    const stopListening = listenToWidgetFrame(frame, connection, () => false);
+    window.addEventListener("message", documentLink.receive);
     return () => {
-      stopListening();
+      window.removeEventListener("message", documentLink.receive);
       void host?.teardown();
-      connection.dispose();
+      attached.dispose();
     };
   });
 
@@ -476,7 +492,11 @@ function McpAppFrameView(props: McpAppFrameProps) {
   if (closed) {
     return (
       <div className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-muted-foreground text-xs">
-        <span>The {app.server} app was closed</span>
+        <span>
+          <T>
+            The <Var>{app.server}</Var> app was closed
+          </T>
+        </span>
         <Button
           size="xs"
           variant="ghost"
@@ -486,9 +506,21 @@ function McpAppFrameView(props: McpAppFrameProps) {
             setClosed(false);
           }}
         >
-          Show app
+          <T>Show app</T>
         </Button>
       </div>
+    );
+  }
+
+  // Only a server that binds the app to its document gets a bridge; without one the app cannot run.
+  if (bridgeMissing) {
+    return (
+      <p className="rounded-lg border border-border px-3 py-2 text-muted-foreground text-xs">
+        <T>
+          The <Var>{app.server}</Var> app needs a newer <Var>{APP_BASE_NAME}</Var> server on this
+          environment. Update the server to use it.
+        </T>
+      </p>
     );
   }
 
@@ -510,6 +542,8 @@ function McpAppFrameView(props: McpAppFrameProps) {
             ? "fixed inset-0 m-0 flex h-dvh max-h-none w-dvw max-w-none flex-col border-0 bg-background p-0"
             : "block! static! m-0 border-0 bg-transparent p-0 text-inherit",
         )}
+        // Keep the header clear of the native window controls.
+        style={fullscreen ? { paddingTop: nativeTitlebarHeight } : undefined}
       >
         {fullscreen ? (
           <div
@@ -518,7 +552,7 @@ function McpAppFrameView(props: McpAppFrameProps) {
           >
             <span className="truncate">{app.server}</span>
             <Button
-              aria-label="Exit full screen"
+              aria-label={gt("Exit full screen")}
               size="icon-sm"
               variant="ghost"
               onClick={() => setDisplayMode("inline")}
@@ -529,7 +563,9 @@ function McpAppFrameView(props: McpAppFrameProps) {
         ) : null}
         {navigatedAway ? (
           <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
-            The {app.server} app left its page and was stopped
+            <T>
+              The <Var>{app.server}</Var> app left its page and was stopped
+            </T>
           </p>
         ) : pinnedDocument?.hosted ? (
           <div
@@ -539,7 +575,7 @@ function McpAppFrameView(props: McpAppFrameProps) {
             <HostedAssetDocument
               environmentId={props.environmentId}
               src={pinnedDocument.src}
-              title={`${app.server} app`}
+              title={gt("{server} app", { server: app.server })}
               widget={{ kind: "mcp-app", connect }}
             />
           </div>
@@ -547,7 +583,7 @@ function McpAppFrameView(props: McpAppFrameProps) {
           <iframe
             ref={attachFrame}
             src={pinnedDocument.src}
-            title={`${app.server} app`}
+            title={gt("{server} app", { server: app.server })}
             // Omitting allow-same-origin isolates the app from the session.
             sandbox="allow-scripts allow-forms"
             allow={mcpAppAllowAttribute(app.permissions)}
@@ -557,7 +593,9 @@ function McpAppFrameView(props: McpAppFrameProps) {
           />
         ) : asset._tag === "Failure" ? (
           <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
-            Unable to load the {app.server} app
+            <T>
+              Unable to load the <Var>{app.server}</Var> app
+            </T>
           </p>
         ) : null}
       </div>

@@ -20,7 +20,9 @@ function deferred<T>() {
 const state = vi.hoisted(() => ({
   granted: new Set<string>(),
   effects: [] as string[],
+  latestRun: null as { readonly status: string; readonly completedAt: string | null } | null,
   completed: deferred<void>(),
+  navigations: [] as unknown[],
   show: vi.fn<
     (
       items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>>,
@@ -41,11 +43,17 @@ vi.mock(import("react"), async (importOriginal) => ({
   useMemo: <T>(factory: () => T) => factory(),
 }));
 vi.mock("@tanstack/react-router", () => ({
-  useRouter: () => ({ navigate: async () => recordEffect("project-settings") }),
+  useRouter: () => ({
+    navigate: async (options: unknown) => {
+      state.navigations.push(options);
+      recordEffect("navigate");
+    },
+  }),
 }));
 vi.mock("../state/session", () => ({
   readEnvironmentScope: (environmentId: string, scope: string) =>
     scope === AuthOrchestrationOperateScope && state.granted.has(environmentId),
+  readEnvironmentScopeDenied: (environmentId: string) => !state.granted.has(environmentId),
 }));
 vi.mock("../state/entities", () => ({
   readEnvironmentServerConfigLoaded: () => true,
@@ -59,9 +67,13 @@ vi.mock("../state/entities", () => ({
     branch: "main",
     worktreePath: null,
     runtime: null,
-    latestRun: null,
+    latestRun: state.latestRun,
   }),
   useProjects: () => [{ id: "project", environmentId: "secondary" }],
+}));
+vi.mock("../state/threadHandoff", () => ({
+  openThreadHandoffDialog: () => {},
+  readCanMoveThreads: () => false,
 }));
 vi.mock("../state/environments", () => ({ usePrimaryEnvironmentId: () => "primary" }));
 vi.mock("../state/threads", () => ({ threadEnvironment: { updateMetadata: "metadata" } }));
@@ -83,8 +95,8 @@ vi.mock("../localApi", () => ({
   }),
 }));
 vi.mock("@t3tools/client-runtime/state/project-grouping", () => ({
-  deriveLogicalProjectKeyFromSettings: () => "project",
-  derivePhysicalProjectKey: () => "project",
+  deriveLogicalProjectKeyFromSettings: () => "logical-project",
+  derivePhysicalProjectKey: () => "physical-project",
   selectProjectGroupingSettings: () => ({}),
 }));
 vi.mock("../sidebarProjectGrouping", () => ({
@@ -166,6 +178,8 @@ const createMenu = (options: { readonly onFind?: (threadRef: typeof target) => v
 beforeEach(() => {
   state.granted = new Set(["primary"]);
   state.effects = [];
+  state.navigations = [];
+  state.latestRun = null;
   state.completed = deferred<void>();
   state.show.mockReset().mockResolvedValue(null);
 });
@@ -197,5 +211,36 @@ describe("thread menu permissions", () => {
     expect(items[0]?.disabled).not.toBe(true);
     expect(state.effects).toEqual(["find"]);
     expect(onFind).toHaveBeenCalledExactlyOnceWith(target);
+  });
+
+  it("opens the thread's skills, commands and MCP settings", async () => {
+    state.show.mockResolvedValue("thread-resources");
+    createMenu().openMenu(position);
+    await state.completed.promise;
+    expect(state.navigations).toEqual([
+      {
+        to: "/settings/resources",
+        search: {
+          project: "logical-project",
+          machine: "secondary",
+          checkout: "physical-project",
+          thread: "thread",
+        },
+      },
+    ]);
+  });
+});
+
+describe("thread menu mark unread", () => {
+  it.each([
+    ["completed", true],
+    ["interrupted", false],
+    ["cancelled", false],
+  ] as const)("a %s latest run offers Mark unread: %s", (status, offered) => {
+    // A stopped run never shows Done, so marking it unread would change nothing.
+    state.latestRun = { status, completedAt: "2026-01-01T00:00:00.000Z" };
+    createMenu().openMenu(position);
+    const items = state.show.mock.calls[0]![0];
+    expect(items.some((item) => item.id === "mark-unread")).toBe(offered);
   });
 });

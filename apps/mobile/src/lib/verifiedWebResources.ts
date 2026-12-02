@@ -317,6 +317,7 @@ export function verifiedWebResourceBootstrap(
   useInlineStylesheets = false,
 ): string {
   const base = JSON.stringify(issuer).replace(/</g, "\\u003c");
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- script injected into the page, not copy
   return `<script>(function(){
 const issuer=${base}, pending=new Map(), queued=new Map(), hydrated=new WeakMap();
 let sequence=0;

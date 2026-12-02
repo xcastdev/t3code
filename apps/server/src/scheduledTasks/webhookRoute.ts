@@ -15,6 +15,8 @@ import * as HttpTraceContext from "effect/http/HttpTraceContext";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as Metrics from "../observability/Metrics.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as Workflows from "../workflows/Workflows.ts";
 import * as RelayDeliveryProof from "./RelayDeliveryProof.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
 
@@ -40,6 +42,8 @@ export const layer = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
     const relayDeliveryProof = yield* RelayDeliveryProof.RelayDeliveryProof;
+    const workflows = yield* Workflows.Workflows;
+    const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
     const handler = (selfHosted: boolean) =>
       Effect.fnUntraced(function* ({
         params,
@@ -118,11 +122,53 @@ export const layer = HttpApiBuilder.group(
           }
         }
 
+        // Webhook senders do not use cookies, so the request a task reads carries none.
+        if (headers.cookie !== undefined) {
+          const { cookie: _cookie, ...withoutCookie } = headers;
+          headers = withoutCookie;
+        }
+
         // Only the hosted relay supplies T3 Connect trace context.
         const relayParent =
           !selfHosted && Option.isSome(relay)
             ? HttpTraceContext.fromHeaders(request.headers)
             : Option.none<Tracer.ExternalSpan>();
+        if (params.hookId.startsWith(Workflows.HOOK_PREFIX)) {
+          if (ManagedPolicy.deniedBy(managedPolicy, "webhookTasks") !== undefined) {
+            return json(403, { error: "blocked_by_policy" }, "blocked_by_policy");
+          }
+          // Answered only once the run is stored, so a sender that hears nothing may send again.
+          const started = yield* workflows
+            .deliver({
+              hookId: params.hookId,
+              token: params.token,
+              request: {
+                method: request.method,
+                headers,
+                query: queryIndex === -1 ? "" : rawTarget.slice(queryIndex + 1),
+                body: new TextDecoder().decode(body.value),
+              },
+              ...(Option.isSome(relay) ? { deliveryId: `relay:${relay.value.deliveryId}` } : {}),
+            })
+            .pipe(Effect.result);
+          if (Result.isFailure(started)) {
+            if (started.failure._tag === "WorkflowInputError") {
+              return json(
+                400,
+                { error: "invalid_request", problem: started.failure.problem },
+                "invalid",
+              );
+            }
+            if (started.failure._tag === "WorkflowHookBusyError") {
+              return json(429, { error: "rate_limited" }, "rate_limited", { "retry-after": "60" });
+            }
+            yield* Effect.logWarning("Workflow hook delivery failed", { hookId: params.hookId });
+            return json(500, { error: "internal_error" }, "error");
+          }
+          return Option.isNone(started.success)
+            ? json(404, { error: "hook_not_found" }, "not_found")
+            : json(202, { runId: started.success.value.runId }, "accepted");
+        }
         const result = yield* scheduledTasks
           .triggerWebhook({
             hookId: params.hookId,
@@ -150,8 +196,10 @@ export const layer = HttpApiBuilder.group(
             Option.isSome(relayParent)
               ? (effect) => effect.pipe(Effect.withParentSpan(relayParent.value))
               : (effect) => effect,
-            Effect.catchCause(() =>
+            Effect.catchCause((cause) =>
               Effect.logWarning("Webhook delivery failed").pipe(
+                Effect.annotateLogs({ hookId: params.hookId }),
+                Effect.andThen(Effect.logDebug("Webhook delivery failure cause", { cause })),
                 Effect.as({ _tag: "error" as const }),
               ),
             ),

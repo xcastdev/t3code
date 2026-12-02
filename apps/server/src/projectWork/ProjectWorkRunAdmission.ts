@@ -9,6 +9,7 @@ import {
   ProjectWorkTaskId,
   ProjectTeamRunBinding,
   RunAttemptId,
+  TaskFolderRepository,
   RunId,
   ThreadId,
   type ProjectTeamRecord,
@@ -88,6 +89,9 @@ const decodeBindings = Schema.decodeUnknownEffect(
   Schema.Array(Schema.fromJsonString(ProjectTeamRunBinding)),
 );
 const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
+const decodeTaskFolderRepositories = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Array(TaskFolderRepository)),
+);
 type StorageError =
   | Schema.SchemaError
   | SqlError.SqlError
@@ -102,6 +106,31 @@ interface ThreadRow {
   readonly payload_json: string;
 }
 type Binding = Extract<ProjectTeamRecord, { kind: "run-binding" }>;
+/**
+ * Where a binding's run works, given its thread's worktree and project root. A tracked
+ * repository's worktree comes from the task folder record, never from path arithmetic: a plain
+ * project folder links to the original checkouts. Undefined when the thread's folder holds no
+ * worktree of the repository, or a project-checkout run's thread left the project checkout.
+ */
+export const resolveBindingWorktree = Effect.fn("ProjectWorkRunAdmission.bindingWorktree")(
+  function* (
+    sql: SqlClient.SqlClient,
+    binding: Binding,
+    worktreePath: string | null,
+    workspaceRoot: string | undefined,
+  ) {
+    const threadRoot = worktreePath ?? workspaceRoot;
+    if (threadRoot === undefined || binding.repository === undefined) return threadRoot;
+    if (binding.workspaceKind !== "worktree")
+      return worktreePath === null ? binding.repository : undefined;
+    const rows = yield* sql<{
+      repositories_json: string;
+    }>`SELECT repositories_json FROM task_folders WHERE project_path=${threadRoot}`;
+    if (rows.length !== 1) return undefined;
+    const repositories = yield* decodeTaskFolderRepositories(rows[0]!.repositories_json);
+    return repositories.find((entry) => entry.repositoryPath === binding.repository)?.worktreePath;
+  },
+);
 type Row = {
   admission_id: string;
   project_id: string;
@@ -226,6 +255,11 @@ const make = Effect.gen(function* () {
       (a, b) => b.leaseGeneration - a.leaseGeneration || b.revision - a.revision,
     )[0];
   });
+  const bindingWorktree = (
+    binding: Binding,
+    worktreePath: string | null,
+    workspaceRoot: string | undefined,
+  ) => resolveBindingWorktree(sql, binding, worktreePath, workspaceRoot);
   const hasStoredOwner = Effect.fn("ProjectWorkRunAdmission.hasStoredOwner")(function* (
     threadId: string,
   ) {
@@ -310,7 +344,8 @@ const make = Effect.gen(function* () {
         return denied("owner-configuration-disabled");
       if (
         binding.workspaceState === "ready" &&
-        (thread.worktree_path ?? project[0]?.workspace_root) !== binding.worktree
+        (yield* bindingWorktree(binding, thread.worktree_path, project[0]?.workspace_root)) !==
+          binding.worktree
       )
         return denied("owner-target-workspace-changed");
       const workLineage = workTaskLineage(state, binding.taskId);
@@ -512,6 +547,12 @@ const make = Effect.gen(function* () {
           (persisted.worktree_path === null || fields.branch === null))
       )
         return denied("workspace-preparation-pending");
+      const worktree = yield* bindingWorktree(
+        binding,
+        persisted.worktree_path,
+        projects[0]?.workspace_root,
+      );
+      if (worktree === undefined) return denied("workspace-repository-unavailable");
       const configuration = decodeConfiguration(existing.snapshot_json);
       const compositionInput: CompositionInput = {
         resourceRoot: root,
@@ -558,7 +599,7 @@ const make = Effect.gen(function* () {
           {
             ...binding,
             workspaceState: "ready",
-            worktree: root,
+            worktree,
             branch: fields.branch,
             revision: binding.revision + 1,
             updatedAt: input.now,
@@ -1166,6 +1207,27 @@ const make = Effect.gen(function* () {
       Effect.mapError((cause) => new RunAdmission.RunAdmissionError({ operation, cause })),
     );
   return RunAdmission.RunAdmission.of({
+    guardEvents: Effect.fn("ProjectWorkRunAdmission.guardEvents")((input) =>
+      wrap(
+        "guardEvents",
+        Effect.gen(function* () {
+          if (input.commandType !== "thread.handoff.update") return;
+          for (const event of input.events) {
+            if (
+              event.type === "thread.metadata-updated" &&
+              (event.payload.handoff?.state === "pending" ||
+                event.payload.handoff?.state === "departing") &&
+              (yield* hasStoredOwner(event.threadId))
+            ) {
+              return yield* new RunAdmission.RunAdmissionError({
+                operation: input.commandType,
+                cause: "This managed thread must stay on its bound environment.",
+              });
+            }
+          }
+        }),
+      ),
+    ),
     prepareResources: Effect.fn("RunAdmission.RunAdmission.prepareResources")((input) =>
       wrap(
         "prepareResources",

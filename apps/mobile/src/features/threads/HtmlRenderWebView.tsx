@@ -4,21 +4,24 @@ import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { useNavigation } from "@react-navigation/native";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import {
+  HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT,
   htmlRenderFileName,
   htmlRenderFrameHeight,
   htmlRenderThemeFragment,
   htmlRenderThemeMessage,
+  readHtmlRenderImageRequest,
   type HtmlRenderReference,
   type HtmlRenderTheme,
 } from "@t3tools/shared/htmlRender";
+import { T, useGT } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, View, type ColorValue } from "react-native";
 import { type WebView, type WebViewMessageEvent } from "react-native-webview";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
+import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { AppText as Text } from "../../components/ui/AppText";
 import { mobileHtmlRenderTheme } from "../../lib/htmlRenderTheme";
-import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import {
   framedWebDocument,
   readFramedWebMessage,
@@ -26,6 +29,7 @@ import {
 } from "../../lib/verifiedWebDocument";
 import { uuidv4 } from "../../lib/uuid";
 import { FilePreviewNotice } from "../files/FilePreviewFeedback";
+import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { useAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { webViewDecelerationRate } from "../../lib/webViewDecelerationRate";
@@ -38,7 +42,7 @@ export function htmlRenderRowHeight(frameHeight: number) {
   return ACTION_ROW_HEIGHT + frameHeight + ROW_BOTTOM_MARGIN;
 }
 
-function useHtmlRenderTheme() {
+export function useHtmlRenderTheme() {
   const { themeId, themeAppearance, themeVariables, systemColorsActive } =
     useAppearancePreferences();
   return mobileHtmlRenderTheme({
@@ -91,6 +95,18 @@ function readOverflowMessage(message: unknown): Overflow | null {
     : null;
 }
 
+function imagePreviewSource(message: unknown): FilePreviewSource | null {
+  const request = readHtmlRenderImageRequest(message);
+  if (request === undefined) return null;
+  const gallery = request.images.map((image) => ({
+    kind: "image" as const,
+    uri: image.src,
+    name: image.name,
+  }));
+  const selected = gallery[request.index];
+  return selected ? { ...selected, gallery } : null;
+}
+
 const withoutFragment = (url: string) => url.split("#", 1)[0];
 
 export function HtmlRenderWebView(props: {
@@ -99,12 +115,15 @@ export function HtmlRenderWebView(props: {
   readonly nested: boolean;
   readonly onLoadError?: () => void;
 }) {
+  const gt = useGT();
   const theme = useHtmlRenderTheme();
+  const openLink = useOpenPullRequest();
   const [initialTheme] = useState(theme);
   const [generation, setGeneration] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [overflow, setOverflow] = useState(NO_OVERFLOW);
   const [secret] = useState(uuidv4);
+  const [preview, setPreview] = useState<FilePreviewSource | null>(null);
   const webView = useRef<WebView<object>>(null);
   const crashes = useRef(0);
   const shownTheme = useRef<HtmlRenderTheme | null>(null);
@@ -144,7 +163,7 @@ export function HtmlRenderWebView(props: {
   };
   const scrollable = !props.nested || overflow.x || overflow.y;
   if (document.kind === "failed")
-    return <FilePreviewNotice>Rendered preview unavailable.</FilePreviewNotice>;
+    return <FilePreviewNotice>{gt("Rendered preview unavailable.")}</FilePreviewNotice>;
   if (document.kind === "loading") return <AppActivityIndicator />;
   return (
     <View
@@ -183,7 +202,7 @@ export function HtmlRenderWebView(props: {
         }
         onOpenWindow={(event) => {
           const url = event.nativeEvent.targetUrl;
-          if (/^https?:/i.test(url)) void tryOpenExternalUrl(url, "html-render");
+          if (/^https?:/i.test(url)) void openLink(url);
         }}
         onLoadEnd={() => {
           setLoaded(true);
@@ -195,25 +214,28 @@ export function HtmlRenderWebView(props: {
         onHttpError={props.onLoadError}
         onContentProcessDidTerminate={restart}
         onRenderProcessGone={restart}
-        onMessage={
-          isolated || props.nested
-            ? (event: WebViewMessageEvent) => {
-                const data = event.nativeEvent.data;
-                const message: unknown = sandbox
-                  ? readFramedWebMessage(data, secret)?.message
-                  : data;
-                if (handleResource(message) || !props.nested) return;
-                const next = readOverflowMessage(parseRenderMessage(message));
-                if (next !== null) setOverflow(next);
-              }
-            : undefined
+        injectedJavaScript={
+          sandbox !== undefined
+            ? undefined
+            : props.nested
+              ? OVERFLOW_SCRIPT + HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT
+              : HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT
         }
-        {...(props.nested && sandbox === undefined
-          ? {
-              injectedJavaScript: OVERFLOW_SCRIPT,
-            }
-          : {})}
+        onMessage={(event: WebViewMessageEvent) => {
+          const data = event.nativeEvent.data;
+          const relayed: unknown = sandbox ? readFramedWebMessage(data, secret)?.message : data;
+          if (handleResource(relayed)) return;
+          const message = parseRenderMessage(relayed);
+          const image = imagePreviewSource(message);
+          if (image !== null) {
+            setPreview(image);
+            return;
+          }
+          const next = props.nested ? readOverflowMessage(message) : null;
+          if (next !== null) setOverflow(next);
+        }}
       />
+      <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />
       {loaded ? null : (
         <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
           <AppActivityIndicator />
@@ -230,6 +252,7 @@ export function ThreadHtmlRender(props: {
   readonly frameWidth: number;
   readonly iconColor: ColorValue;
 }) {
+  const gt = useGT();
   const navigation = useNavigation();
   const { attachmentId, title } = props.render;
   const height = htmlRenderFrameHeight(props.render, props.frameWidth);
@@ -268,7 +291,7 @@ export function ThreadHtmlRender(props: {
         {uri !== null && !failed ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Open ${title}`}
+            accessibilityLabel={gt("Open {title}", { title })}
             hitSlop={8}
             className="h-7 w-7 items-center justify-center rounded-full border border-border/60 bg-card/80"
             onPress={() =>
@@ -304,7 +327,7 @@ export function ThreadHtmlRender(props: {
         ) : failed || asset._tag === "Failure" ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Reload ${title}`}
+            accessibilityLabel={gt("Reload {title}", { title })}
             className="flex-1 items-center justify-center"
             onPress={() => {
               retried.current = false;
@@ -312,7 +335,9 @@ export function ThreadHtmlRender(props: {
               if (uri === null) void refresh().then((next) => next !== null && setUri(next));
             }}
           >
-            <Text className="text-sm text-foreground-muted">Page unavailable</Text>
+            <Text className="text-sm text-foreground-muted">
+              <T>Page unavailable</T>
+            </Text>
           </Pressable>
         ) : (
           <View className="flex-1 items-center justify-center">

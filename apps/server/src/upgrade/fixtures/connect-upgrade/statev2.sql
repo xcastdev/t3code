@@ -484,21 +484,12 @@ CREATE TABLE scheduled_task_webhook_pending (
     task_json TEXT NOT NULL,
     request_json TEXT NOT NULL,
     delivery_ids_json TEXT NOT NULL
-  , rendered_prompt TEXT);
+  );
 CREATE TABLE scheduled_task_webhook_relay_deliveries (
       relay_delivery_id TEXT PRIMARY KEY,
       task_id TEXT NOT NULL,
       seen_at TEXT NOT NULL
     );
-CREATE TABLE scheduled_task_webhook_relay_receipts (
-    relay_issuer TEXT NOT NULL,
-    relay_delivery_id TEXT NOT NULL,
-    hook_id TEXT NOT NULL,
-    expires_at INTEGER NOT NULL,
-    result_json TEXT NOT NULL,
-    work_delivery_id TEXT,
-    PRIMARY KEY (relay_issuer, relay_delivery_id)
-  );
 CREATE TABLE scheduled_task_webhook_replay_keys (
     task_id TEXT NOT NULL REFERENCES scheduled_tasks(task_id) ON DELETE CASCADE,
     replay_key TEXT NOT NULL,
@@ -1059,8 +1050,6 @@ CREATE INDEX idx_scheduled_tasks_project
 CREATE INDEX idx_webhook_pending_due ON scheduled_task_webhook_pending(state, due_at);
 CREATE UNIQUE INDEX idx_webhook_pending_key
     ON scheduled_task_webhook_pending(task_id, coalesce_key) WHERE state = 'pending';
-CREATE INDEX idx_webhook_relay_receipt_expiry
-    ON scheduled_task_webhook_relay_receipts(expires_at);
 CREATE INDEX idx_webhook_replay_delivery ON scheduled_task_webhook_replay_keys(delivery_id);
 CREATE INDEX idx_webhook_replay_expiry ON scheduled_task_webhook_replay_keys(expires_at);
 CREATE INDEX orchestration_events_v2_created_threads_idx
@@ -1492,12 +1481,10 @@ INSERT INTO "effect_sql_migrations" ("migration_id","created_at","name") VALUES 
 INSERT INTO "effect_sql_migrations" ("migration_id","created_at","name") VALUES (96,'2026-11-30T12:00:00.000Z','RepairStaleTitleRegeneration');
 INSERT INTO "effect_sql_migrations" ("migration_id","created_at","name") VALUES (97,'2026-11-30T12:00:00.000Z','IssueTrackerBindings');
 INSERT INTO "effect_sql_migrations" ("migration_id","created_at","name") VALUES (98,'2026-11-30T12:00:00.000Z','ActiveShellIndexIndexes');
-INSERT INTO "effect_sql_migrations" ("migration_id","created_at","name") VALUES (99,'2026-11-30T12:00:00.000Z','WebhookRelayReceipts');
 INSERT INTO "orchestration_v2_projection_metadata" ("projection_name","schema_version","last_sequence","updated_at") VALUES ('thread-projections',1,0,'2026-11-30T12:00:00.000Z');
 INSERT INTO "peer_environment_links" ("environment_id","secret_name","label","urls_json","access","linked_at","expires_at","last_reached_at","last_error","fenced") VALUES ('environment-peer-fixture','peer-link-00fixture','Fixture peer','["https://peer.example.invalid"]','auto','2026-11-30T12:00:00.000Z','2027-11-30T12:00:00.000Z',NULL,NULL,0);
 INSERT INTO "scheduled_task_webhook_deliveries" ("delivery_id","task_id","received_at","method","query","headers_json","body","body_bytes","body_truncated","outcome","signature_verified","missing_fields_json","rendered_prompt","error") VALUES ('delivery:relay:hosted-legacy-1','scheduled-task:hosted-hook','2026-11-30T12:00:00.000Z','POST','','{}','{}',2,0,'filtered',0,'[]',NULL,NULL);
 INSERT INTO "scheduled_task_webhook_relay_deliveries" ("relay_delivery_id","task_id","seen_at") VALUES ('hosted-legacy-1','scheduled-task:hosted-hook','2026-11-30T12:00:00.000Z');
-INSERT INTO "scheduled_task_webhook_relay_receipts" ("relay_issuer","relay_delivery_id","hook_id","expires_at","result_json","work_delivery_id") VALUES ('hosted:https://relay.connect.invalid','hosted-receipt-1','scheduled-task:hosted-hook',4102444800000,'{"_tag":"not_found"}',NULL);
 INSERT INTO "scheduled_tasks" ("task_id","title","prompt","enabled","schedule_json","project_id","thread_id","workspace_strategy_json","model_selection_json","runtime_mode","interaction_mode","created_by","creation_source","created_at","updated_at","next_run_at","last_run_at","last_run_status","last_run_error","run_count","webhook_token","webhook_secret","last_run_webhook_delivery_id","thread_mode") VALUES ('scheduled-task:hosted-hook','scheduled-task:hosted-hook','Review {{body.pull_request.url}}',1,'{"type":"webhook","signature":null}','project-fixture',NULL,'{"type":"root"}','{"instanceId":"codex","model":"gpt-5.4"}','full-access','default','user','web','2026-11-30T12:00:00.000Z','2026-11-30T12:00:00.000Z',NULL,NULL,'never',NULL,0,'hosted-token-0001',NULL,NULL,'new_thread');
 INSERT INTO "scheduled_tasks" ("task_id","title","prompt","enabled","schedule_json","project_id","thread_id","workspace_strategy_json","model_selection_json","runtime_mode","interaction_mode","created_by","creation_source","created_at","updated_at","next_run_at","last_run_at","last_run_status","last_run_error","run_count","webhook_token","webhook_secret","last_run_webhook_delivery_id","thread_mode") VALUES ('scheduled-task:nightly','scheduled-task:nightly','Review {{body.pull_request.url}}',1,'{"type":"interval","everyMs":3600000}','project-fixture',NULL,'{"type":"root"}','{"instanceId":"codex","model":"gpt-5.4"}','full-access','default','user','web','2026-11-30T12:00:00.000Z','2026-11-30T12:00:00.000Z',NULL,NULL,'never',NULL,0,NULL,NULL,NULL,'new_thread');
 INSERT INTO "scheduled_tasks" ("task_id","title","prompt","enabled","schedule_json","project_id","thread_id","workspace_strategy_json","model_selection_json","runtime_mode","interaction_mode","created_by","creation_source","created_at","updated_at","next_run_at","last_run_at","last_run_status","last_run_error","run_count","webhook_token","webhook_secret","last_run_webhook_delivery_id","thread_mode") VALUES ('scheduled-task:relay-hook','scheduled-task:relay-hook','Review {{body.pull_request.url}}',1,'{"type":"webhook","signature":null,"relayEnabled":true}','project-fixture',NULL,'{"type":"root"}','{"instanceId":"codex","model":"gpt-5.4"}','full-access','default','user','web','2026-11-30T12:00:00.000Z','2026-11-30T12:00:00.000Z',NULL,NULL,'never',NULL,0,'relay-token-0002',NULL,NULL,'new_thread');

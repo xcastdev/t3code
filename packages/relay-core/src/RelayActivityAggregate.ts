@@ -40,7 +40,14 @@ const isRecentTerminalState = (state: RelayAgentActivityState, nowMs: number) =>
 
 export const truncateText = (value: string, maxLength: number) => {
   const trimmed = value.trim();
-  return trimmed.length <= maxLength ? trimmed : trimmed.slice(0, maxLength - 3).trimEnd() + "...";
+  if (trimmed.length <= maxLength) return trimmed;
+  // A cut between a surrogate pair leaves half an emoji, which APNs and FCM render as garbage.
+  return (
+    trimmed
+      .slice(0, maxLength - 3)
+      .replace(/[\uD800-\uDBFF]$/, "")
+      .trimEnd() + "..."
+  );
 };
 
 export const sanitizeDeepLink = (value: string) => {

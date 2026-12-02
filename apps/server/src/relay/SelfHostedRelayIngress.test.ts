@@ -43,6 +43,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { fetch } from "undici";
 
 import { issueAssetUrl } from "../assets/AssetAccess.ts";
+import * as WorkspacePreviewRevisions from "../assets/WorkspacePreviewRevisions.ts";
 import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as NativeAppIconResolver from "../assets/NativeAppIconResolver.ts";
 import { layerAssetRoute } from "../http.ts";
@@ -1156,7 +1157,8 @@ it.live.each([
     const response = yield* Effect.exit(
       Effect.promise(() =>
         plainRequest(config.ingress, {
-          path: "/guest",
+          // Forwards without the per-environment guest switch, which is off by default.
+          path: "/.well-known/oauth-protected-resource/mcp",
           headers: { host: new URL(config.publicOrigin).host },
         }),
       ),
@@ -2034,6 +2036,7 @@ it.live("saves a signed file over 256 MiB through both bounded relay lanes", () 
           Layer.mock(ProjectFaviconResolver.ProjectFaviconResolver)({}),
           Layer.mock(NativeAppIconResolver.NativeAppIconResolver)({}),
           AssetSigner.layer.pipe(Layer.provide(ServerSecretStore.layer)),
+          WorkspacePreviewRevisions.layer,
         ).pipe(
           Layer.provideMerge(
             ServerConfig.layerTest(root, { prefix: "t3-signed-range-destination-" }),

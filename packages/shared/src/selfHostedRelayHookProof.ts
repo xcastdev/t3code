@@ -133,8 +133,9 @@ export const verifySelfHostedRelayHookDelivery = Effect.fn("selfHostedRelayHook.
       typ: SELF_HOSTED_RELAY_HOOK_PROOF_TYP,
     }).pipe(
       Effect.mapError((cause) =>
-        // JWS wraps provider failures as InvalidKey and reports a false verification separately.
-        JoseError.isJoseError(cause.cause) && cause.cause.reason._tag === "InvalidKey"
+        // JWS reports provider failures as InvalidKey or CryptoFailed and a false verification separately.
+        JoseError.isJoseError(cause.cause) &&
+        (cause.cause.reason._tag === "InvalidKey" || cause.cause.reason._tag === "CryptoFailed")
           ? new SelfHostedRelayHookVerificationUnavailable({ cause })
           : new InvalidSelfHostedRelayHookProof(),
       ),

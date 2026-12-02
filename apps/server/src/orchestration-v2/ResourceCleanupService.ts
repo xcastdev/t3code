@@ -34,6 +34,11 @@ export class ResourceCleanupService extends Context.Reference<{
   readonly cleanupAttachments: (
     attachmentIds: ReadonlyArray<string>,
   ) => Effect.Effect<void, ResourceCleanupError>;
+  /**
+   * Releases purged threads' rewind archives: their rows, Git refs and attachment claims. Never
+   * fails: a thread whose release fails is logged and left to the purged-thread release worker.
+   */
+  readonly cleanupHistoryArchives: (threadIds: ReadonlyArray<ThreadId>) => Effect.Effect<void>;
 }>("t3/orchestration-v2/ResourceCleanupService", {
   defaultValue: () => ({
     cleanupScheduledTasks: () => Effect.void,
@@ -41,6 +46,7 @@ export class ResourceCleanupService extends Context.Reference<{
     cleanupPreviews: () => Effect.void,
     cleanupDevices: () => Effect.void,
     cleanupAttachments: () => Effect.void,
+    cleanupHistoryArchives: () => Effect.void,
   }),
 }) {}
 
@@ -163,6 +169,23 @@ export const layer = Layer.effect(
               );
           }),
           { discard: true, concurrency: 4 },
+        );
+      }),
+      cleanupHistoryArchives: Effect.fn("ResourceCleanupService.cleanupHistoryArchives")(function (
+        threadIds: ReadonlyArray<ThreadId>,
+      ) {
+        return Effect.forEach(
+          threadIds,
+          (threadId) =>
+            archives.releaseThread(threadId).pipe(
+              Effect.catch((cause) =>
+                Effect.logWarning("Purged thread's history archives remain pending.", {
+                  threadId,
+                  cause,
+                }),
+              ),
+            ),
+          { discard: true },
         );
       }),
     };

@@ -245,12 +245,17 @@ it.live.each(["static proof", "production connector", "production connector with
       const server = yield* Layer.build(
         NodeHttpServer.layer(() => listener, { host: "127.0.0.1", port: 0 }),
       );
-      const peer = yield* servePeer(descriptorOf(config.environmentId, "Proof"), Layer.empty, {
-        before: (request) =>
-          request.url.startsWith("/route-probe")
-            ? HttpServerResponse.text(Option.getOrThrow(requestUrl(request)).href)
-            : undefined,
-      }).pipe(Effect.provideContext(server));
+      const peer = yield* servePeer(
+        descriptorOf(config.environmentId, "Proof"),
+        Layer.empty,
+        Layer.empty,
+        {
+          before: (request) =>
+            request.url.startsWith("/route-probe")
+              ? HttpServerResponse.text(Option.getOrThrow(requestUrl(request)).href)
+              : undefined,
+        },
+      ).pipe(Effect.provideContext(server));
       listenerUrl = peer.url;
       yield* Effect.promise(() => edge.ready);
 

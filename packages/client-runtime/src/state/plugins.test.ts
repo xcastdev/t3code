@@ -52,6 +52,7 @@ it.effect("stops following a subscription once it closes, so a reconnect does no
       const makeSession = (): RpcSession => ({
         client,
         inboundFrames: Effect.succeed(0),
+        awaitingReply: Effect.succeed(false),
         initialConfig: Effect.die("unused"),
         subscribeServerConfig: () => Stream.die("unused"),
         ready: Effect.void,

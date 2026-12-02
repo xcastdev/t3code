@@ -2,8 +2,8 @@
 
 This fork tracks [pingdotgg/t3code](https://github.com/pingdotgg/t3code).
 
-**Last merged upstream commit:** `6ef2c05410b43a06eea6493a0dc66c1c92f5592f`
-(`fix(server): t3_thread_send_attachments says why a send was refused (#38058)`, 2026-11-17).
+**Last merged upstream commit:** `eca5cb0c0f51c33faeb75d7fc7115729a7f20e28`
+(`fix(opencode): republish models when a catalog change only affects legacy flags (#46677)`, 2026-12-01).
 The next integration starts from this commit. Update this line and the table below
 in every integration.
 
@@ -14,6 +14,10 @@ in every integration.
 | 2026-11-11       | `47f2c8d29e981c7723467efe137ee19e91df924e` | `31eea883c7f7849ada6eb49265cb11fc64d2ecbd` | `bec7f5fad7167ed8e897b3d91468779216a79123` |
 | 2026-11-15       | `31eea883c7f7849ada6eb49265cb11fc64d2ecbd` | `40dcbc5f6a8c4039f5f8f0dceb1bfa17ad0e3961` | `393439fae83cb791c847f060d59d4d3c65f10f7d` |
 | 2026-11-17       | `40dcbc5f6a8c4039f5f8f0dceb1bfa17ad0e3961` | `6ef2c05410b43a06eea6493a0dc66c1c92f5592f` | `93ffae9b0350dd67dfd90b727c703ab28d63a0d1` |
+| 2026-11-24       | `6ef2c05410b43a06eea6493a0dc66c1c92f5592f` | `fb04b4d1994c776e374aea8b051459dbd55b68c1` | `09b04a5d492430296be9738698630debecc3239d` |
+| 2026-11-25       | `fb04b4d1994c776e374aea8b051459dbd55b68c1` | `7d8c03fd999467843c70178fe655e05eeab2aeb5` | `701f7e1477d7f02137f3bb0a4906a9b8838427a2` |
+| 2026-11-30       | `7d8c03fd999467843c70178fe655e05eeab2aeb5` | `4faed2aec0605078f6f7bf74b8c5f67a6906818a` | `34fdfebd8fbea61264f26882f7662e4ee3fbe027` |
+| 2026-12-01       | `4faed2aec0605078f6f7bf74b8c5f67a6906818a` | `eca5cb0c0f51c33faeb75d7fc7115729a7f20e28` | `552cec1c50dbb906e322a0620c8a4b4efb4ddf3e` |
 
 ## Rule: nothing changes without a decision
 
@@ -143,29 +147,53 @@ perf job, so leave it out. Remove the fork-check worktree when done.
 
 ## Included upstream changes
 
-- Issues on web and mobile, with GitHub, GitLab, Azure DevOps, Forgejo and Linear
-  trackers, thread links, agent tools, filters and saved views. PRs also gain saved views.
-- Native forks of running Claude threads, missing-session and startup recovery,
-  ACP kept-history recovery, Pi extension continuity and OpenCode Stop/goal fixes.
-- Background reports survive failed turns; follow-ups wait only for their own
-  background work, and completed one-time scheduled tasks are removed.
-- Destination-bound secrets, MCP retry authorization, provider approval boundaries,
-  canonical HTML dependency validation and stream cancellation.
-- Theme backgrounds, optional terminal close confirmation, configurable interactive
-  shells, removable default shortcuts, continuous dictation across thread switches,
-  snapshot copying and native streaming transcription settings.
-- Shared Effect attachment uploads and mobile outbox delivery; mobile navigation,
-  scrolling, composer and Android usage widget improvements.
-- Bounded thread and active-shell reads, checkpoint/reflog optimizations, usage-history
-  retention and no-op migration lock avoidance. Core migrations 097–098 add tracker
-  bindings and active-shell indexes.
-- Desktop file dragging, launcher/update/SSH fixes, sparse worktrees, translation
-  checks, shared mobile build actions and Linux package compatibility fixes.
+- MCP servers can use an OAuth client the user registered, and GitCafe issues can be
+  browsed. Workflow runs open in the resizable right panel.
+- OpenCode no longer stalls the server on large events. ACP sessions opened by an MCP
+  initialize still in flight disconnect. Delegated worktrees in multi-repository folders
+  keep the parent's repositories and branch. Workflow deadlines hold across agent restarts,
+  and Codex goals stay eligible to resume after a failed wake.
+- `pull_request_create` no longer reports failure after it opened or pushed, `device_open`
+  no longer hands out a device an idle thread still holds, and an unlinked pull request
+  stays unlinked. Sidebar cards no longer show a pin button on hover.
+- Context menus stop key presses from reaching the layers beneath them. Prompt stash,
+  Find in Thread, webhook parsing, scheduled tasks, voice model downloads, shell
+  highlighting, and GitLab, Forgejo and Bitbucket each get fixes. Cursor SDK 1.5.3 and
+  core migration 122 (opened workflow run receipts).
 
-The [upstream comparison](https://github.com/pingdotgg/t3code/compare/40dcbc5f6a8c4039f5f8f0dceb1bfa17ad0e3961...6ef2c05410b43a06eea6493a0dc66c1c92f5592f)
-contains 218 commits since the previous integration.
+The [upstream comparison](https://github.com/pingdotgg/t3code/compare/4faed2aec0605078f6f7bf74b8c5f67a6906818a...eca5cb0c0f51c33faeb75d7fc7115729a7f20e28)
+contains 120 commits for this integration.
+
+### Previous integration
+
+- Ordinary threads can move to linked environments with their conversation and working
+  changes. Workflows gain subject lookup and fixes to queues, cancellation and recovery.
+- Grok Build moves from ACP to the bundled Cursor SDK 1.5.2. MCP servers and skill
+  overrides can be scoped to a project or thread. Provider usage reads require consent.
+- Jira Cloud and Jira Service Management, GitLab CI job reads and retries, Forgejo
+  auto-merge, and cross-worktree pull request creation.
+- Custom thread rows, indefinite snooze, multi-select right-panel tabs, image annotations,
+  file downloads, protected previews, browser capture attachments, and Polish localization.
+  Mobile 2.4.0 adds model favorites, font settings, sharing, and Android inspector surfaces.
+- Effect 4.1.6 and its command proxy, BetterOffice updates, a faster shell sync, and
+  less mobile background traffic. Core migrations 119–121 cover workflow subjects, peer
+  reachability errors and feedback deduplication. A relay migration records deletion notices.
+
+The [upstream comparison](https://github.com/pingdotgg/t3code/compare/7d8c03fd999467843c70178fe655e05eeab2aeb5...4faed2aec0605078f6f7bf74b8c5f67a6906818a)
+contains 1,667 commits since the previous integration.
 
 ## Fork integration decisions
+
+Grok Build uses upstream's Cursor SDK driver. Fork skill deployment uses that driver's
+supported Cursor locations. Old ACP conversations remain readable and can continue through
+a new provider session. Previously deployed ACP skills can be redeployed to Grok Build.
+
+Cross-machine handoff accepts ordinary threads. Work-bound and assistant-owned threads stay
+on their original environment. The source checks ownership before offering, starting or
+sending a move, and the event store checks again before recording a pending or departing move.
+
+The fork's built-in resource gateway retains the `t3_catalog` name. Upstream's configurable
+MCP servers reserve that name alongside the existing built-in names.
 
 Work, teams, knowledge, guided approvals, guarded publication, assistants, private
 memory, managed resources, shared project terminals, Home Assistant notifications,
@@ -212,7 +240,10 @@ this guard.
 
 Image description and web search can't run on an upstream text generator; like
 review guides, they fall back to a capable coding agent. Memory extraction may run on
-a text generator.
+a text generator. Both also follow upstream's text-generation rules: a disabled
+provider never runs, and a model that can't generate text falls back to that provider's
+default text model. A disabled Codex therefore refuses image description, because no
+other provider can see images.
 
 Mobile thread-history operations persist through `expo-sqlite/kv-store`, since
 upstream dropped `@react-native-async-storage/async-storage`. Pending operations
@@ -223,11 +254,12 @@ gateway and connections to users' own MCP servers. `pnpm-workspace.yaml` relaxes
 `@opentelemetry/api` peer range only for the OpenTelemetry SDKs that
 `@oh-my-pi/pi-coding-agent`, a `provider-omp` dev dependency, brings in.
 
-The MCP tool list grows from 91 tools and 95,214 bytes to 99 tools and 97,623 bytes.
-No fork tools are removed. Eight issue tools account for 2,408 bytes; the existing
-`t3_theme_set` schema's CSS limit grows from 50,000 to 100,000 characters, adding
-one byte. All other existing tool names, descriptions and input schemas are
-unchanged. Claude's system append remains 5,930 bytes and Codex context 7,324.
+The MCP tool list grows from 99 tools and 97,623 bytes to 111 tools and 107,187 bytes.
+No fork tools are removed and every fork-only tool is unchanged. Upstream adds twelve
+tools: seven pull request tools, `ci_logs`, `ci_rerun`, `t3_workflow`, `t3_feedback` and
+`t3_submit_output`. Twelve existing tools take upstream's revised descriptions or
+schemas; the fork had changed none of them. Claude's system append grows from 5,930 to
+6,245 bytes and Codex context from 7,324 to 7,639, both exactly upstream's.
 
 Queued-run promotion follows upstream's recovery retry: an accepted promotion receipt
 no longer ends promotion, so a run that recovery returned to the queue is promoted again
@@ -278,7 +310,170 @@ pending background work can extend that lifecycle beyond the default idle timeou
 delayed pass repeats shared-thread protection and detaches the stopped thread
 instead of releasing a process another thread is using.
 
+Upstream workflows, behind the Labs setting, coexist with Work, teams and assistant
+routines. They share no tables, RPC methods, routes or MCP tool names. Mobile keeps its
+Agents and Work tabs beside upstream's unlisted Workflows tab.
+
+Mobile Settings stays a header button. Upstream's new iPad tab dock and the Android tab
+bar leave it out, and the dock carries the fork's New chat and New agent long-press
+menu. Upstream's iOS question-card placement and its TalkBack spacer fix are dropped:
+they position the in-flow card that the fork's live bar replaced.
+
+Web right-panel tabs use upstream's thread and linked-thread surfaces; the side-chat
+kind is gone and saved side-chat tabs migrate. The fork's grouped rail stays, gains one
+Linked items action for upstream's linked pull requests and issues, and keeps Terminal
+off the launcher. Sidebar search still collapses to an icon and expands into upstream's
+combobox. Thread details keeps its Agents title and collapsed summaries and adds
+upstream's workflow rows and open target. The fork's turn-fold changed-files chip
+stays although upstream removed the changed-files card. The fork's checklist label stays.
+Upstream's no-worktree rule for thread details applies only in the composer, because
+the fork removed the Workspace section there.
+
+Fork copy inside upstream files is wrapped for translation. Fork-only files with
+English copy are listed in a `no-untranslated-copy` override in `vite.config.ts`;
+a follow-up translates them, empties the list, and replaces the English that the other
+locales show for the fork's new keys.
+
+A Work task targets one repository. Dispatch takes an optional repository; without one
+it uses the project folder's repository, or the only tracked repository, and refuses
+when the choice is ambiguous. The task folder holds only that repository, and the run
+binding records its worktree, so verification, review and guarded publication still
+compare one repository, one reviewed head and one authorization record. Verification
+and publication refuse a target that is not its repository's top level. Web and mobile
+show a repository picker when the project tracks Git folders. Issue bindings still use
+the project folder.
+
+Closing a shared project terminal sends SIGHUP before SIGTERM, as upstream does for
+other terminals, through the owned-process signal path that keeps the drain proof.
+
+Secret requests keep the fork's execution pinning and whitespace-significant single
+secrets and add upstream's multi-field values. Upstream's per-run idempotency key
+applies. Native provider prompts accept only a single secret.
+
+A native turn resume on a provider without native resume fails, as upstream does,
+instead of starting a fresh turn that reports a resume.
+
+The server's core WebSocket RPC group is split in two, by tag prefix, to stay under the
+type checker's instantiation depth; otherwise importers infer `unknown` layers depending
+on check order.
+
+The item inspector's Input card always shows a search's pattern; upstream hides it when
+the row title already shows it. Its results use upstream's matched-line list and links.
+
+Upstream re-reads `t3.json` when the project actions menu opens. The fork has no Scripts
+section in Thread details, so the re-read lives in the chat header's scripts control.
+
+Deleting a thread also releases its rewind history archives: archived rows, retained
+refs and attachment claims. The content purge releases them best effort, and a
+background pass releases archives of threads any purge path already emptied, including
+archives left `executing`, which a deleted thread can no longer settle. A release never
+fails the purge. Files of messages a rewind removed are not freed, as with a manual release.
+
+A thread instance's own HTTP quota rows win: with quota rows, Thread details shows only
+that instance's own account, limits or pool beside them, never another account of the
+same provider.
+
 ## Validation
+
+### Integration through `eca5cb0c0f` (2026-12-01)
+
+Git reported 26 conflicted paths, including one modify/delete: upstream described usage
+rows to screen readers in `ThreadDetailsUsage.tsx`, which the fork had split. The fork's
+usage bar rows now take the tooltip as a title and detail strings, so the screen-reader
+description and the tooltip come from one list. The preservation audit reviewed 21 files,
+41 upstream and 55 fork lines. Upstream lines classify as 7 ported and 34 noise; fork
+lines as 32 ported and 23 noise. Every flagged translation key is present in the merged
+catalogs; the rest are count artifacts where both sides reformatted the same union.
+
+Git did not mark five breaks. Upstream's restart interrupt for workflow deadlines
+(`4d1ac6e92b`) passed `dispatchCommandWithReceipt` arguments by position, which the fork's
+added owner-deadline and exact-stop parameters shifted. Upstream's workflow run panel
+passed terminal props the fork's right panel no longer has. Four tests and test helpers
+needed the other side's new `RunAdmission`, `SourceControlDrivers`, `laysOutFolder` or
+`interruptRunFollowingRestart`. Upstream's second Mod+T test assumed an empty right panel
+shows the Add menu; in the fork it shows the launcher rail, so the test keeps a tab open,
+and it fails without upstream's guard. Upstream removed the sidebar card's hover pin
+button, and the fork's other row call follows.
+
+The merged contracts keep the `t3_catalog` reservation, which also covers upstream's new
+MCP OAuth settings. The model-visible tool list grows 426 bytes to 108,881, all from
+`t3_mcp_server_update` advertising an `oauth` client. Codex context shrinks 3 bytes to
+7,980. An isolated server applied core migration 122 to a pruned copy of real data, and a
+dark-mode Replay turn completed after approval.
+
+All 47 workspace typechecks and `evals` pass, along with formatting, lint, Knip and the
+translation catalog check. Web passes 6,756 unit tests and 2,248 of 2,249 browser tests.
+Mobile passes 4,225, desktop 1,376 with one skipped, client runtime 3,314, shared 2,725
+with five skipped, and contracts 307. Provider packages pass 1,729 of 1,731. Orchestration
+passes all 3,917 tests, and the rest of the server passes 8,503 of 8,521 with 17 skipped.
+The four failures (upward file preview drag, ACP Registry readiness, OpenCode in-place
+upgrade, background Git fetch) fail identically on the pre-merge fork. No paid eval ran.
+
+### Adversarial review (2026-12-01)
+
+Independent adversarial audits by Claude Opus 5.5 and Codex GPT-6.2 Sol found no lost
+change on either side. Sol found one interaction: upstream lets Mod+S move an edited
+queued reply to the stash, and the fork lets a plugin reference attach to that edit, but
+the stash kept only the reference's token. The stash now saves the draft's plugin
+references, which also fixes stashing an ordinary prompt that holds one, and a browser
+test covers it. Opus found that usage bars announced the reset twice; the label now gives
+only the room left, and the description carries the reset time.
+
+### Integration through `4faed2aec0` (2026-11-30)
+
+Git reported 138 conflicted paths. The preservation audit reviewed 127 paths, including
+434 upstream and 331 fork line differences. The upstream differences classify as 179
+ported, 9 decision, 1 superseded and 245 noise. The fork differences classify as 237
+ported, 12 decision, 2 superseded and 80 noise. The audit also covered five removed
+files: three behaviors moved to their replacement UI and two old Grok ACP
+files were superseded by the approved SDK switch. The line review caught the missing
+OMP policy check gate and the slim sidebar's missing Assistant Home settlement guard.
+
+The integrated contracts retain all 361 prior RPC method names and all 96 prior server
+settings fields. Fork routes, mobile screens, the OMP provider and the feature ledger
+remain registered. An isolated web server reached readiness with core migrations through
+121 and the fork's feature migrations through 20. A dark-mode Replay turn completed
+after approval. Thread details showed the checklist, MCP, usage and context. The native
+device panel offered no simulator or emulator, and the Mac host timed out over SSH.
+
+The MCP inventory retains all 111 fork tools and registers four more:
+`t3_thread_handoff`, `t3_thread_import`, `t3_mcp_servers_read` and
+`t3_mcp_server_update`. The model-visible budget measures 108,455 bytes. The Claude
+system append measures 6,414 bytes and Codex context measures 7,983 bytes.
+
+- `comment_on_issue` grows 335 bytes for the Jira Service Management audience.
+- `create_threads`, `delegate_task` and `t3_project_work_write` each shrink 176 bytes
+  when the advertised provider options become an object. The decoder still accepts arrays.
+- `t3_project_create`, `t3_project_update`, `t3_thread_configure` and `t3_thread_launch`
+  each grow 15 bytes as the schema explicitly advertises an options object.
+- `html_preview` keeps the same byte count with revised theme wording.
+  `preview_status` shrinks 37 bytes with shorter instructions.
+  `preview_dialog` shrinks 5 bytes overall after adding the HTTP auth challenge ID.
+- `pull_request_create` grows 149 bytes for explicit heads and labels.
+  `t3_environment_read` grows 108 bytes for machine load guidance.
+  `t3_workflow` grows 85 bytes for subject lookup.
+
+The review added an import-side guard before checkout preparation so an ordinary thread
+can never create an unrelated root in an Assistant backing project. Focused handoff and
+toolkit tests cover the allowed and refused paths. The test suite also caught the
+provider-session replacement race, browser draft fixtures that leaked across suites,
+and the three fork shortcuts missing labels.
+
+All 47 workspace typechecks pass, along with formatting, lint, Knip and the translation catalog check. Web passes 6,729 unit tests and 2,214 of 2,215 browser tests. The upward file
+preview drag fails identically on the pre-merge fork. Mobile passes 4,215 tests and
+desktop passes 1,375 with one skipped. Client runtime passes 3,282 tests, shared
+passes 2,684 with five skipped, and the eval unit suite passes 1,057. The contracts
+suite passed 300 tests and the subsequent reservation regression passed in the
+focused schema run. Provider packages pass 1,724 of 1,726. The ACP Registry
+readiness check and OpenCode in-place upgrade fail identically on the pre-merge
+fork. Orchestration passes all 3,899 tests, with the subsequent destination guard
+covered by the focused import, handoff and MCP toolkit rerun. No paid eval ran.
+
+The full non-orchestration server run passed 8,461 of 8,482 tests with 17 skipped.
+The two skill target failures came from running across the SDK skill-root edit and
+passed in a clean rerun. A usage fixture now grants Pi consent and points it at the
+shared transcript directory. All 76 usage tests passed after the fix. The remaining
+background Git fetch test fails identically on the pre-merge fork.
 
 ### Initial integration (2026-11-15)
 
@@ -456,3 +651,172 @@ read (HTTP 401). MCP eval unit tests and a credential-free request dry run pass.
 Browser verification is the component suite; no full-client visual pass, native
 device build/test, paid model eval or real provider turn was performed. Main has
 not been advanced; nothing was pushed or deployed, and live userdata was not written.
+
+### Integration through `fb04b4d199` (2026-11-24)
+
+The merge had 218 conflicted files. Every workspace package and app, including evals,
+typechecks; the server typecheck is stable across repeated parallel and single-threaded
+runs. Formatting, lint, knip and the translation-catalog check pass.
+
+Web unit tests pass (6,153 tests). The four browser shards pass 1,649 of 1,650: the
+file preview "keeps an upward drag whose anchor unmounts" case fails identically on pure
+upstream. Mobile passes 3,974 tests; desktop 1,315 with one skipped; client-runtime
+2,747; contracts 274; shared 2,056 with five skipped; evals 1,055. Provider packages
+pass 1,718 of 1,720: the ACP Registry readiness-version and OpenCode in-place upgrade
+tests fail identically at the pre-merge fork.
+
+The server halves ran in full. Orchestration passes all 3,656 tests. Outside
+orchestration, 7,762 of 7,780 pass with 16 skipped. The background Git fetch case fails
+identically at the pre-merge fork; the other failure, a fork test schema without
+upstream's `tracked_folders_json`, was fixed and rerun.
+
+Regressions fixed before committing include a native-start admission race that stopped
+an already finished turn, now covered by a test; a desktop attached-target mismatch
+reported as a transport error; harnesses missing upstream's new services; and stale fork
+and upstream test expectations. The queued-run lock test now asserts that the run starts
+while the other thread's lock is still held.
+
+The preservation audit at merge commit `a294fa5725` reports 237 files, 1,202 upstream
+lines and 955 fork lines. Upstream lines classify as 217 ported, 120 decision, 66
+superseded and 799 noise. 720 of the noise lines are catalog entries for strings the
+merged source no longer uses. Fork lines classify as 385 ported, 185 decision, 7
+superseded and 378 noise. Web counts are hand tallies. No line was lost. The audit found
+one unreachable mobile hint, removed as upstream removed it, and an unused thread-details
+prop.
+
+Registration checks retain every fork RPC method, web route, mobile screen, settings
+field, provider driver and feature migration. Per-tool MCP inventories at the fork, pure
+upstream and the merge match the decision above, and the measured budget test passes.
+
+An isolated worktree server applied core migration 111 to a pruned copy of real data,
+ran the feature migrations through 20, completed V2 recovery, served the web client and
+environment descriptor (HTTP 200), and refused unauthenticated WebSocket-ticket and
+pairing-token requests (HTTP 401); it was then stopped. No real-client visual pass,
+native device build, paid model eval or real provider turn was run. Main has not been
+advanced; nothing was pushed or deployed, and live userdata was not written.
+
+### Adversarial review (2026-11-24)
+
+Independent audits on Claude Opus 5.5 and Gemini 4 Neon found five losses in a first round,
+fixed in a follow-up commit:
+
+- **Work target check:** guarded publication's new check compared Git's top level and
+  the stored worktree as strings, so a symlinked or Windows worktree path was refused.
+  Publication and verification now compare the worktree's real parent folders and refuse a
+  worktree that is itself a link, covered by symlink tests.
+  Verification execution still requires a canonical worktree path, as it did before the
+  merge.
+- **Image hold:** an image-encoding send hold dropped the fork's plugin references from
+  the refreshed draft.
+- **Usage summary:** the collapsed summary ignored upstream's pooled hub limits.
+- **Empty Version Control:** the titled section rendered an empty heading when only
+  upstream's repository rows were enabled and rendered nothing.
+- **Mobile drawer:** the live-details drawer did not pass upstream's tracked-repositories
+  flag, so plain project folders could not review turn diffs from it.
+
+A second round found three more, also fixed:
+
+- **Cursor resume proof in the worker:** upstream's out-of-process Cursor worker, which
+  production uses, did not carry the fork's current-checkpoint check. Native resume
+  accepted any run that had ever checkpointed.
+- **Cursor rewind:** upstream's Cursor rewind kept the fork's delivered and applied
+  instruction snapshots, so a resume could trust instructions a discarded turn delivered.
+- **Rewind archive lock:** the fork's history archive began executing before upstream's
+  multi-repo checks could refuse a rewind, so a refused rewind blocked every later rewind
+  on that thread.
+
+Mobile automation schedules also follow the app language now.
+
+A third round found five more, also fixed:
+
+- **Work recovery:** assistant recovery compared a multi-repo binding with the thread's
+  folder and quarantined healthy runs. It now resolves the bound worktree as admission does.
+- **Setup interrupt:** upstream's interrupt handler closed a setup terminal the fork retains
+  for its owned-process drain. It no longer closes retained terminals.
+- **Rewind archive:** the archive now begins immediately before the provider rewind and file
+  restore, so a failed session open no longer leaves it executing.
+- **ACP receipts:** ACP no longer marks managed instructions applied on a refused or failed
+  prompt, and clears them when a session is replaced, restarted or compacted.
+- **Cursor Stop:** Cursor background commands, new upstream, now stop from Processes.
+
+A final round found six more, also fixed:
+
+- **Linked worktree:** the real-path root check resolved the worktree itself, so a worktree
+  replaced by a link to another repository passed. Only parent folders are resolved now, and
+  a linked worktree is refused. On Windows the comparison ignores case.
+- **Rewind identity:** a refused file-restoring rewind and a conversation-only rewind of the
+  same checkpoint shared an archive id and conflicted. Whether files are restored is now part
+  of the identity.
+- **ACP receipts:** managed instructions are acknowledged only after the prompt outcome check
+  passes, and not for a turn already failed or compacted during the prompt.
+- **Superseded ACP prompt:** a prompt a steer superseded skipped the outcome check, so its
+  managed instructions were acknowledged even if it hid a failure. Flavors that check
+  outcomes no longer acknowledge on that path; the next turn re-sends them.
+- **Root-kind binding:** a project-checkout Work binding on a chosen repository is refused
+  once its thread moves into a worktree.
+- **Restored setup drain:** upstream's setup run for a restored worktree during turn start
+  closed its terminal without proof on Stop, and Work's stop did not wait for it. For an
+  owned run, as for a launch's managed preparation, turn start now counts as active
+  preparation from its admission check, before the restore. It retains the setup terminal
+  and keeps it until a drain proves its processes ended. Work's stop or settlement drains
+  it, and a failed drain keeps Work waiting. Other threads keep upstream's behavior.
+
+Known gaps: the OMP adapter does not take upstream's agent-feedback line or multi-folder
+workspace list, as upstream's own Pi and Grok adapters do not.
+
+Checklist titles, Work section labels and the folded thought count in upstream files are
+now wrapped for translation; like the fork's other new keys, the other locales show English
+until the translation follow-up. A raw-path task-folder lookup in run admission was
+checked and left as is: the thread's path is written from the same task-folder value.
+Shared project terminals already get SIGHUP, because node-pty's default kill signal is
+SIGHUP.
+
+### Integration through `7d8c03fd99` (2026-11-25)
+
+The merge had 56 conflicted files and no feature collision beyond the decisions above.
+Every workspace package and app typechecks. Formatting, lint, knip and the translation
+check pass.
+
+Web unit tests pass (6,239). The four browser shards pass 1,766 of 1,767; the file
+preview upward-drag case fails on pure upstream. Mobile passes 3,992; desktop 1,341 with
+one skipped; client-runtime 2,781; contracts 283; shared 2,099 with five skipped; evals
+1,055. Provider packages pass apart from the ACP Registry readiness-version and OpenCode
+in-place upgrade tests, which fail identically at the pre-merge fork. Orchestration passes
+all 3,712 server tests; outside it 8,030 of 8,048 pass with 17 skipped, and the background
+Git fetch case fails identically at the pre-merge fork.
+
+The preservation audit reports 48 files, 117 upstream lines and 74 fork lines. Every
+line was classified by hand as ported, decision, superseded or noise; translation catalog
+entries are reordering and trailing-comma artifacts, or keys for upstream copy in screens
+the fork rewrote. No line was lost. Per-category counts were not tallied.
+
+The per-tool MCP inventory differs from the fork only in upstream's `t3_workflow` (+211
+bytes) and `pull_request_review` (+135) descriptions; the list is 111 tools and 107,533
+bytes. Registration checks retain every fork RPC method, settings field, provider driver
+and feature migration.
+
+An isolated worktree server applied core migrations 111–118 to a pruned copy of real
+data, ran the feature migrations through 20, reported ready, and refused unauthenticated
+WebSocket-ticket and pairing-token requests (HTTP 401); it was then stopped. No
+real-client visual pass, native device build, paid model eval or real provider turn was
+run.
+
+### Review (2026-11-25)
+
+Opus 5.5 and Gemini 4 Neon reviews found these, all fixed with tests where behavioral:
+
+- **Terminal writes:** the fork's project terminal write borrowed upstream's data field,
+  whose non-empty check upstream moved to a struct filter, so empty writes passed.
+- **Plugin panels:** the add-surface button and Mod+T ignored pinned plugin panels.
+- **Command palette:** upstream's palette thread actions listed the fork's
+  thread-resources item as a dead row; the chat header's copy of it did nothing either.
+- **Sidebar drag:** the floating notification bell now hides during a drag toward an
+  open sidebar, and the titlebar leaves no bell gap while an open sidebar is dragged shut.
+- **Usage, archives:** the two decisions above.
+- **Fixture:** the upgrade-preservation fixture adds upstream's `fork_run_ids_json` for its
+  migration-66 writes.
+
+Known gaps: a release that cannot start Git in any candidate folder marks the archive
+released and leaves its refs; a folder that now holds a different repository leaves them
+too. A database copied into a dev worktree that shares the live repository can release
+refs the live install still uses. The OMP adapter gap above remains.

@@ -1,6 +1,7 @@
 import { getProviderClient } from "@t3tools/client-runtime/provider-clients";
 import type { EnvironmentId, ServerProvider, UnifiedSettings } from "@t3tools/contracts";
 import { reportsOwnUsageLimits } from "@t3tools/shared/usageLimits";
+import { T, useGT, Var } from "gt-react";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -17,8 +18,10 @@ import {
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { AddUsageLimitSourceDialog } from "./AddUsageLimitSourceDialog";
-import { searchableSetting } from "./settingsSearch";
+import { useSearchableSetting } from "./settingsSearch";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
+
+const CLI_PROXY_NAME = "CLI Proxy";
 
 export function UsageProviderSettings({
   environmentId,
@@ -36,8 +39,10 @@ export function UsageProviderSettings({
   readonly providers: readonly ServerProvider[];
   readonly readOnly: boolean;
 }) {
+  const gt = useGT();
+  const searchableSetting = useSearchableSetting();
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<"cliproxy" | "http" | null>(null);
   const entries = Object.entries(sources);
 
   return (
@@ -46,10 +51,16 @@ export function UsageProviderSettings({
         {...searchableSetting("usage-providers")}
         headerAction={
           !readOnly ? (
-            <Button size="xs" variant="outline" onClick={() => setAdding(true)}>
-              <PlusIcon className="size-3" aria-hidden />
-              Add hub
-            </Button>
+            <div className="flex gap-2">
+              <Button size="xs" variant="outline" onClick={() => setAdding("cliproxy")}>
+                <PlusIcon className="size-3" aria-hidden />
+                <T>Add hub</T>
+              </Button>
+              <Button size="xs" variant="outline" onClick={() => setAdding("http")}>
+                <PlusIcon className="size-3" aria-hidden />
+                <T>Add HTTP source</T>
+              </Button>
+            </div>
           ) : null
         }
       >
@@ -64,9 +75,10 @@ export function UsageProviderSettings({
           />
         ) : null}
         {entries.length === 0 ? (
-          <SettingsRow title="No hubs configured." />
+          <SettingsRow title={gt("No usage sources configured.")} />
         ) : (
           entries.map(([id, source]) => {
+            const kindLabel = source.kind === "http" ? gt("HTTP quota source") : CLI_PROXY_NAME;
             const label = source.label?.trim() || source.url;
             return (
               <SettingsRow
@@ -74,7 +86,7 @@ export function UsageProviderSettings({
                 title={label}
                 description={
                   <span className="break-all">
-                    CLI Proxy{source.enabled ? "" : " · Disabled"}
+                    {source.enabled ? kindLabel : gt("{name} · Disabled", { name: kindLabel })}
                     {label !== source.url ? ` · ${source.url}` : ""}
                   </span>
                 }
@@ -94,7 +106,10 @@ export function UsageProviderSettings({
       {adding && !readOnly ? (
         <AddUsageLimitSourceDialog
           open
-          onOpenChange={setAdding}
+          kind={adding}
+          onOpenChange={(open) => {
+            if (!open) setAdding(null);
+          }}
           environmentId={environmentId}
           environmentLabel={environmentLabel}
           sources={sources}
@@ -115,20 +130,24 @@ function RemoveUsageProviderButton({
   return (
     <>
       <Button size="xs" variant="ghost" onClick={() => setOpen(true)}>
-        Remove
+        <T>Remove</T>
       </Button>
       <AlertDialog open={open} onOpenChange={setOpen}>
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove {label}?</AlertDialogTitle>
+            <AlertDialogTitle>
+              <T>
+                Remove <Var>{label}</Var>?
+              </T>
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              The hub's management key is deleted from this server. Its accounts leave the Limits
-              view; the hub itself is untouched. Add it again with the URL and key to bring them
-              back.
+              <T>The saved connection and its credentials are removed from this environment.</T>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              <T>Cancel</T>
+            </AlertDialogClose>
             <Button
               variant="destructive"
               onClick={() => {
@@ -136,7 +155,7 @@ function RemoveUsageProviderButton({
                 onConfirm();
               }}
             >
-              Remove hub
+              <T>Remove</T>
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
@@ -163,13 +182,15 @@ function UsageLimitMappingRows({
   readonly readOnly: boolean;
   readonly onChange: (instanceId: string, value: string | null) => void;
 }) {
+  const gt = useGT();
   const harnesses = providers.filter(
     (provider) => provider.enabled && !reportsOwnUsageLimits(provider),
   );
   const targets = [
     ...new Set(providers.filter(reportsOwnUsageLimits).map((provider) => provider.driver)),
   ];
-  const label = (value: string) => (value === UNMAPPED ? "Don't show limits" : driverLabel(value));
+  const label = (value: string) =>
+    value === UNMAPPED ? gt("Don't show limits") : driverLabel(value);
   return harnesses.map((harness) => {
     const value = mappings[harness.instanceId] ?? UNMAPPED;
     const options = [
@@ -182,8 +203,8 @@ function UsageLimitMappingRows({
     return (
       <SettingsRow
         key={harness.instanceId}
-        title={`${name} usage limits`}
-        description="Whose plan limits this harness shows in thread details."
+        title={gt("{name} usage limits", { name })}
+        description={gt("Whose plan limits this harness shows in thread details.")}
         control={
           <Select
             value={value}
@@ -193,7 +214,7 @@ function UsageLimitMappingRows({
               onChange(harness.instanceId, next === UNMAPPED ? null : next);
             }}
           >
-            <SelectTrigger size="sm" aria-label={`${name} usage limits`}>
+            <SelectTrigger size="sm" aria-label={gt("{name} usage limits", { name })}>
               <SelectValue>{(selected: string) => label(selected)}</SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>

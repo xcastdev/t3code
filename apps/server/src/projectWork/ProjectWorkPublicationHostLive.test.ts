@@ -1,6 +1,9 @@
 import { assert, it } from "@effect/vitest";
 import { SourceControlProviderKind } from "@t3tools/contracts";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
 import type {
   GuardedPublicationRecord,
@@ -34,7 +37,14 @@ const nativeRecord: GuardedPublicationRecord = {
   mergedAt: null,
   mergedCommitSha: null,
 };
-const layer = (records: ReadonlyArray<GuardedPublicationRecord>, supported = true) => {
+const layer = (
+  records: ReadonlyArray<GuardedPublicationRecord>,
+  supported = true,
+  overrides: {
+    readonly git?: Partial<Git.GitWorkflowService["Service"]>;
+    readonly reviews?: Partial<Reviews.ProjectTeamReviewFreshness["Service"]>;
+  } = {},
+) => {
   const guardedPublication: GuardedPublicationApi = {
     capture: () => Effect.succeed(nativeRecord.target),
     read: () => Effect.succeed(records),
@@ -62,13 +72,17 @@ const layer = (records: ReadonlyArray<GuardedPublicationRecord>, supported = tru
               },
             }),
         }),
-        Layer.mock(Git.GitWorkflowService)({ invalidateStatus: () => Effect.void }),
+        Layer.mock(Git.GitWorkflowService)({
+          invalidateStatus: () => Effect.void,
+          ...overrides.git,
+        }),
         Layer.mock(PullRequests.PullRequestService)({
           refreshAfterTurn: () => Effect.void,
           invalidate: () => Effect.void,
         }),
-        Layer.mock(Reviews.ProjectTeamReviewFreshness)({}),
+        Layer.mock(Reviews.ProjectTeamReviewFreshness)({ ...overrides.reviews }),
         Sqlite.layerMemory,
+        NodeServices.layer,
       ),
     ),
   );
@@ -111,4 +125,78 @@ it.effect("unsupported native providers refuse guarded publication without fallb
     assert.equal(result._tag, "Failure");
     if (result._tag === "Failure") assert.equal(result.failure.reason, "unsupported");
   }).pipe(Effect.provide(layer([], false))),
+);
+it.effect("capture refuses a reviewed target that is not its own repository's top level", () => {
+  const worktree = "/task-folders/shop/project";
+  const snapshot = {
+    manifest: {
+      projectId: decision.request.target.projectId,
+      taskId: decision.source.taskId,
+      target: { worktree, headSha: decision.source.headSha, baseSha: decision.source.baseSha },
+    },
+  } as unknown as Reviews.ReviewSnapshot;
+  return Effect.gen(function* () {
+    const host = yield* Host.ProjectWorkPublicationHost;
+    const result = yield* host
+      .capture({
+        projectId: decision.request.target.projectId,
+        source: decision.source,
+        baseRef: "main",
+      })
+      .pipe(Effect.result);
+    assert.equal(result._tag, "Failure");
+    if (result._tag === "Failure") assert.equal(result.failure.reason, "not-ready");
+  }).pipe(
+    Effect.provide(
+      layer([nativeRecord], true, {
+        // A plain project folder inside a task folder: Git answers for an enclosing repository.
+        git: { repositoryRoot: () => Effect.succeed("/task-folders") },
+        reviews: {
+          completedDispatch: () => Effect.succeed({ snapshot, proof: {} as never }),
+          assertPhysical: () => Effect.void,
+        },
+      }),
+    ),
+  );
+});
+
+it.effect("capture accepts a worktree under a symlinked folder, as Git reports it resolved", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-publication-root-" });
+    // A worktree inside a worktrees folder reached through a link.
+    const real = path.join(dir, "real");
+    yield* fs.makeDirectory(path.join(real, "task"), { recursive: true });
+    yield* fs.symlink(real, path.join(dir, "link"));
+    const worktree = path.join(dir, "link", "task");
+    const snapshot = {
+      manifest: {
+        projectId: decision.request.target.projectId,
+        taskId: decision.source.taskId,
+        target: { worktree, headSha: decision.source.headSha, baseSha: decision.source.baseSha },
+      },
+    } as unknown as Reviews.ReviewSnapshot;
+    const result = yield* Effect.gen(function* () {
+      const host = yield* Host.ProjectWorkPublicationHost;
+      return yield* host.capture({
+        projectId: decision.request.target.projectId,
+        source: decision.source,
+        baseRef: "main",
+      });
+    }).pipe(
+      Effect.result,
+      Effect.provide(
+        layer([nativeRecord], true, {
+          // Git resolves symlinks in --show-toplevel.
+          git: { repositoryRoot: () => fs.realPath(worktree).pipe(Effect.orDie) },
+          reviews: {
+            completedDispatch: () => Effect.succeed({ snapshot, proof: {} as never }),
+            assertPhysical: () => Effect.void,
+          },
+        }),
+      ),
+    );
+    assert.equal(result._tag, "Success");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

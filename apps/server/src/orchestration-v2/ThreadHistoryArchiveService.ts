@@ -6,11 +6,15 @@ import {
   type ProviderThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
+import { forkParked } from "../serverActivation.ts";
+import { DELETED_THREAD_CONTENT_TABLES, DELETED_THREAD_TITLE } from "./ProjectionMaintenance.ts";
 import { ProjectionStoreV2 } from "./ProjectionStore.ts";
 
 export class HistoryArchiveError extends Schema.TaggedError<HistoryArchiveError>()(
@@ -99,6 +103,15 @@ export class ThreadHistoryArchiveService extends Context.Service<
       input: Identity & { readonly outcome: "completed" | "not-applied" },
     ) => Effect.Effect<void, HistoryArchiveError>;
     readonly release: (input: Identity) => Effect.Effect<void, HistoryArchiveError>;
+    /** Releases every archive of a thread, trying each; fails with the first failure. */
+    readonly releaseThread: (threadId: ThreadId) => Effect.Effect<void, HistoryArchiveError>;
+    /**
+     * Releases the archives of the next page of deleted threads whose content is purged, and
+     * returns how many threads it fully released. Each call continues after the last page, so
+     * threads that keep failing cannot starve the rest. Files that only an archive referenced
+     * stay on disk, as after `release`.
+     */
+    readonly releasePurgedThreads: () => Effect.Effect<number, HistoryArchiveError>;
     readonly isCheckpointRetained: (ref: string) => Effect.Effect<boolean, HistoryArchiveError>;
     readonly isAttachmentRetained: (id: string) => Effect.Effect<boolean, HistoryArchiveError>;
   }
@@ -125,6 +138,9 @@ const sources = [
   ["context_transfers", "context_transfer_id"],
   ["subagents", "subagent_id"],
 ] as const;
+// Bounds how long one delete holds the writer, as the thread purge's batches do.
+const RELEASE_BATCH_SIZE = 50;
+const RELEASE_PAGE_SIZE = 50;
 const pageLimit = (value: number | undefined, maximum: number) =>
   Math.max(1, Math.min(maximum, Math.trunc(value ?? maximum) || 1));
 const make = Effect.gen(function* () {
@@ -313,6 +329,86 @@ const make = Effect.gen(function* () {
       }),
     );
   });
+  // The purge retitles the thread last, so the title marks a finished purge; no content left
+  // rules out a live thread that only shares the placeholder title.
+  const isPurgedThread = sql.and([
+    sql`thread.deleted_at IS NOT NULL`,
+    sql`thread.title = ${DELETED_THREAD_TITLE}`,
+    ...DELETED_THREAD_CONTENT_TABLES.map(
+      (table) => sql`NOT EXISTS (SELECT 1 FROM ${sql(table)} WHERE thread_id = thread.thread_id)`,
+    ),
+  ]);
+  const release = Effect.fn("ThreadHistoryArchive.releaseArchive")(function* (input: Identity) {
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const archive = yield* read(input);
+        const dependent =
+          yield* sql`SELECT 1 FROM t3_workflow_v2_history_archives WHERE state='executing' AND json_extract(operation_json,'$.type')='file-restore' AND json_extract(operation_json,'$.sourceArchiveId')=${input.archiveId} LIMIT 1`;
+        if (dependent.length || archive.state === "executing") {
+          // Recovery refuses deleted threads, so nothing can settle or replay this restore anymore.
+          const purged =
+            yield* sql`SELECT 1 FROM orchestration_v2_projection_threads AS thread WHERE thread.thread_id=${input.threadId} AND ${isPurgedThread}`;
+          if (!purged.length)
+            return yield* new HistoryArchiveError({ reason: "reconciliation-required" });
+          yield* Effect.logWarning("Releasing a purged thread's unsettled history archive.", {
+            archiveId: input.archiveId,
+          });
+        }
+        if (archive.state !== "released")
+          yield* sql`UPDATE t3_workflow_v2_history_archives SET state='releasing' WHERE archive_id=${input.archiveId}`;
+      }),
+    );
+    // Off the writer lock: a releasing archive's refs are claimed by nothing and never recreated.
+    const refs = yield* sql<
+      Pick<RetainedRef, "cwd" | "retained_ref">
+    >`SELECT cwd,retained_ref FROM t3_workflow_v2_history_archive_refs WHERE archive_id=${input.archiveId}`;
+    if (refs.length > 0) {
+      // A worktree may already be gone; its refs live in the shared repository.
+      const fallbacks = yield* sql<{
+        readonly worktree_path: string | null;
+        readonly workspace_root: string | null;
+      }>`SELECT json_extract(thread.payload_json,'$.worktreePath') AS worktree_path,project.workspace_root FROM orchestration_v2_projection_threads AS thread LEFT JOIN projection_projects AS project ON project.project_id=thread.project_id WHERE thread.thread_id=${input.threadId}`;
+      const byCwd = new Map<string, CheckpointRef[]>();
+      for (const ref of refs)
+        byCwd.set(ref.cwd, [...(byCwd.get(ref.cwd) ?? []), CheckpointRef.make(ref.retained_ref)]);
+      for (const [cwd, retained] of byCwd) {
+        const cwds = new Set([cwd]);
+        for (const fallback of [fallbacks[0]?.worktree_path, fallbacks[0]?.workspace_root])
+          if (typeof fallback === "string") cwds.add(fallback);
+        if (!(yield* checkpoints.deleteRetainedRefs({ cwds: [...cwds], refs: retained })))
+          yield* Effect.logWarning("No folder reaches a released history archive's Git refs.", {
+            archiveId: input.archiveId,
+            refCount: retained.length,
+          });
+      }
+    }
+    for (;;) {
+      const deleted =
+        yield* sql`DELETE FROM t3_workflow_v2_history_archive_rows WHERE archive_id=${input.archiveId} AND position IN (SELECT position FROM t3_workflow_v2_history_archive_rows WHERE archive_id=${input.archiveId} LIMIT ${RELEASE_BATCH_SIZE}) RETURNING 1 AS released`;
+      if (deleted.length < RELEASE_BATCH_SIZE) break;
+      yield* Effect.yieldNow;
+    }
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        yield* sql`DELETE FROM t3_workflow_v2_history_archive_refs WHERE archive_id=${input.archiveId}`;
+        yield* sql`DELETE FROM t3_workflow_v2_history_archive_attachments WHERE archive_id=${input.archiveId}`;
+        yield* sql`UPDATE t3_workflow_v2_history_archives SET state='released' WHERE archive_id=${input.archiveId}`;
+      }),
+    );
+  });
+  const releaseThread = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const pending = yield* sql<{
+      readonly archive_id: string;
+    }>`SELECT archive_id FROM t3_workflow_v2_history_archives WHERE thread_id=${threadId} AND state!='released' ORDER BY archive_id`;
+    const [, failures] = yield* Effect.partition(
+      pending,
+      ({ archive_id }) => release({ archiveId: archive_id, threadId }),
+      { concurrency: 1 },
+    );
+    if (failures[0] !== undefined) return yield* failures[0];
+  });
+  // Only the release worker calls this, so the next page's start needs no synchronization.
+  let releaseCursor: ThreadId | null = null;
   const protect = <A, E>(effect: Effect.Effect<A, E>) =>
     effect.pipe(
       Effect.mapError((cause) =>
@@ -386,37 +482,39 @@ const make = Effect.gen(function* () {
         changeState(input, "executing", input.outcome === "completed" ? "completed" : "ready"),
       ),
     ),
-    release: Effect.fn("ThreadHistoryArchive.release")((input) =>
+    release: Effect.fn("ThreadHistoryArchive.release")((input) => protect(release(input))),
+    releaseThread: Effect.fn("ThreadHistoryArchive.releaseThread")((threadId) =>
+      protect(releaseThread(threadId)),
+    ),
+    releasePurgedThreads: Effect.fn("ThreadHistoryArchive.releasePurgedThreads")(() =>
       protect(
         Effect.gen(function* () {
-          yield* sql.withTransaction(
-            Effect.gen(function* () {
-              const archive = yield* read(input);
-              const dependent =
-                yield* sql`SELECT 1 FROM t3_workflow_v2_history_archives WHERE state='executing' AND json_extract(operation_json,'$.type')='file-restore' AND json_extract(operation_json,'$.sourceArchiveId')=${input.archiveId} LIMIT 1`;
-              if (dependent.length)
-                return yield* new HistoryArchiveError({ reason: "reconciliation-required" });
-              if (archive.state === "executing")
-                return yield* new HistoryArchiveError({ reason: "reconciliation-required" });
-              if (archive.state !== "released")
-                yield* sql`UPDATE t3_workflow_v2_history_archives SET state='releasing' WHERE archive_id=${input.archiveId}`;
-            }),
-          );
-          const refs =
-            yield* sql<RetainedRef>`SELECT * FROM t3_workflow_v2_history_archive_refs WHERE archive_id=${input.archiveId}`;
-          for (const ref of refs)
-            yield* checkpoints.deleteCheckpointRefs({
-              cwd: ref.cwd,
-              checkpointRefs: [CheckpointRef.make(ref.retained_ref)],
-            });
-          yield* sql.withTransaction(
-            Effect.gen(function* () {
-              yield* sql`DELETE FROM t3_workflow_v2_history_archive_rows WHERE archive_id=${input.archiveId}`;
-              yield* sql`DELETE FROM t3_workflow_v2_history_archive_refs WHERE archive_id=${input.archiveId}`;
-              yield* sql`DELETE FROM t3_workflow_v2_history_archive_attachments WHERE archive_id=${input.archiveId}`;
-              yield* sql`UPDATE t3_workflow_v2_history_archives SET state='released' WHERE archive_id=${input.archiveId}`;
-            }),
-          );
+          const purged = yield* sql<{ readonly thread_id: ThreadId }>`
+            SELECT DISTINCT archive.thread_id
+            FROM t3_workflow_v2_history_archives AS archive
+            JOIN orchestration_v2_projection_threads AS thread USING (thread_id)
+            WHERE archive.state != 'released'
+              AND (${releaseCursor} IS NULL OR archive.thread_id > ${releaseCursor})
+              AND ${isPurgedThread}
+            ORDER BY archive.thread_id
+            LIMIT ${RELEASE_PAGE_SIZE}
+          `;
+          releaseCursor =
+            purged.length < RELEASE_PAGE_SIZE ? null : (purged.at(-1)?.thread_id ?? null);
+          let released = 0;
+          for (const { thread_id: threadId } of purged) {
+            const done = yield* releaseThread(threadId).pipe(
+              Effect.as(true),
+              Effect.catch((cause) =>
+                Effect.logWarning("Purged thread's history archives remain pending.", {
+                  threadId,
+                  cause,
+                }).pipe(Effect.as(false)),
+              ),
+            );
+            if (done) released++;
+          }
+          return released;
         }),
       ),
     ),
@@ -437,3 +535,26 @@ const make = Effect.gen(function* () {
   });
 });
 export const layer = Layer.effect(ThreadHistoryArchiveService, make);
+
+// Clears the server's startup and the first maintenance sweep, which can purge threads.
+const RELEASE_WORKER_FIRST_PASS_DELAY = Duration.minutes(5);
+
+// The maintenance sweep purges content without releasing the thread's archives, and the purge
+// effect leaves a failed release behind; this catches up with both.
+export const layerPurgedThreadReleaseWorker = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const archives = yield* ThreadHistoryArchiveService;
+    yield* forkParked(
+      Effect.sleep(RELEASE_WORKER_FIRST_PASS_DELAY).pipe(
+        Effect.andThen(
+          archives.releasePurgedThreads().pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Failed to release purged threads' history archives", { cause }),
+            ),
+            Effect.repeat(Schedule.spaced(Duration.hours(1))),
+          ),
+        ),
+      ),
+    );
+  }),
+);

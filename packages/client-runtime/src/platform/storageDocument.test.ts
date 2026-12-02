@@ -38,6 +38,7 @@ const decodeConnectionCatalogDocument = Schema.decodeUnknownEffect(ConnectionCat
 
 const ENVIRONMENT_ID = EnvironmentId.make("environment-1");
 const decodeCatalogDocument = Schema.decodeUnknownSync(ConnectionCatalogDocument);
+const encodeCatalogDocument = Schema.encodeSync(ConnectionCatalogDocument);
 
 const RELAY_TARGET = new RelayConnectionTarget({
   environmentId: ENVIRONMENT_ID,
@@ -257,6 +258,33 @@ describe("ConnectionCatalogDocument", () => {
     });
 
     expect(decoded.disabledEnvironmentIds).toEqual([]);
+  });
+
+  it("drops device-key credentials from direct DPoP pairing and keeps the rest", () => {
+    const decoded = decodeCatalogDocument({
+      ...encodeCatalogDocument(EMPTY_CONNECTION_CATALOG_DOCUMENT),
+      credentials: [
+        {
+          connectionId: "dpop-1",
+          credential: {
+            _tag: "DpopConnectionCredential",
+            accessToken: "dpop-token",
+            expiresAtEpochMs: 1_000_000,
+          },
+        },
+        {
+          connectionId: "bearer-1",
+          credential: { _tag: "BearerConnectionCredential", token: "t" },
+        },
+      ],
+    });
+
+    expect(decoded.credentials).toEqual([
+      {
+        connectionId: "bearer-1",
+        credential: new BearerConnectionCredential({ token: "t" }),
+      },
+    ]);
   });
 
   it("switches a saved environment off and back on without touching its records", () => {

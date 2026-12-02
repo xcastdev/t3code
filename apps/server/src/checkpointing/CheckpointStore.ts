@@ -10,7 +10,7 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { CheckpointStoreError } from "./Errors.ts";
-import type { VcsCheckpointOps } from "../vcs/VcsDriver.ts";
+import type { VcsCheckpointOps, VcsCheckpointRange } from "../vcs/VcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 
 export interface CaptureCheckpointInput {
@@ -18,12 +18,30 @@ export interface CaptureCheckpointInput {
   readonly checkpointRef: CheckpointRef;
   /** The checkpoint this one follows, so a turn that switched branches starts where it landed. */
   readonly previousCheckpointRef?: CheckpointRef;
+  /** Folders below `cwd` (relative, `/`-separated) that have their own checkpoints. */
+  readonly excludePaths?: ReadonlyArray<string>;
+}
+
+export type CheckpointRange = VcsCheckpointRange;
+
+export interface CaptureHeadCheckpointInput {
+  readonly cwd: string;
+  readonly checkpointRef: CheckpointRef;
+  /** A commit `resolveCleanHead` returned for this folder. */
+  readonly head: string;
+  /**
+   * When the folder was seen clean, in epoch seconds, if that was earlier than now. Commits made
+   * after a checkpoint count as the turn's own work, so a late snapshot must not postdate them.
+   */
+  readonly seenAt?: number;
 }
 
 export interface RestoreCheckpointInput {
   readonly cwd: string;
   readonly checkpointRef: CheckpointRef;
   readonly fallbackToHead?: boolean;
+  /** Folders below `cwd` the restore leaves as they are, as in a capture. */
+  readonly excludePaths?: ReadonlyArray<string>;
 }
 
 export interface DiffCheckpointsInput {
@@ -37,12 +55,18 @@ export interface DiffCheckpointsInput {
   readonly maxOutputBytes?: number;
   /** Limits the diff to these exact paths. An empty list yields an empty diff. */
   readonly filePaths?: ReadonlyArray<string>;
+  /** Folders below `cwd` left out of the diff, as in a capture. */
+  readonly excludePaths?: ReadonlyArray<string>;
+  /** The refs' range as their capture returned it; the refs are then not read. */
+  readonly range?: VcsCheckpointRange;
 }
 
 export interface ListAuthoredPathsInput {
   readonly cwd: string;
   readonly fromCheckpointRef: CheckpointRef;
   readonly toCheckpointRef: CheckpointRef;
+  /** The refs' range as their capture returned it; the refs are then not read. */
+  readonly range?: VcsCheckpointRange;
 }
 
 export interface DeleteCheckpointRefsInput {
@@ -64,13 +88,27 @@ export class CheckpointStore extends Context.Service<
       readonly retainedRef: CheckpointRef;
     }) => Effect.Effect<string, CheckpointStoreError>;
 
+    /** The range from `previousCheckpointRef`, or null when there is none to compare with. */
     readonly captureCheckpoint: (
       input: CaptureCheckpointInput,
+    ) => Effect.Effect<VcsCheckpointRange | null, CheckpointStoreError>;
+
+    /**
+     * HEAD's commit when the folder matches it exactly: nothing staged, modified or untracked.
+     * Null otherwise. One status, where a capture stages the whole worktree.
+     */
+    readonly resolveCleanHead: (cwd: string) => Effect.Effect<string | null, CheckpointStoreError>;
+
+    /** Snapshots a folder that was clean at `head` from that commit, without reading its files. */
+    readonly captureHeadCheckpoint: (
+      input: CaptureHeadCheckpointInput,
     ) => Effect.Effect<void, CheckpointStoreError>;
 
     readonly hasCheckpointRef: (
       input: Omit<RestoreCheckpointInput, "fallbackToHead">,
     ) => Effect.Effect<boolean, CheckpointStoreError>;
+
+    readonly copyCheckpointRef: VcsCheckpointOps["copyCheckpointRef"];
 
     readonly restoreCheckpoint: (
       input: RestoreCheckpointInput,
@@ -88,6 +126,17 @@ export class CheckpointStore extends Context.Service<
     readonly deleteCheckpointRefs: (
       input: DeleteCheckpointRefsInput,
     ) => Effect.Effect<void, CheckpointStoreError>;
+
+    /**
+     * Deletes a releasing archive's retained Git refs in one batch, from the first of `cwds` that
+     * is still a repository: refs live in the shared repository, so a removed worktree falls back
+     * to the project root. No claim check, since only that archive names them. False when none
+     * of `cwds` is reachable.
+     */
+    readonly deleteRetainedRefs: (input: {
+      readonly cwds: ReadonlyArray<string>;
+      readonly refs: ReadonlyArray<CheckpointRef>;
+    }) => Effect.Effect<boolean, CheckpointStoreError>;
   }
 >()("t3/checkpointing/CheckpointStore") {}
 
@@ -119,11 +168,32 @@ export const make = Effect.gen(function* () {
     return yield* checkpoints.captureCheckpoint(input);
   });
 
+  const resolveCleanHead: CheckpointStore["Service"]["resolveCleanHead"] = Effect.fn(
+    "CheckpointStore.resolveCleanHead",
+  )(function* (cwd) {
+    const checkpoints = yield* resolveCheckpoints(cwd);
+    return yield* checkpoints.resolveCleanHead(cwd);
+  });
+
+  const captureHeadCheckpoint: CheckpointStore["Service"]["captureHeadCheckpoint"] = Effect.fn(
+    "CheckpointStore.captureHeadCheckpoint",
+  )(function* (input) {
+    const checkpoints = yield* resolveCheckpoints(input.cwd);
+    return yield* checkpoints.captureHeadCheckpoint(input);
+  });
+
   const hasCheckpointRef: CheckpointStore["Service"]["hasCheckpointRef"] = Effect.fn(
     "hasCheckpointRef",
   )(function* (input) {
     const checkpoints = yield* resolveCheckpoints(input.cwd);
     return yield* checkpoints.hasCheckpointRef(input);
+  });
+
+  const copyCheckpointRef: CheckpointStore["Service"]["copyCheckpointRef"] = Effect.fn(
+    "CheckpointStore.copyCheckpointRef",
+  )(function* (input) {
+    const checkpoints = yield* resolveCheckpoints(input.cwd);
+    return yield* checkpoints.copyCheckpointRef(input);
   });
 
   const restoreCheckpoint: CheckpointStore["Service"]["restoreCheckpoint"] = Effect.fn(
@@ -181,6 +251,33 @@ export const make = Effect.gen(function* () {
       );
   });
 
+  const deleteRetainedRefs: CheckpointStore["Service"]["deleteRetainedRefs"] = Effect.fn(
+    "CheckpointStore.deleteRetainedRefs",
+  )(function* (input) {
+    const git = yield* vcsRegistry.get("git");
+    for (const cwd of input.cwds) {
+      // A missing folder fails the spawn, and a folder outside any repository exits non-zero.
+      const probe = yield* git
+        .execute({
+          operation: "CheckpointStore.deleteRetainedRefs",
+          cwd,
+          args: ["rev-parse", "--git-common-dir"],
+          allowNonZeroExit: true,
+        })
+        .pipe(Effect.option);
+      if (Option.isNone(probe) || probe.value.exitCode !== 0) continue;
+      if (input.refs.length > 0)
+        yield* git.execute({
+          operation: "CheckpointStore.deleteRetainedRefs",
+          cwd,
+          args: ["update-ref", "--no-deref", "-z", "--stdin"],
+          stdin: input.refs.map((ref) => `delete ${ref}\0\0`).join(""),
+        });
+      return true;
+    }
+    return false;
+  });
+
   return CheckpointStore.of({
     isGitRepository,
     matchesCheckpoint: Effect.fn("CheckpointStore.matchesCheckpoint")(function* (input) {
@@ -204,11 +301,15 @@ export const make = Effect.gen(function* () {
       return yield* checkpoints.retainCheckpointRef(input);
     }),
     captureCheckpoint,
+    resolveCleanHead,
+    captureHeadCheckpoint,
     hasCheckpointRef,
+    copyCheckpointRef,
     restoreCheckpoint,
     diffCheckpoints,
     listAuthoredPaths,
     deleteCheckpointRefs,
+    deleteRetainedRefs,
   });
 });
 

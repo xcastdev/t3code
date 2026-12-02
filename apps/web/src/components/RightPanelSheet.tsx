@@ -1,3 +1,4 @@
+import { T, useGT } from "gt-react";
 import { type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
@@ -13,13 +14,17 @@ export function RightPanelSheet(props: {
   launcher?: boolean;
   initialFocus?: () => HTMLElement | null;
 }) {
+  const gt = useGT();
   return (
     <Sheet
       open={props.open}
-      onOpenChange={(open) => {
-        if (!open) {
-          props.onClose();
+      onOpenChange={(open, eventDetails) => {
+        if (open) return;
+        // Base UI's dismiss handler fires on held Esc repeats after a nested popup closes.
+        if (eventDetails.reason === "escape-key" && eventDetails.event.repeat) {
+          return eventDetails.cancel();
         }
+        props.onClose();
       }}
     >
       {/* On phones the left edge clears the fixed sidebar toggle (2rem) and bell (2.25rem), which sit above the sheet. */}
@@ -28,7 +33,7 @@ export function RightPanelSheet(props: {
         side="right"
         showCloseButton={false}
         variant={props.launcher ? "sidebar" : "default"}
-        {...(props.launcher ? { "aria-label": "Right panel" } : {})}
+        {...(props.launcher ? { "aria-label": gt("Right panel") } : {})}
         {...(props.initialFocus ? { initialFocus: props.initialFocus } : {})}
         {...(props.launcher ? { finalFocus: false } : {})}
         className={cn(
@@ -39,7 +44,9 @@ export function RightPanelSheet(props: {
         )}
       >
         <SheetHeader className="sr-only">
-          <SheetTitle>Workspace panel</SheetTitle>
+          <SheetTitle>
+            <T>Workspace panel</T>
+          </SheetTitle>
         </SheetHeader>
         {props.children}
       </SheetPopup>

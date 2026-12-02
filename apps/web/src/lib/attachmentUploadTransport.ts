@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts/relay";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
+import { msg } from "gt-react";
 
 import { assertHostedRelayAdmission } from "../connection/hostedRelayAdmission";
 import {
@@ -19,6 +20,7 @@ import {
   readOperatorBrowserBinding,
   verifiedRoutePolicy,
 } from "../connection/verifiedRoute";
+import { m } from "../i18n/messages";
 
 const UPLOAD_TIMEOUT_MS = 5 * 60_000;
 const ADMISSION_INTERVAL_MS = 2_000;
@@ -30,8 +32,8 @@ class AttachmentUploadOutcomeUnknown extends Schema.TaggedError<
 >()("AttachmentUploadOutcomeUnknown", { retired: Schema.Boolean }) {
   override get message() {
     return this.retired
-      ? "Upload outcome unknown because the relay route was retired."
-      : "The server did not confirm whether the upload finished.";
+      ? m(msg("Upload outcome unknown because the relay route was retired."))
+      : m(msg("The server did not confirm whether the upload finished."));
   }
 }
 
@@ -90,7 +92,7 @@ export async function uploadAttachmentBytes(input: {
         url.password ||
         !/^\/api\/attachments\/upload\/[^/]+$/u.test(url.pathname)))
   ) {
-    throw new Error("The upload issuer does not match the installed route policy.");
+    throw new Error(m(msg("The upload issuer does not match the installed route policy.")));
   }
   if (binding?.transportRole === "relay") assertHostedRelayAdmission(binding);
   const verifiedFetch = operatorBound || desktopRelay;
@@ -117,7 +119,7 @@ export async function uploadAttachmentBytes(input: {
       transferAbort?.abort();
       xhr?.abort();
     };
-    const cancel = () => abortTransfer(new Error("Upload cancelled"));
+    const cancel = () => abortTransfer(new Error(m(msg("Upload cancelled"))));
     const finishAfterInterruption = async (error: Error) => {
       if (settled || checkingOutcome) return;
       if (admission === null) return finish(error);
@@ -143,12 +145,12 @@ export async function uploadAttachmentBytes(input: {
     };
 
     if (input.signal.aborted) {
-      finish(new Error("Upload cancelled"));
+      finish(new Error(m(msg("Upload cancelled"))));
       return;
     }
     const onResponse = (status: number) => {
       if (status >= 200 && status < 300) return finish();
-      const error = new Error(`Upload rejected (${status})`);
+      const error = new Error(m(msg("Upload rejected ({status})", { status })));
       if (status === 410 || status >= 500) {
         void finishAfterInterruption(error);
       } else {
@@ -166,16 +168,21 @@ export async function uploadAttachmentBytes(input: {
         }
       });
       xhr.addEventListener("load", () => onResponse(xhr.status));
-      xhr.addEventListener("error", () => void finishAfterInterruption(new Error("Upload failed")));
+      xhr.addEventListener(
+        "error",
+        () => void finishAfterInterruption(new Error(m(msg("Upload failed")))),
+      );
       xhr.addEventListener(
         "timeout",
-        () => void finishAfterInterruption(new Error("Upload timed out")),
+        () => void finishAfterInterruption(new Error(m(msg("Upload timed out")))),
       );
-      xhr.addEventListener("abort", () => finish(new Error("Upload cancelled")));
+      xhr.addEventListener("abort", () => finish(new Error(m(msg("Upload cancelled")))));
       try {
         xhr.send(input.file);
       } catch (error) {
-        finish(error instanceof Error ? error : new Error("Upload failed", { cause: error }));
+        finish(
+          error instanceof Error ? error : new Error(m(msg("Upload failed")), { cause: error }),
+        );
       }
     } else if (transferAbort !== null) {
       // XHR can resend the body on a 307/308. Fetch refuses redirects before a second request.
@@ -190,7 +197,7 @@ export async function uploadAttachmentBytes(input: {
         signal: AbortSignal.any([transferAbort.signal, AbortSignal.timeout(UPLOAD_TIMEOUT_MS)]),
       }).then(
         (response) => onResponse(response.status),
-        () => void finishAfterInterruption(new Error("Upload failed")),
+        () => void finishAfterInterruption(new Error(m(msg("Upload failed")))),
       );
     }
 

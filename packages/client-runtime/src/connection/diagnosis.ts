@@ -6,6 +6,8 @@ import type {
   ConnectionHop,
   SupervisorConnectionState,
 } from "./model.ts";
+import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 
 export type ConnectionHopResult = "ok" | "failed" | "unchecked";
 
@@ -53,59 +55,76 @@ function locate(input: ConnectionDiagnosisInput): Located | null {
   return { hop: "server", cause: null, guessed: true };
 }
 
-function headline(host: string, located: Located, failure: ConnectionAttemptError | null): string {
+function headline(
+  host: string,
+  located: Located,
+  failure: ConnectionAttemptError | null,
+  resolve: MFunctionType,
+): string {
   switch (located.cause) {
     case "offline":
-      return "This device is offline";
+      return resolve(msg("This device is offline"));
     case "outdated":
-      return `${host} runs an older T3 Code`;
+      return resolve(msg("{host} runs an older T3 Code", { host }));
     case "hosted_relay_admission_required":
-      return "Relay access could not be confirmed. Request a fresh operator ticket.";
+      return resolve(msg("Relay access could not be confirmed. Request a fresh operator ticket."));
     case null:
       break;
   }
   switch (located.hop) {
     case "device":
-      return "This device could not prepare the connection";
+      return resolve(msg("This device could not prepare the connection"));
     case "relay":
-      return "This device can't use the relay";
+      return resolve(msg("This device can't use the relay"));
     case "server":
       return failure?.reason === "authentication" || failure?.reason === "permission"
-        ? `T3 Code on ${host} did not accept this device`
-        : `T3 Code on ${host} did not answer`;
+        ? resolve(msg("T3 Code on {host} did not accept this device", { host }))
+        : resolve(msg("T3 Code on {host} did not answer", { host }));
   }
 }
 
-function steps(host: string, located: Located, failure: ConnectionAttemptError | null): string[] {
+function steps(
+  host: string,
+  located: Located,
+  failure: ConnectionAttemptError | null,
+  resolve: MFunctionType,
+): string[] {
   switch (located.cause) {
     case "offline":
-      return ["Connect this device to the internet. T3 Code reconnects on its own."];
+      return [resolve(msg("Connect this device to the internet. T3 Code reconnects on its own."))];
     case "outdated":
-      return [`Update T3 Code on ${host}.`];
+      return [resolve(msg("Update T3 Code on {host}.", { host }))];
     case "hosted_relay_admission_required":
-      return ["Renew relay access with a fresh operator ticket."];
+      return [resolve(msg("Renew relay access with a fresh operator ticket."))];
     case null:
       break;
   }
   switch (located.hop) {
     case "device":
       return [
-        "Restart T3 Code on this device.",
-        `If it keeps failing, remove ${host} from this device and add it again.`,
+        resolve(msg("Restart T3 Code on this device.")),
+        resolve(
+          msg("If it keeps failing, remove {host} from this device and add it again.", { host }),
+        ),
       ];
     case "relay":
       return [
-        "Check this device's internet connection.",
-        "A VPN, firewall, or ad blocker on this device can block the relay.",
+        resolve(msg("Check this device's internet connection.")),
+        resolve(msg("A VPN, firewall, or ad blocker on this device can block the relay.")),
       ];
     case "server":
       return failure?.reason === "authentication"
         ? [
-            `This device's sign-in to ${host} expired or was revoked. Pair it again with a new pairing link from ${host}.`,
+            resolve(
+              msg(
+                "This device's sign-in to {host} expired or was revoked. Pair it again with a new pairing link from {host}.",
+                { host },
+              ),
+            ),
           ]
         : [
-            `Make sure T3 Code is running on ${host}.`,
-            "Retry. If it keeps failing, copy the diagnostics.",
+            resolve(msg("Make sure T3 Code is running on {host}.", { host })),
+            resolve(msg("Retry. If it keeps failing, copy the diagnostics.")),
           ];
   }
 }
@@ -115,14 +134,14 @@ const HOP_ORDER = {
   direct: ["device", "server"],
 } as const;
 
-function hopLabel(hop: ConnectionHop, host: string): string {
+function hopLabel(hop: ConnectionHop, host: string, resolve: MFunctionType): string {
   switch (hop) {
     case "device":
-      return "This device";
+      return resolve(msg("This device"));
     case "relay":
-      return "Relay";
+      return resolve(msg("Relay", { $context: "connection hop" }));
     case "server":
-      return `T3 Code on ${host}`;
+      return resolve(msg("T3 Code on {host}", { host }));
   }
 }
 
@@ -132,6 +151,7 @@ function hopLabel(hop: ConnectionHop, host: string): string {
  */
 export function presentConnectionDiagnosis(
   input: ConnectionDiagnosisInput,
+  resolve: MFunctionType = mFallback,
 ): ConnectionDiagnosis | null {
   const located = locate(input);
   if (located === null) return null;
@@ -142,7 +162,7 @@ export function presentConnectionDiagnosis(
   const failedIndex = order.indexOf(located.hop);
   const hops = order.map((hop, index): ConnectionDiagnosisHop => ({
     hop,
-    label: hopLabel(hop, host),
+    label: hopLabel(hop, host, resolve),
     result:
       index === failedIndex
         ? "failed"
@@ -155,27 +175,38 @@ export function presentConnectionDiagnosis(
   const add = (label: string, value: string | number | null | undefined) => {
     if (value !== null && value !== undefined && value !== "") facts.push([label, String(value)]);
   };
-  add("Cause", located.cause ?? failure?.reason);
-  add("Attempts", input.state.attempt > 0 ? input.state.attempt : null);
   add(
-    "Next retry",
+    resolve(msg("Cause", { $context: "diagnostics field label" })),
+    located.cause ?? failure?.reason,
+  );
+  add(
+    resolve(msg("Attempts", { $context: "diagnostics field label" })),
+    input.state.attempt > 0 ? input.state.attempt : null,
+  );
+  add(
+    resolve(msg("Next retry")),
     input.state.retryAt === null
       ? null
       : DateTime.formatIso(DateTime.makeUnsafe(input.state.retryAt)),
   );
-  add("Route", relayPath ? "Relay" : "Direct");
-  add("App version", input.clientVersion);
-  add("Host version", input.serverVersion);
-  add("Error", failure?.detail);
-  add("Trace ID", failure?.traceId);
+  add(
+    resolve(msg("Route", { $context: "diagnostics field label" })),
+    relayPath
+      ? resolve(msg("Relay", { $context: "connection route" }))
+      : resolve(msg("Direct", { $context: "connection route" })),
+  );
+  add(resolve(msg("App version")), input.clientVersion);
+  add(resolve(msg("Host version")), input.serverVersion);
+  add(resolve(msg("Error", { $context: "diagnostics field label" })), failure?.detail);
+  add(resolve(msg("Trace ID")), failure?.traceId);
 
   return {
-    headline: headline(host, located, failure),
+    headline: headline(host, located, failure, resolve),
     ...(located.cause === "hosted_relay_admission_required"
       ? { action: "renew-relay-access" as const }
       : {}),
     hops,
-    steps: steps(host, located, failure),
+    steps: steps(host, located, failure, resolve),
     facts,
   };
 }

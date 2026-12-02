@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -208,7 +209,11 @@ it.effect("keeps an unrelated oversized transcript outside the real bounded run 
       }),
     });
     const realRosterLayer = Roster.layer.pipe(
-      Layer.provide(EventSink.layer.pipe(Layer.provide(ProjectionStore.layer))),
+      Layer.provide(
+        EventSink.layer.pipe(
+          Layer.provide(ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest))),
+        ),
+      ),
     );
     const roster = yield* Roster.AssistantRosterStream.pipe(
       Effect.provide(realRosterLayer),

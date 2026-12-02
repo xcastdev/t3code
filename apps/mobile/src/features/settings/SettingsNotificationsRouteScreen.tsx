@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import { useSyncExternalStore } from "react";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -8,13 +9,14 @@ import { SelfHostedRelayNotificationsSection } from "./SelfHostedRelayNotificati
 import { SettingsScreen } from "./components/SettingsScreen";
 
 export function SettingsNotificationsRouteScreen() {
+  const gt = useGT();
   const selfHostedRelayActive =
     useSyncExternalStore(
       selfHostedRelayRegistration.subscribe,
       selfHostedRelayRegistration.getState,
     ).status !== "inactive";
   return (
-    <SettingsScreen title="Notifications">
+    <SettingsScreen title={gt("Notifications")}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         contentContainerClassName="gap-6 px-5 pt-4"
@@ -23,7 +25,7 @@ export function SettingsNotificationsRouteScreen() {
           <SelfHostedRelayNotificationsSection />
         ) : (
           <Text className="text-base text-foreground-muted">
-            Pair a relay in Settings → Relay to get agent notifications on this device.
+            {gt("Pair a relay in Settings → Relay to get agent notifications on this device.")}
           </Text>
         )}
         <ExternalNotificationsSection />

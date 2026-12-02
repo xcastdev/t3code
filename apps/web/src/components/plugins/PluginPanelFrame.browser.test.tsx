@@ -7,7 +7,7 @@ import {
   type PluginInstallRecord,
   type PluginManifest,
 } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import * as Effect from "effect/Effect";
 import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -57,10 +57,11 @@ vi.mock(import("~/state/plugins"), async (importOriginal) => {
       ...pluginEnvironment,
       mutate: {
         ...pluginEnvironment.mutate,
-        run: async (_registry, input) => {
-          mocks.mutate(input);
-          return AsyncResult.success(null);
-        },
+        run: (_registry, input) =>
+          Effect.sync(() => {
+            mocks.mutate(input);
+            return null;
+          }),
       },
     },
   };

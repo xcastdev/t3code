@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { render } from "../../../test/render";
+import { render, type Screen } from "../../../test/render";
 
 const mocks = vi.hoisted(() => ({
   grant: vi.fn<() => { url: string; learnedRoute?: true }>(),
@@ -41,6 +41,17 @@ vi.mock(import("~/assets/assetUrls"), async (importOriginal) => ({
 }));
 
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
+
+function setup() {
+  mocks.hosted.mockReturnValue(false);
+  mocks.grant.mockReturnValue({ url: "about:blank" });
+}
+
+const sizeChanged = (height: number) => ({
+  jsonrpc: "2.0",
+  method: "ui/notifications/size-changed",
+  params: { height },
+});
 
 describe("HtmlRenderFrame", () => {
   it("checks the learned issuer before mounting the inline viewer or its full-screen copy", async () => {
@@ -102,8 +113,7 @@ describe("HtmlRenderFrame", () => {
   });
 
   it("reports leaving full screen when it unmounts while expanded", async () => {
-    mocks.hosted.mockReturnValue(false);
-    mocks.grant.mockReturnValue({ url: "about:blank" });
+    setup();
     const onFullscreenChange = vi.fn();
     await using screen = await render(
       <HtmlRenderFrame
@@ -120,5 +130,34 @@ describe("HtmlRenderFrame", () => {
 
     await screen.unmount();
     expect(onFullscreenChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it("reopens at the page height it last measured", async () => {
+    setup();
+    using page = (() => {
+      const html = `<script>parent.postMessage(${JSON.stringify(sizeChanged(1500))}, "*");</script>`;
+      const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+      return { url, [Symbol.dispose]: () => URL.revokeObjectURL(url) };
+    })();
+    const frame = () => (
+      <HtmlRenderFrame
+        environmentId={EnvironmentId.make("environment")}
+        htmlRender={{ attachmentId: "measured", title: "Mockup", height: 200 }}
+        threadRef={undefined}
+      />
+    );
+    const frameHeight = (screen: Screen) =>
+      screen.getByTitle("Mockup").element().parentElement?.style.height;
+
+    mocks.grant.mockReturnValue({ url: page.url });
+    {
+      await using first = await render(frame());
+      await vi.waitFor(() => expect(frameHeight(first)).toBe("1500px"));
+    }
+
+    // A page that never reports its height, so only the remembered measurement can size the frame.
+    mocks.grant.mockReturnValue({ url: "about:blank" });
+    await using second = await render(frame());
+    expect(frameHeight(second)).toBe("1500px");
   });
 });
