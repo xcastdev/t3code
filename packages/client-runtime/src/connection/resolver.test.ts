@@ -27,9 +27,11 @@ import {
   ConnectionBlockedError,
   ConnectionTransientError,
   PrimaryConnectionTarget,
+  RelayConnectionTarget,
   SshConnectionTarget,
   type ConnectionTarget,
 } from "./model.ts";
+import { CONNECT_REPAIR_DETAIL } from "./routes.ts";
 import * as ConnectionProfileStore from "./profileStore.ts";
 import * as RpcHttp from "../rpc/http.ts";
 import {
@@ -63,7 +65,6 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
   readonly credentials?: ReadonlyArray<readonly [string, ConnectionCredential]>;
   readonly onCredentialRead?: (connectionId: string) => void;
   readonly authorizeBearer?: RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization["Service"]["authorizeBearer"];
-  readonly authorizeDpop?: RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization["Service"]["authorizeDpop"];
   readonly primaryBearerToken?: string;
   readonly primaryBearerTokenForTarget?: ClientCapabilities.PrimaryEnvironmentAuth["Service"]["bearerTokenForTarget"];
   readonly prepareSsh?: ClientCapabilities.SshEnvironmentGateway["Service"]["prepare"];
@@ -103,23 +104,7 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
             token: input.bearerToken,
           },
         })),
-    authorizeDpop:
-      options?.authorizeDpop ??
-      ((input) =>
-        Effect.succeed({
-          environmentId: input.expectedEnvironmentId,
-          label: "Authorized relay environment",
-          httpBaseUrl: ENDPOINT.httpBaseUrl,
-          socketUrl: "wss://authorized.example.test/ws?wsTicket=dpop",
-          httpAuthorization: {
-            _tag: "Dpop" as const,
-            accessToken: "dpop-access-token",
-            expiresAtEpochMs: Number.MAX_SAFE_INTEGER,
-          },
-        })),
-    authorizeDpopHttp: () => Effect.die("unused"),
     rememberCheckedDescriptor: () => Effect.void,
-    renewDpopBeforeExpiry: () => Effect.die("unused"),
   });
   const ssh = ClientCapabilities.SshEnvironmentGateway.of({
     provision: () => Effect.die("unused"),
@@ -184,7 +169,6 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
 describe("ConnectionResolver", () => {
   it.effect.each([
     { route: "bearer", binding: "absent", supported: false, allowed: false },
-    { route: "t3-connect", binding: "absent", supported: false, allowed: false },
     { route: "bearer", binding: "wrong-environment", supported: true, allowed: false },
     { route: "bearer", binding: "right", supported: false, allowed: false },
     { route: "wrong-websocket", binding: "right", supported: true, allowed: false },
@@ -193,7 +177,6 @@ describe("ConnectionResolver", () => {
     { route: "directory", binding: "wrong-origin", supported: true, allowed: false },
     { route: "directory", binding: "wrong-environment", supported: true, allowed: false },
     { route: "directory", binding: "right", supported: true, allowed: true },
-    { route: "t3-connect", binding: "right", supported: true, allowed: true },
     { route: "explicit", binding: "absent", supported: false, allowed: true },
     { route: "explicit", binding: "right", supported: true, allowed: true },
     { route: "explicit", binding: "right", supported: false, allowed: false },
@@ -231,9 +214,6 @@ describe("ConnectionResolver", () => {
             ...(scenario.route === "wrong-websocket"
               ? { wsBaseUrl: "wss://other.example.test" }
               : {}),
-            ...(scenario.route === "t3-connect"
-              ? { authorization: "t3-connect", learned: true }
-              : {}),
             ...(scenario.route === "directory"
               ? { directorySource: "saved-relay", learned: true, verificationRequired: true }
               : {}),
@@ -253,20 +233,6 @@ describe("ConnectionResolver", () => {
               httpBaseUrl: input.httpBaseUrl,
               socketUrl: input.wsBaseUrl,
               httpAuthorization: { _tag: "Bearer" as const, token: input.bearerToken },
-            };
-          }),
-        authorizeDpop: (input) =>
-          Effect.sync(() => {
-            calls.push("dpop");
-            return {
-              ...target,
-              httpBaseUrl: input.directEndpoint!.httpBaseUrl,
-              socketUrl: input.directEndpoint!.wsBaseUrl,
-              httpAuthorization: {
-                _tag: "Dpop" as const,
-                accessToken: "cached",
-                expiresAtEpochMs: Number.MAX_SAFE_INTEGER,
-              },
             };
           }),
       });
@@ -310,16 +276,52 @@ describe("ConnectionResolver", () => {
           }
         }
       }).pipe(Effect.provide(layer.pipe(Layer.provide(policy))));
-      const credential = scenario.route === "t3-connect" ? "dpop" : "saved";
-      expect(calls).toEqual(scenario.allowed ? [credential, credential, credential] : []);
-      expect(credentialReads).toEqual(
-        scenario.allowed && scenario.route !== "t3-connect" ? ["paired", "paired", "paired"] : [],
-      );
+      expect(calls).toEqual(scenario.allowed ? ["saved", "saved", "saved"] : []);
+      expect(credentialReads).toEqual(scenario.allowed ? ["paired", "paired", "paired"] : []);
       expect(enforcement).toEqual(
         scenario.binding === "right" && scenario.route !== "wrong-websocket"
           ? [ENVIRONMENT_ID, ENVIRONMENT_ID, ENVIRONMENT_ID]
           : [],
       );
+    }),
+  );
+
+  it.effect("refuses saved T3 Connect routes without dialing them", () =>
+    Effect.gen(function* () {
+      const layer = yield* makeDependencies({
+        authorizeBearer: () => Effect.die("a T3 Connect route must not be dialed"),
+      });
+      const policy = Layer.succeed(VerifiedRoutePolicy, {
+        readEnrollment: () => Effect.succeed(null),
+        enforce: () => Effect.succeed(false),
+      });
+      const connectProfile = new BearerConnectionProfile({
+        connectionId: "paired",
+        environmentId: ENVIRONMENT_ID,
+        label: "Test",
+        ...ENDPOINT,
+        authorization: "t3-connect",
+      });
+      yield* Effect.gen(function* () {
+        const resolver = yield* ConnectionResolver.ConnectionResolver;
+        for (const entry of [
+          catalogEntry(new RelayConnectionTarget({ environmentId: ENVIRONMENT_ID, label: "Test" })),
+          catalogEntry(
+            new BearerConnectionTarget({
+              connectionId: "paired",
+              environmentId: ENVIRONMENT_ID,
+              label: "Test",
+            }),
+            Option.some(connectProfile),
+          ),
+        ]) {
+          expect(yield* resolver.prepare(entry).pipe(Effect.flip)).toMatchObject({
+            _tag: "ConnectionBlockedError",
+            reason: "unsupported",
+            detail: CONNECT_REPAIR_DETAIL,
+          });
+        }
+      }).pipe(Effect.provide(layer.pipe(Layer.provide(policy))));
     }),
   );
 

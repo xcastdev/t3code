@@ -167,10 +167,6 @@
       "types": "./src/selfHostedRelay/index.ts",
       "default": "./src/selfHostedRelay/index.ts"
     },
-    "./relay": {
-      "types": "./src/relay/index.ts",
-      "default": "./src/relay/index.ts"
-    },
     "./state/auth": {
       "types": "./src/state/auth.ts",
       "default": "./src/state/auth.ts"
@@ -267,10 +263,6 @@
       "types": "./src/state/environmentHttpAuth.ts",
       "default": "./src/state/environmentHttpAuth.ts"
     },
-    "./state/connectMcpApproval": {
-      "types": "./src/state/connectMcpApproval.ts",
-      "default": "./src/state/connectMcpApproval.ts"
-    },
     "./state/peerPairingCode": {
       "types": "./src/state/peerPairingCode.ts",
       "default": "./src/state/peerPairingCode.ts"
@@ -302,10 +294,6 @@
     "./state/project-grouping": {
       "types": "./src/state/projectGrouping.ts",
       "default": "./src/state/projectGrouping.ts"
-    },
-    "./state/relay": {
-      "types": "./src/state/relayDiscovery.ts",
-      "default": "./src/state/relayDiscovery.ts"
     },
     "./state/self-hosted-relay-admin": {
       "types": "./src/state/selfHostedRelayAdmin.ts",

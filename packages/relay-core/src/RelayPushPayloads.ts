@@ -1,6 +1,3 @@
-// Portable port of the payload, policy and fitting code in infra/relay/src/agentActivity
-// (agentActivityPayloads, fcmPayloads, ApnsClient/FcmClient request bodies and the
-// ApnsDeliveries decisions). relay-core must not import infra/relay, so keep them in step by hand.
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type {
   RelayAgentActivityAggregateRow,

@@ -11,8 +11,6 @@ import { connectionAtomRuntime } from "../connection/runtime";
 import { useEnvironments } from "./environments";
 import { useEnvironmentQuery } from "./query";
 
-const NO_CONNECT_ENVIRONMENTS = new Map<string, never>();
-
 export const peerLinkEnvironment = createPeerLinkEnvironmentAtoms(connectionAtomRuntime);
 
 /**
@@ -52,6 +50,5 @@ export function useLinkableMachines(environmentId: EnvironmentId, enabled: boole
     environments,
     threadEnvironmentId: environmentId,
     links: links.data?.links ?? [],
-    connect: NO_CONNECT_ENVIRONMENTS,
   });
 }

@@ -204,7 +204,6 @@ import {
 } from "./scheduledTasks/ScheduledTaskService.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as EnvironmentAuthPolicy from "./auth/EnvironmentAuthPolicy.ts";
-import * as RetiredConnectHttp from "./upgrade/RetiredConnectHttp.ts";
 import * as GuestHttp from "./guest/http.ts";
 import * as HostedConnectRetirement from "./upgrade/HostedConnectRetirement.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
@@ -921,7 +920,6 @@ const layerMakeRoutes = Layer.mergeAll(
       HttpApiBuilder.layer(EnvironmentHttpApi).pipe(
         Layer.provide(AuthHttp.layer),
         Layer.provide(McpOAuthHttp.layer.pipe(Layer.provide(McpOAuth.layer))),
-        Layer.provide(RetiredConnectHttp.layer),
         Layer.provide(OrchestrationHttp.layer),
         Layer.provide(PullRequestHttp.layer),
         Layer.provide(ProjectHttp.layer),

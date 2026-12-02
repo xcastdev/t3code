@@ -372,19 +372,6 @@ const layerCapabilities = Layer.effectContext(
     const presentation = ClientCapabilities.ClientPresentation.of({
       metadata: currentClientMetadata(),
     });
-    // Hosted T3 Connect is retired: there is never an account session.
-    const cloudSession = ClientCapabilities.CloudSession.of({
-      identity: Effect.succeedNone,
-      clerkToken: Effect.fail(
-        new ConnectionBlockedError({
-          reason: "unsupported",
-          detail: "T3 Connect is no longer available. Pair this environment again.",
-        }),
-      ),
-    });
-    const identity = ClientCapabilities.RelayDeviceIdentity.of({
-      deviceId: Effect.succeedNone,
-    });
     const readPinnedPrimaryBearer = (pinned: PrimaryCredentialPin) =>
       pinned._tag === "Refused"
         ? Effect.fail(pinned.error)
@@ -466,11 +453,8 @@ const layerCapabilities = Layer.effectContext(
       }),
     });
 
-    return Context.make(ClientCapabilities.CloudSession, cloudSession).pipe(
-      Context.add(ClientCapabilities.HostedConnectAvailable, false),
-      Context.add(ClientCapabilities.AnalyticsDevice, analyticsDevice),
+    return Context.make(ClientCapabilities.AnalyticsDevice, analyticsDevice).pipe(
       Context.add(ClientCapabilities.PrimaryEnvironmentAuth, primaryAuth),
-      Context.add(ClientCapabilities.RelayDeviceIdentity, identity),
       Context.add(ClientCapabilities.ClientPresentation, presentation),
       Context.add(ClientCapabilities.SshEnvironmentGateway, ssh),
       Context.add(VerifiedRoutePolicy, {

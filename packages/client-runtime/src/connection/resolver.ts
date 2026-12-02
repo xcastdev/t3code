@@ -2,7 +2,6 @@ import type {
   AuthClientPresentationMetadata,
   ExecutionEnvironmentDescriptor,
 } from "@t3tools/contracts";
-import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -40,7 +39,6 @@ import type {
   ConnectionTarget,
   PreparedConnection,
   PrimaryConnectionTarget,
-  RelayConnectionTarget,
   SshConnectionTarget,
 } from "./model.ts";
 import { ConnectionBlockedError, type ConnectionAttemptError } from "./model.ts";
@@ -49,7 +47,7 @@ import {
   appendOrchestrationProtocol,
   orchestrationProtocolCompatibilityError,
 } from "./compatibility.ts";
-import { credentialConnectionId, isLearned } from "./routes.ts";
+import { CONNECT_REPAIR_DETAIL, credentialConnectionId, isLearned } from "./routes.ts";
 import { requireRouteAdmission, verifyRoute, VerifiedRoutePolicy } from "./verifiedRoute.ts";
 import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
 
@@ -131,6 +129,10 @@ const makePrimaryBroker = Effect.fn("clientRuntime.connection.broker.makePrimary
   });
 });
 
+// Saved T3 Connect routes stay in the catalog only so the user can pair again.
+const connectRepairRequired = () =>
+  new ConnectionBlockedError({ reason: "unsupported", detail: CONNECT_REPAIR_DETAIL });
+
 const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")(function* () {
   const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
   const verifiedRoutes = yield* VerifiedRoutePolicy;
@@ -168,10 +170,7 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
     const verificationRequired = enrollment !== null;
     const authorize = Effect.gen(function* () {
       if (profile.authorization === "t3-connect") {
-        return yield* remote.authorizeDpop({
-          expectedEnvironmentId: target.environmentId,
-          directEndpoint: endpoint,
-        });
+        return yield* connectRepairRequired();
       }
       const credential = yield* credentials.get(credentialConnectionId(target.connectionId)).pipe(
         Effect.flatMap(
@@ -201,24 +200,6 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
       ...(verificationRequired ? { verificationRequired: true as const } : {}),
     } satisfies PreparedConnection;
   });
-});
-
-const makeRelayBroker = Effect.fn("clientRuntime.connection.broker.makeRelay")(function* () {
-  const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
-
-  return Effect.fnUntraced(
-    function* (target: RelayConnectionTarget) {
-      const authorized = yield* remote.authorizeDpop({
-        expectedEnvironmentId: target.environmentId,
-      });
-      return {
-        ...authorized,
-        target,
-      } satisfies PreparedConnection;
-    },
-    Effect.withSpan("clientRuntime.connection.broker.relay"),
-    withRelayClientTracing,
-  );
 });
 
 const makeSshBroker = Effect.fn("clientRuntime.connection.broker.makeSsh")(function* () {
@@ -293,7 +274,6 @@ const makeSshBroker = Effect.fn("clientRuntime.connection.broker.makeSsh")(funct
 export const make = Effect.gen(function* () {
   const primary = yield* makePrimaryBroker();
   const bearer = yield* makeBearerBroker();
-  const relay = yield* makeRelayBroker();
   const ssh = yield* makeSshBroker();
   const httpClient = yield* HttpClient.HttpClient;
 
@@ -314,7 +294,7 @@ export const make = Effect.gen(function* () {
         case "BearerConnectionTarget":
           return bearer({ ...entry, target });
         case "RelayConnectionTarget":
-          return relay(target);
+          return Effect.fail(connectRepairRequired());
         case "SshConnectionTarget":
           return ssh({ ...entry, target });
       }

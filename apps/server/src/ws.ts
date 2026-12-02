@@ -119,7 +119,6 @@ import {
   ProjectMutationError,
   ProviderUploadFeedbackError,
   ProviderSetupError,
-  RelayClientInstallFailedError,
   type ServerConfig as ClientServerConfig,
   type ServerConfigStreamEvent,
   type ServerLifecycleStreamEvent,
@@ -312,7 +311,6 @@ import * as SessionStore from "./auth/SessionStore.ts";
 import { failEnvironmentAuthInvalid, failEnvironmentInternal } from "./auth/http.ts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import { isNetworkPath } from "@t3tools/shared/path";
-import { CONNECT_UNAVAILABLE_MESSAGE } from "./upgrade/RetiredConnectHttp.ts";
 import {
   SOCKET_FRAME_PARTS_QUERY_PARAM,
   splitLargeSocketFrames,
@@ -3529,23 +3527,6 @@ const layerCoreWsRpc = (
                 input,
               ),
             ),
-          ),
-        // T3 Connect's tunnel client is gone; the contract stays until the clients drop it.
-        [WS_METHODS.cloudGetRelayClientStatus]: (_input) =>
-          Effect.all([HostProcess.Platform, HostProcess.Architecture]).pipe(
-            Effect.map(([platform, arch]) => ({
-              status: "unsupported" as const,
-              platform,
-              arch,
-              version: "",
-            })),
-          ),
-        [WS_METHODS.cloudInstallRelayClient]: (_input) =>
-          Stream.fail(
-            new RelayClientInstallFailedError({
-              reason: "unsupported_platform",
-              message: CONNECT_UNAVAILABLE_MESSAGE,
-            }),
           ),
         [WS_METHODS.sourceControlLookupRepository]: (input) =>
           sourceControlRepositories.lookupRepository(input),

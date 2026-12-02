@@ -28,7 +28,7 @@ export function LinkAddressWarning({ address }: { readonly address: string }) {
   );
 }
 
-/** Whether a machine is linked already, or how this app knows it when not connected to it. */
+/** Whether a machine is linked already, or that this app is not connected to it. */
 export function LinkMachineBadge({ machine }: { readonly machine: LinkableMachine }) {
   if (machine.linked) {
     return (
@@ -40,7 +40,7 @@ export function LinkMachineBadge({ machine }: { readonly machine: LinkableMachin
   if (machine.connected) return null;
   return (
     <Badge variant="outline" size="sm">
-      {machine.connectOnly ? "T3 Connect" : "Not connected"}
+      Not connected
     </Badge>
   );
 }

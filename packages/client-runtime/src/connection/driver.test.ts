@@ -133,7 +133,7 @@ it.effect("re-prepares a saved route after reconnect while the relay is unavaila
               Effect.gen(function* () {
                 if (target._tag === "RelayConnectionTarget") {
                   return yield* new ConnectionTransientError({
-                    reason: "relay-unavailable",
+                    reason: "endpoint-unavailable",
                     detail: "Fixture relay offline",
                   });
                 }
@@ -172,7 +172,7 @@ it.effect("re-prepares a saved route after reconnect while the relay is unavaila
     expect((yield* connect).reason).toBe("transport");
     expect(yield* Ref.get(opened)).toEqual([wsBaseUrl + "/ws"]);
     yield* Ref.set(freshKey, false);
-    expect((yield* connect).reason).toBe("relay-unavailable");
+    expect((yield* connect).reason).toBe("endpoint-unavailable");
     expect(yield* Ref.get(opened)).toEqual([wsBaseUrl + "/ws"]);
     expect(descriptorReads).toEqual(
       Array.from({ length: 2 }, () => ({

@@ -41,9 +41,6 @@ vi.mock("../persistence/layer", async () => {
   const Layer = await import("effect/Layer");
   return { layer: Layer.effectDiscard(Effect.promise(mocks.readStorage)) };
 });
-vi.mock("./retiredHostedRelay", async () => ({
-  layer: (await import("effect/Layer")).empty,
-}));
 vi.mock("./secureRandom", async () => ({
   layer: (await import("effect/Layer")).empty,
 }));

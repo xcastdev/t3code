@@ -1,5 +1,3 @@
-// Portable port of infra/relay/src/agentActivity/agentActivityAggregate.ts and the payload
-// helpers it uses. relay-core must not import infra/relay, so keep the two in step by hand.
 import type {
   RelayAgentActivityAggregateRow,
   RelayAgentActivityAggregateState,

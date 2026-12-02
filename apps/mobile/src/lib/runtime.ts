@@ -10,7 +10,6 @@ import { fetchRoute } from "../native/verifiedNetwork";
 import * as Persistence from "../persistence/layer";
 import { disposeOnFoundationReplace, type FoundationHotModule } from "./foundation-fast-refresh";
 import { whenProtectedDataAvailable } from "./protectedData";
-import * as RetiredHostedRelay from "./retiredHostedRelay";
 import * as SecureRandom from "./secureRandom";
 
 declare const module: { readonly hot?: FoundationHotModule } | undefined;
@@ -18,14 +17,13 @@ declare const module: { readonly hot?: FoundationHotModule } | undefined;
 const layerHttpClient = layerRemoteHttpClient(fetchRoute);
 
 type RuntimeLayerSource =
-  | typeof RetiredHostedRelay.layer
   | typeof NativeWebSocket.layer
   | typeof SecureRandom.layer
   | typeof layerHttpClient
   | typeof Persistence.layer
   | typeof Tracing.layer;
 
-const layerRuntime = Layer.merge(RetiredHostedRelay.layer, NativeWebSocket.layer).pipe(
+const layerRuntime = NativeWebSocket.layer.pipe(
   Layer.provideMerge(SecureRandom.layer),
   Layer.provideMerge(layerHttpClient),
   Layer.provideMerge(Tracing.layer.pipe(Layer.provide(layerHttpClient))),

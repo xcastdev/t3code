@@ -1,5 +1,5 @@
-// Alert predicates, ported from infra/relay/src/agentActivity/agentActivityAlerts.ts for live
-// transitions. Snapshots, expiry, reconciliation and restarts never produce candidates.
+// Alert predicates for live transitions. Snapshots, expiry, reconciliation and restarts never
+// produce candidates.
 import type { EnvironmentId } from "@t3tools/contracts";
 import type {
   RelayAgentActivityAggregateRow,

@@ -473,6 +473,14 @@ describe("ServerSettings worktree defaults", () => {
   });
 });
 
+describe("ServerSettings retired T3 Connect keys", () => {
+  it("decodes settings and patches that still carry the device approval switch", () => {
+    const settings = decodeServerSettings({ requireConnectDeviceApproval: true });
+    expect("requireConnectDeviceApproval" in settings).toBe(false);
+    expect(decodeServerSettingsPatch({ requireConnectDeviceApproval: true })).toEqual({});
+  });
+});
+
 describe("ServerSettings.sourceControlWritingStyle", () => {
   it.each([
     { legacy: "", mode: "repo_conventions", customInstructions: "" },

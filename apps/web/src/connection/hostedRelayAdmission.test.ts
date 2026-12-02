@@ -415,18 +415,14 @@ describe("hosted relay admission", () => {
               phase: "blocked",
               lastFailure: failure,
             } as const;
-            const diagnosis = presentConnectionDiagnosis({
-              hostLabel: descriptor.label,
-              state,
-              via: "direct",
-            });
+            const diagnosis = presentConnectionDiagnosis({ hostLabel: descriptor.label, state });
             expect(presentConnectionState(state).hostedRelayAdmissionRequired).toBe(true);
             expect(failure).toMatchObject({
               _tag: "ConnectionBlockedError",
               hop: "relay",
               failureCause: "hosted_relay_admission_required",
             });
-            expect(diagnosis).toMatchObject({ action: "renew-relay-access", moreInfoUrl: null });
+            expect(diagnosis).toMatchObject({ action: "renew-relay-access" });
           }
           fetch
             .mockResolvedValueOnce(redeemed(renewedHandle))

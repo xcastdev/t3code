@@ -59,8 +59,6 @@ export function usePeerLinkHosts() {
   return supported.filter((environment) => readable.has(environment.environmentId));
 }
 
-const NO_CONNECT_MACHINES = new Map();
-
 /**
  * The user's other machines, for picking one to link `environmentId` to. Reads
  * that environment's links only while `enabled`, since listing them asks every
@@ -75,6 +73,5 @@ export function useLinkableMachines(environmentId: EnvironmentId, enabled: boole
     environments,
     threadEnvironmentId: environmentId,
     links: links.data?.links ?? [],
-    connect: NO_CONNECT_MACHINES,
   });
 }

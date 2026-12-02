@@ -2,7 +2,6 @@ import type { VerifiedRouteBinding } from "@t3tools/contracts";
 import { ClientCapabilities, PlatformConnectionSource } from "@t3tools/client-runtime/platform";
 import {
   ConnectionBlockedError,
-  ConnectionTransientError,
   Connectivity,
   VerifiedRoutePolicy,
   Wakeups,
@@ -159,46 +158,17 @@ const enforce = Effect.fn("MobileVerifiedRoutes.enforce")((binding: VerifiedRout
 const layerCapabilities = Layer.effectContext(
   Effect.gen(function* () {
     const storage = yield* MobileStorage.MobileStorage;
-    return Context.make(
-      ClientCapabilities.CloudSession,
-      ClientCapabilities.CloudSession.of({
-        // T3 Connect is retired: there is never a hosted account to sign requests with.
-        identity: Effect.succeedNone,
-        clerkToken: Effect.fail(
-          new ConnectionBlockedError({
-            reason: "unsupported",
-            detail: "T3 Connect is no longer available. Pair this environment again.",
-          }),
-        ),
-      }),
-    ).pipe(
-      Context.add(VerifiedRoutePolicy, { readEnrollment, enforce }),
-      Context.add(ClientCapabilities.HostedConnectAvailable, false),
+    return Context.make(VerifiedRoutePolicy, { readEnrollment, enforce }).pipe(
       Context.add(
         ClientCapabilities.PrimaryEnvironmentAuth,
         ClientCapabilities.PrimaryEnvironmentAuth.of({
           bearerToken: Effect.succeedNone,
         }),
       ),
-      // The relay device id already persists in secure storage; analytics only sends its hash.
+      // The device id already persists in secure storage; analytics only sends its hash.
       Context.add(ClientCapabilities.AnalyticsDevice, {
         id: storage.loadOrCreateAgentAwarenessDeviceId.pipe(Effect.option),
       }),
-      Context.add(
-        ClientCapabilities.RelayDeviceIdentity,
-        ClientCapabilities.RelayDeviceIdentity.of({
-          deviceId: storage.loadOrCreateAgentAwarenessDeviceId.pipe(
-            Effect.mapError(
-              (cause) =>
-                new ConnectionTransientError({
-                  reason: "remote-unavailable",
-                  detail: `Could not load the mobile device identity: ${String(cause)}`,
-                }),
-            ),
-            Effect.asSome,
-          ),
-        }),
-      ),
       Context.add(
         ClientCapabilities.ClientPresentation,
         ClientCapabilities.ClientPresentation.of({

@@ -517,23 +517,6 @@ export const layer = HttpApiBuilder.group(
         ),
       )
       .handle(
-        "approveConnectDevice",
-        Effect.fn("environment.auth.approveConnectDevice")(function* (args) {
-          yield* annotateEnvironmentRequest(args.endpoint.name);
-          yield* requireEnvironmentScope(AuthAccessWriteScope);
-          // T3 Connect is retired, so no device ever waits for approval.
-          return { approved: false };
-        }),
-      )
-      .handle(
-        "revokeConnectDevice",
-        Effect.fn("environment.auth.revokeConnectDevice")(function* (args) {
-          yield* annotateEnvironmentRequest(args.endpoint.name);
-          yield* requireEnvironmentScope(AuthAccessWriteScope);
-          return { revoked: false };
-        }),
-      )
-      .handle(
         "revokeOtherClients",
         Effect.fn("environment.auth.revokeOtherClients")(
           function* (args) {

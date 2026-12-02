@@ -954,7 +954,6 @@ function ThreadRouteContent(
   const connectionStatusLabel = connectionRetryLabel({
     connectionError: retryConnectionError,
     connectionState: routeConnectionState,
-    connectionAwaitingApproval: routeEnvironmentRuntime?.connectionAwaitingApproval === true,
   });
   // A thread this client is creating has nothing older to sync.
   const threadSyncLabel =
@@ -1010,10 +1009,7 @@ function ThreadRouteContent(
           selectedThread={selectedThreadWithDraftSettings ?? selectedThread}
           selectedThreadDetailRef={selectedThreadDetailRef}
           contentPresentation={contentPresentation}
-          screenTone={connectionTone(
-            routeConnectionState,
-            routeEnvironmentRuntime?.connectionAwaitingApproval === true,
-          )}
+          screenTone={connectionTone(routeConnectionState)}
           connectionError={routeConnectionError}
           environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
           feedbackSubmissions={composer.feedbackSubmissions}

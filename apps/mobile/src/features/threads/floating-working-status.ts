@@ -33,11 +33,7 @@ export type FloatingWorkingStatus =
 export function connectionRetryLabel(input: {
   readonly connectionError: string | null;
   readonly connectionState: EnvironmentConnectionPhase;
-  readonly connectionAwaitingApproval?: boolean;
 }): string | null {
-  if (input.connectionState === "reconnecting" && input.connectionAwaitingApproval) {
-    return "Awaiting device approval";
-  }
   if (input.connectionState !== "connecting" && input.connectionState !== "reconnecting") {
     return null;
   }

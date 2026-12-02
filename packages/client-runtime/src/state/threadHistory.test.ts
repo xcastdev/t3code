@@ -227,7 +227,6 @@ it.effect(
           remove: () => Effect.void,
           removeRoute: () => Effect.void,
           reorderRoutes: () => Effect.void,
-          removeRelayEnvironments: () => Effect.void,
           retryNow: () => Effect.void,
           setEnabled: () => Effect.void,
           setCompatibility: () => Effect.void,

@@ -10,12 +10,7 @@ import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 
-function noticeTitle(
-  phase: EnvironmentConnectionPhase,
-  environmentLabel: string,
-  awaitingApproval: boolean,
-): string {
-  if (awaitingApproval) return `Waiting for ${environmentLabel} to approve this device`;
+function noticeTitle(phase: EnvironmentConnectionPhase, environmentLabel: string): string {
   switch (phase) {
     case "offline":
       return "You are offline";
@@ -38,9 +33,7 @@ function noticeDetail(
   phase: EnvironmentConnectionPhase,
   resourceName: string,
   error: string | null,
-  awaitingApproval: boolean,
 ): string {
-  if (error && awaitingApproval) return error;
   if (error) {
     return phase === "reconnecting" ? `The app will keep retrying automatically. ${error}` : error;
   }
@@ -85,19 +78,10 @@ export function EnvironmentConnectionNotice(props: {
         )}
 
         <Text className="text-center text-lg font-t3-bold text-foreground">
-          {noticeTitle(
-            props.connection.phase,
-            props.environmentLabel,
-            props.connection.awaitingApproval === true,
-          )}
+          {noticeTitle(props.connection.phase, props.environmentLabel)}
         </Text>
         <Text className="text-center text-sm leading-normal text-foreground-muted">
-          {noticeDetail(
-            props.connection.phase,
-            props.resourceName,
-            props.connection.error,
-            props.connection.awaitingApproval === true,
-          )}
+          {noticeDetail(props.connection.phase, props.resourceName, props.connection.error)}
           {props.connection.traceId ? (
             <ConnectionTraceId traceId={props.connection.traceId} />
           ) : null}

@@ -296,7 +296,6 @@ export const make = Effect.gen(function* () {
       linkFence: true,
       mcpApprovalCodes: true,
       peerLinkPairingCodes: true,
-      mcpHostedApproval: true,
       // Activity reaches phones only through a self-hosted relay now, never T3 Connect.
       agentActivityPublishing: false,
       shellThreadFamilies: true,

@@ -15,7 +15,6 @@ import {
   notificationForRows,
 } from "./RelayPushPayloads.ts";
 
-// Ported from infra/relay/src/agentActivity/ApnsClient.test.ts and FcmDeliveries.test.ts.
 const updatedAt = "1970-01-01T00:00:00.000Z";
 const baseRow = {
   environmentId: EnvironmentId.make("env"),
