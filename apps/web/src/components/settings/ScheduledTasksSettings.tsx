@@ -54,7 +54,7 @@ import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { getCustomModelOptionsByInstance } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
 import { requestConfirmDialog } from "../../confirmDialog";
-import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
+import { webhookAddress, webhookRelayAddress } from "@t3tools/client-runtime/webhook-address";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -196,6 +196,8 @@ const EMPTY_DRAFT: DraftState = {
   coalesceWindowSeconds: "",
   filters: [],
   savedFilters: [],
+  relayEnabled: false,
+  savedRelayEnabled: false,
 };
 
 function WebhookFiltersField({
@@ -1144,6 +1146,78 @@ function WebhookEndpointField({
   );
 }
 
+function WebhookRelayField({
+  task,
+  relayEnabled,
+  disabled,
+  onChange,
+}: {
+  readonly task: ScheduledTask | null;
+  readonly relayEnabled: boolean;
+  readonly disabled: boolean;
+  readonly onChange: (relayEnabled: boolean) => void;
+}) {
+  const gt = useGT();
+  const { copyToClipboard, isCopied } = useCopyToClipboard({ target: "relay webhook URL" });
+  const relay = webhookRelayAddress(relayEnabled, task);
+  const relayLink = (label: string) => (
+    <Link to="/settings/relay" className="underline underline-offset-2">
+      {label}
+    </Link>
+  );
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-4">
+        <div className="min-w-0 space-y-1">
+          <Label htmlFor="scheduled-task-relay">{gt("Public URL through relay")}</Label>
+          <p className="text-sm text-muted-foreground">
+            {gt("Give this task a public URL on your self-hosted relay.")}
+          </p>
+        </div>
+        <Switch
+          id="scheduled-task-relay"
+          checked={relayEnabled}
+          disabled={disabled}
+          onCheckedChange={onChange}
+        />
+      </div>
+      {relay.kind === "afterSave" ? (
+        <p className="text-xs text-muted-foreground">
+          {gt("The public URL appears after you save.")}
+        </p>
+      ) : relay.kind === "unavailable" ? (
+        <p className="text-xs text-muted-foreground">
+          {gt("Available once this environment is enrolled with a relay.")}{" "}
+          {relayLink(gt("Open Settings → Relay"))}
+        </p>
+      ) : relay.kind === "ready" ? (
+        <>
+          <div className="flex items-center gap-2">
+            <Input
+              readOnly
+              aria-label={gt("Public webhook URL")}
+              value={relay.url}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              type="button"
+              onClick={() => copyToClipboard(relay.url, undefined)}
+            >
+              <CopyIcon />
+              {isCopied ? "Copied" : "Copy"}
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {relayLink(gt("Turn on Public for this task in Settings → Relay to accept requests."))}
+          </p>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 function ScheduledTaskEditorDialog({
   initialEnvironmentId,
   task,
@@ -1873,6 +1947,12 @@ function ScheduledTaskEditorForm({
             draft.enabled ? null : draft.scheduleMode === "webhook" ? (
               <div className="space-y-4">
                 <WebhookEndpointField environmentId={environmentId} task={liveTask} />
+                <WebhookRelayField
+                  task={liveTask}
+                  relayEnabled={draft.relayEnabled}
+                  disabled={!canOperate}
+                  onChange={(relayEnabled) => setDraft((current) => ({ ...current, relayEnabled }))}
+                />
                 <p className="text-xs text-muted-foreground">
                   {
                     "Each request runs the prompt. Use {{body.path}}, {{headers.name}}, {{query.name}}, {{body}} or {{request}} in the prompt; only what it names reaches the agent."

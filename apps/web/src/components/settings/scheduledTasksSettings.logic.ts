@@ -130,6 +130,9 @@ export interface DraftState {
   readonly filters: ReadonlyArray<WebhookFilterDraft>;
   /** The filter rows the form opened with. */
   readonly savedFilters: ReadonlyArray<WebhookFilterDraft>;
+  readonly relayEnabled: boolean;
+  /** The relay setting the form opened with. */
+  readonly savedRelayEnabled: boolean;
 }
 
 export const WEBHOOK_SIGNATURE_DEFAULTS = {
@@ -259,6 +262,10 @@ export function scheduleFromDraft(draft: DraftState): ScheduledTaskUpsertSchedul
       ...(webhookFilterDraftsChanged(draft.savedFilters, draft.filters)
         ? { filters: parsedFilters.filters }
         : {}),
+      // Same for relay delivery, so an agent's change made while the form was open survives.
+      ...(draft.relayEnabled === draft.savedRelayEnabled
+        ? {}
+        : { relayEnabled: draft.relayEnabled }),
     };
   }
   if (draft.scheduleMode === "interval") {
@@ -276,6 +283,7 @@ export function scheduleFromDraft(draft: DraftState): ScheduledTaskUpsertSchedul
 export function taskToDraft(task: ScheduledTask): DraftState {
   const schedule = task.schedule;
   const filters = webhookFilterDrafts(schedule.type === "webhook" ? schedule.filters : undefined);
+  const relayEnabled = schedule.type === "webhook" && schedule.relayEnabled === true;
   const weekdays =
     schedule.type === "fixed_time" && schedule.weekdays && schedule.weekdays.length > 0
       ? new Set(schedule.weekdays)
@@ -331,6 +339,8 @@ export function taskToDraft(task: ScheduledTask): DraftState {
         : "",
     filters,
     savedFilters: filters,
+    relayEnabled,
+    savedRelayEnabled: relayEnabled,
   };
 }
 

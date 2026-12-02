@@ -80,6 +80,16 @@ describe("scheduleDraftForTask", () => {
       scheduleFromDraft({ ...draft, filters: [{ id: "f1", path: "", op: "exists", value: "" }] }),
     ).toBeNull();
   });
+
+  it("sends relay delivery only when the form changed it", () => {
+    const draft = scheduleDraftForTask({
+      schedule: { type: "webhook", signature: null, relayEnabled: true },
+    });
+    expect(scheduleFromDraft(draft)).not.toHaveProperty("relayEnabled");
+    expect(scheduleFromDraft({ ...draft, relayEnabled: false })).toMatchObject({
+      relayEnabled: false,
+    });
+  });
 });
 
 describe("scheduleFromDraft", () => {

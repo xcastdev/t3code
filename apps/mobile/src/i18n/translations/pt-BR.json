@@ -180,5 +180,12 @@
   "f41ea186c275b56e": "Sobre",
   "2a546119bf3879ee": "Arquivados",
   "28abce5c7d97b77b": "A URL do T3 Connect {retiredUrl} não aceita mais entregas. Atualize os remetentes que ainda a usam para a URL acima.",
+  "6b2a3962de6e1974": "URL pública pelo relay",
+  "386b04ea57e7c40c": "Dá a esta tarefa uma URL pública no seu relay auto-hospedado.",
+  "86c73b822413c352": "A URL pública aparece depois que você salvar.",
+  "801b926dc867031a": "Disponível quando este ambiente estiver registrado em um relay.",
+  "e093854ae949c72c": "Copiar URL pública do webhook",
+  "e31247c5ef3beb16": "URL pública do webhook",
+  "376743c627f02822": "Ative “Pública” para esta tarefa em Configurações → Relay no desktop ou na web para aceitar solicitações.",
   "6ff7edf49c056bb2": "Escolha um endereço"
 }

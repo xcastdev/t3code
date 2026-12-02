@@ -180,5 +180,12 @@
   "f41ea186c275b56e": "À propos",
   "2a546119bf3879ee": "Archives",
   "28abce5c7d97b77b": "L’URL T3 Connect {retiredUrl} n’accepte plus de livraisons. Passez les expéditeurs qui l’utilisent encore à l’URL ci-dessus.",
+  "6b2a3962de6e1974": "URL publique via le relais",
+  "386b04ea57e7c40c": "Donne à cette tâche une URL publique sur votre relais auto-hébergé.",
+  "86c73b822413c352": "L’URL publique apparaît après l’enregistrement.",
+  "801b926dc867031a": "Disponible une fois cet environnement inscrit auprès d’un relais.",
+  "e093854ae949c72c": "Copier l’URL publique du webhook",
+  "e31247c5ef3beb16": "URL publique du webhook",
+  "376743c627f02822": "Activez « Publique » pour cette tâche dans Paramètres → Relais sur ordinateur ou sur le web pour accepter les requêtes.",
   "6ff7edf49c056bb2": "Choisissez une adresse"
 }

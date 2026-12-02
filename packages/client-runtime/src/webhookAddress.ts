@@ -1,4 +1,4 @@
-import type { ScheduledTaskWebhookEndpoint } from "@t3tools/contracts";
+import type { ScheduledTask, ScheduledTaskWebhookEndpoint } from "@t3tools/contracts";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 
 export interface WebhookAddress {
@@ -9,6 +9,7 @@ export interface WebhookAddress {
   readonly retiredUrl: string | null;
 }
 
+/** The environment's own address for the task; a relay URL is shown separately. */
 export function webhookAddress(
   endpoint: ScheduledTaskWebhookEndpoint,
   httpBaseUrl: string | null,
@@ -17,26 +18,36 @@ export function webhookAddress(
   if (endpoint.url !== null) {
     return { address: endpoint.url, copyable: true, note: null, retiredUrl };
   }
-  if (endpoint.relayUrl) {
-    return { address: endpoint.relayUrl, copyable: true, note: null, retiredUrl };
-  }
-  // With Connect retired the UI explains the replacement instead of pointing at it.
-  const publicHint = retiredUrl === null ? " Link T3 Connect for a public URL." : "";
   if (httpBaseUrl === null) {
-    return {
-      address: endpoint.path,
-      copyable: false,
-      note: retiredUrl === null ? "Link this environment to T3 Connect for a public URL." : null,
-      retiredUrl,
-    };
+    return { address: endpoint.path, copyable: false, note: null, retiredUrl };
   }
   const url = new URL(endpoint.path, httpBaseUrl);
   return {
     address: url.href,
     copyable: true,
     note: isLocalLoopbackHost(url.hostname)
-      ? `Only this computer can call this address.${publicHint}`
-      : `Works wherever this environment's address is reachable, for example over Tailscale or your own proxy.${publicHint}`,
+      ? "Only this computer can call this address."
+      : "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy.",
     retiredUrl,
   };
+}
+
+export type WebhookRelayAddress =
+  | { readonly kind: "off" }
+  /** Turned on in the form but not saved yet. */
+  | { readonly kind: "afterSave" }
+  /** Saved on, but the environment has no self-hosted relay hook URL. */
+  | { readonly kind: "unavailable" }
+  | { readonly kind: "ready"; readonly url: string };
+
+export function webhookRelayAddress(
+  relayEnabled: boolean,
+  task: Pick<ScheduledTask, "schedule" | "webhook"> | null,
+): WebhookRelayAddress {
+  if (!relayEnabled) return { kind: "off" };
+  if (task?.schedule.type !== "webhook" || task.schedule.relayEnabled !== true) {
+    return { kind: "afterSave" };
+  }
+  const url = task.webhook?.relayUrl;
+  return url ? { kind: "ready", url } : { kind: "unavailable" };
 }

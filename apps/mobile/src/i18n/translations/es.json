@@ -180,5 +180,12 @@
   "f41ea186c275b56e": "Acerca de",
   "2a546119bf3879ee": "Archivados",
   "28abce5c7d97b77b": "La URL de T3 Connect {retiredUrl} ya no acepta entregas. Cambia los remitentes que aún la usan a la URL de arriba.",
+  "6b2a3962de6e1974": "URL pública a través del relé",
+  "386b04ea57e7c40c": "Da a esta tarea una URL pública en tu relé autoalojado.",
+  "86c73b822413c352": "La URL pública aparece después de guardar.",
+  "801b926dc867031a": "Disponible cuando este entorno esté registrado en un relé.",
+  "e093854ae949c72c": "Copiar URL pública del webhook",
+  "e31247c5ef3beb16": "URL pública del webhook",
+  "376743c627f02822": "Activa «Pública» para esta tarea en Ajustes → Relé en el escritorio o la web para aceptar solicitudes.",
   "6ff7edf49c056bb2": "Elige una dirección"
 }

@@ -67,6 +67,9 @@ export type ScheduleDraft = {
   readonly filters: ReadonlyArray<WebhookFilterDraft>;
   /** The filter rows the form opened with. */
   readonly savedFilters: ReadonlyArray<WebhookFilterDraft>;
+  readonly relayEnabled: boolean;
+  /** The relay setting the form opened with. */
+  readonly savedRelayEnabled: boolean;
 };
 
 export const DEFAULT_SCHEDULE: ScheduleDraft = {
@@ -82,6 +85,8 @@ export const DEFAULT_SCHEDULE: ScheduleDraft = {
   coalesceWindowSeconds: "",
   filters: [],
   savedFilters: [],
+  relayEnabled: false,
+  savedRelayEnabled: false,
 };
 
 export function scheduleDraftForTask(task: Pick<ScheduledTask, "schedule">): ScheduleDraft {
@@ -119,6 +124,8 @@ export function scheduleDraftForTask(task: Pick<ScheduledTask, "schedule">): Sch
             : String(task.schedule.maxDeliveryAgeMinutes),
         filters: webhookFilterDrafts(task.schedule.filters),
         savedFilters: webhookFilterDrafts(task.schedule.filters),
+        relayEnabled: task.schedule.relayEnabled === true,
+        savedRelayEnabled: task.schedule.relayEnabled === true,
       };
   }
 }
@@ -171,6 +178,10 @@ export function scheduleFromDraft(draft: ScheduleDraft): ScheduledTaskUpsertSche
       ...(webhookFilterDraftsChanged(draft.savedFilters, draft.filters)
         ? { filters: parsedFilters.filters }
         : {}),
+      // Same for relay delivery, so an agent's change made while the form was open survives.
+      ...(draft.relayEnabled === draft.savedRelayEnabled
+        ? {}
+        : { relayEnabled: draft.relayEnabled }),
     };
   }
   if (draft.mode === "once") {
@@ -237,6 +248,7 @@ function draftSignature(draft: ScheduledTaskDraft): string {
     draft.schedule.coalesceKey,
     draft.schedule.coalesceWindowSeconds,
     draft.schedule.filters.map(({ path, op, value }) => [path, op, value]),
+    draft.schedule.relayEnabled,
     draft.threadMode,
     draft.workspace,
     draft.baseRef,

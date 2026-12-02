@@ -349,6 +349,17 @@ describe("webhook scheduled tasks", () => {
       }),
     ).toBeNull();
   });
+
+  it("sends relay delivery only when the form changed it", () => {
+    const draft = taskToDraft({
+      ...webhookTask,
+      schedule: { type: "webhook", signature, relayEnabled: true },
+    });
+    expect(scheduleFromDraft({ ...draft, title: "Renamed" })).not.toHaveProperty("relayEnabled");
+    expect(scheduleFromDraft({ ...draft, relayEnabled: false })).toMatchObject({
+      relayEnabled: false,
+    });
+  });
 });
 
 describe("scheduled task model defaults", () => {

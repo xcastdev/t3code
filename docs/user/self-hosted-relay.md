@@ -216,10 +216,10 @@ phone gets, see [mobile notifications](./mobile-notifications.md).
 A webhook task keeps its direct URL. The relay can add a public URL for it on
 the `hookIngress` listener:
 
-1. Turn on relay delivery for the task. The task editor has no switch for this
-   yet; ask an agent in a thread to turn it on with the scheduled-task tools.
+1. Turn on **Public URL through relay** in the task's editor under
+   **Settings → Scheduled tasks**, then save.
 2. In **Settings → Relay → Scheduled task public ingress**, turn on **Public**
-   for the task. Its public URL appears there.
+   for the task. Its public URL appears there and in the task's editor.
 3. Turn on **Hold while offline** to have the relay keep requests for up to 24
    hours while the environment is away.
 

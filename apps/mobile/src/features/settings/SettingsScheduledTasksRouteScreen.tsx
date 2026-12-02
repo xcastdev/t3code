@@ -58,7 +58,7 @@ import type { ComposerEditorSelection } from "../../components/ComposerEditor";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
-import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
+import { webhookAddress, webhookRelayAddress } from "@t3tools/client-runtime/webhook-address";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { usePreparedConnection } from "../../state/session";
 import { buildModelOptions } from "../../lib/modelOptions";
@@ -1203,6 +1203,21 @@ function TaskForm({
                 signatureConfigured={draft.schedule.signature !== null}
                 disabled={!canOperate || saving || environmentUnavailable}
               />
+              <WebhookRelayDetails
+                task={
+                  tasks.data
+                    ? (tasks.data.tasks.find((task) => task.id === draft.task?.id) ?? null)
+                    : draft.task
+                }
+                relayEnabled={draft.schedule.relayEnabled}
+                disabled={!canOperate || saving}
+                onChange={(relayEnabled) =>
+                  setDraft((current) => ({
+                    ...current,
+                    schedule: { ...current.schedule, relayEnabled },
+                  }))
+                }
+              />
               <FormField
                 label="Skip requests older than (minutes)"
                 value={draft.schedule.maxDeliveryAgeMinutes}
@@ -1431,6 +1446,72 @@ function WebhookScheduleDetails({
         <Text className="text-sm text-foreground-muted">
           Signature check configured on desktop/web.
         </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function WebhookRelayDetails({
+  task,
+  relayEnabled,
+  disabled,
+  onChange,
+}: {
+  readonly task: ScheduledTask | null;
+  readonly relayEnabled: boolean;
+  readonly disabled: boolean;
+  readonly onChange: (relayEnabled: boolean) => void;
+}) {
+  const gt = useGT();
+  const relay = webhookRelayAddress(relayEnabled, task);
+  return (
+    <View className="gap-2 border-t border-border-subtle px-4 py-3">
+      <View className="flex-row items-center gap-3">
+        <View className="min-w-0 flex-1 gap-1">
+          <Text textRole="body" className="text-foreground">
+            {gt("Public URL through relay")}
+          </Text>
+          <Text className="text-sm text-foreground-muted">
+            {gt("Give this task a public URL on your self-hosted relay.")}
+          </Text>
+        </View>
+        <ThemedSwitch
+          accessibilityLabel={gt("Public URL through relay")}
+          value={relayEnabled}
+          disabled={disabled}
+          onValueChange={onChange}
+        />
+      </View>
+      {relay.kind === "afterSave" ? (
+        <Text className="text-sm text-foreground-muted">
+          {gt("The public URL appears after you save.")}
+        </Text>
+      ) : relay.kind === "unavailable" ? (
+        <Text className="text-sm text-foreground-muted">
+          {gt("Available once this environment is enrolled with a relay.")}
+        </Text>
+      ) : relay.kind === "ready" ? (
+        <>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={gt("Copy public webhook URL")}
+            accessibilityHint="Copies the URL to the clipboard"
+            onPress={() => void tryCopyTextWithHaptic(relay.url)}
+            className="gap-1 active:opacity-70"
+          >
+            <Text textRole="body" className="text-foreground">
+              {gt("Public webhook URL")}
+            </Text>
+            <Text className="text-sm text-foreground-muted" numberOfLines={2} selectable>
+              {relay.url}
+            </Text>
+          </Pressable>
+          <Text className="text-sm text-foreground-muted">
+            {gt(
+              "Turn on Public for this task in Settings → Relay on desktop or web to accept requests.",
+            )}
+          </Text>
+        </>
       ) : null}
     </View>
   );

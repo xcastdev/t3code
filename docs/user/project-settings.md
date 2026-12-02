@@ -114,9 +114,10 @@ address. **Rotate** replaces the URL token and the old one stops
 working.
 
 A [self-hosted relay](./self-hosted-relay.md#public-webhooks) can provide a
-separate public URL. The task must turn on relay delivery, and the relay
-administrator must turn on **Public** for that task in **Settings → Relay →
-Scheduled task public ingress**, which also shows its URL.
+separate public URL. Turn on **Public URL through relay** in the task's editor;
+the editor shows that URL once the environment is enrolled with a relay. The
+relay administrator must also turn on **Public** for that task in **Settings →
+Relay → Scheduled task public ingress**.
 Enabling a relay does not expose every webhook task. The direct URL remains usable;
 relay access does not replace the task's token or signature check.
 
