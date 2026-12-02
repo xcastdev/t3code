@@ -283,7 +283,8 @@ function useFleetGraph() {
       refusedRouteIds: environment.refusedRouteIds,
       offersLinks,
       canWriteAccess: writable.has(environment.environmentId),
-      hasLinkAddress: (machineById.get(environment.environmentId)?.savedUrls.length ?? 0) > 0,
+      hasLinkAddress: (machineById.get(environment.environmentId)?.urls.length ?? 0) > 0,
+      hasSavedLinkAddress: (machineById.get(environment.environmentId)?.savedUrls.length ?? 0) > 0,
       outgoing:
         list === undefined
           ? { state: connected && !offersLinks ? "off" : "unknown" }

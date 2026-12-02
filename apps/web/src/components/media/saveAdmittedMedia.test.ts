@@ -132,7 +132,7 @@ it("keeps only one active web transfer per tab and never restarts a canceled req
 
   await expect(
     saveAdmittedMedia(id, grant, "second.mp4", undefined, new AbortController().signal),
-  ).rejects.toThrow("current video download");
+  ).rejects.toThrow("current download before starting another");
 
   controller.abort();
   await expect(pending).rejects.toMatchObject({ name: "AbortError" });

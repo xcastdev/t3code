@@ -57,6 +57,7 @@ const hub: FleetEnvironmentInput = {
   offersLinks: true,
   canWriteAccess: true,
   hasLinkAddress: true,
+  hasSavedLinkAddress: true,
   outgoing: {
     state: "loaded",
     links: Array.from({ length: 10 }, (_, index) => ({

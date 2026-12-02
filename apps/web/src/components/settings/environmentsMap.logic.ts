@@ -48,8 +48,10 @@ export interface FleetEnvironmentInput {
   readonly offersLinks: boolean;
   /** This client's session there may create links from it and pairing codes on it. */
   readonly canWriteAccess: boolean;
-  /** An address the user saved for it, so a link to it needs no typed or approved address. */
+  /** An address this client knows for it, so a link to it needs no typed address. */
   readonly hasLinkAddress: boolean;
+  /** An address the user saved for it, which automatic links may approve on their own. */
+  readonly hasSavedLinkAddress: boolean;
 }
 
 /**
@@ -87,6 +89,7 @@ export type FleetNode =
       readonly mintable: boolean;
       readonly canWriteAccess: boolean;
       readonly hasLinkAddress: boolean;
+      readonly hasSavedLinkAddress: boolean;
     }
   /** Seen only as another environment's link target; the client is not connected to it. */
   | {
@@ -192,6 +195,7 @@ export function buildFleetGraph(input: {
         environment.hasLinkAddress,
       canWriteAccess: environment.canWriteAccess,
       hasLinkAddress: environment.hasLinkAddress,
+      hasSavedLinkAddress: environment.hasSavedLinkAddress,
     });
     for (const route of environment.routes) {
       const edgeId = `route:${id}:${route.id}`;
@@ -299,7 +303,7 @@ export function fleetLinkBackOffered(graph: FleetGraph, edge: FleetLinkEdge): bo
       environmentId: source.environmentId,
       connected: source.phase === "connected",
       writable: source.canWriteAccess,
-      savedUrls: source.hasLinkAddress ? [""] : [],
+      savedUrls: source.hasSavedLinkAddress ? [""] : [],
     },
     target: {
       connected: target.phase === "connected",

@@ -71,6 +71,7 @@ const environment = (
   offersLinks: true,
   canWriteAccess: true,
   hasLinkAddress: true,
+  hasSavedLinkAddress: true,
   outgoing:
     typeof links !== "string"
       ? { state: "loaded", links }
@@ -627,7 +628,7 @@ describe("fleetTwoWayLinks", () => {
       const other = build([environment("a", [link("d")]), target]);
       expect(fleetLinkBackOffered(other, linkEdge(other, "a", "d"))).toBe(false);
     }
-    for (const source of [{ canWriteAccess: false }, { hasLinkAddress: false }]) {
+    for (const source of [{ canWriteAccess: false }, { hasSavedLinkAddress: false }]) {
       const other = build([environment("a", [link("d")], source), environment("d")]);
       expect(fleetLinkBackOffered(other, linkEdge(other, "a", "d"))).toBe(false);
     }
