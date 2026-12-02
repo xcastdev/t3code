@@ -3664,6 +3664,25 @@ describe("OrchestratorMcpService provider resolution", () => {
           Effect.provide(service([hook], null, upserted)),
         );
         assert.equal(created.webhookUrl, "https://t3.example/hooks/secret");
+        const relayed = task({
+          webhook: {
+            path: "/hooks/scheduled-task/secret",
+            url: null,
+            relayUrl: "https://relay.example/hooks/secret",
+            hasSecret: false,
+          },
+        });
+        const createdOnRelay = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.flatMap((mcp) =>
+            mcp.scheduleTask(supervisedClient, {
+              projectId,
+              prompt: relayed.prompt,
+              schedule: { type: "webhook" },
+            }),
+          ),
+          Effect.provide(service([relayed], null, upserted)),
+        );
+        assert.equal(createdOnRelay.webhookUrl, "https://relay.example/hooks/secret");
         const converted = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
           Effect.flatMap((mcp) =>
             mcp.updateScheduledTask(supervisedClient, {

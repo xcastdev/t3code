@@ -282,6 +282,9 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+const publicWebhookUrl = (task: ScheduledTask) =>
+  task.webhook?.relayUrl ?? task.webhook?.url ?? null;
+
 function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): OrchestratorMcpScheduledTask {
   return {
     scheduledTaskId: task.id,
@@ -294,9 +297,9 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
     schedule: task.schedule,
     nextRunAt: task.nextRunAt,
     lastRunStatus: task.lastRunStatus,
-    ...(task.webhook?.url == null || !mayRun || task.blockedByPolicy !== undefined
+    ...(publicWebhookUrl(task) === null || !mayRun || task.blockedByPolicy !== undefined
       ? {}
-      : { webhookUrl: task.webhook.url }),
+      : { webhookUrl: publicWebhookUrl(task) }),
     ...(task.webhook === undefined
       ? {}
       : { webhookSignature: task.webhook.hasSecret ? "set" : "none" }),

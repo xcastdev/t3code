@@ -271,7 +271,7 @@ const make = Effect.gen(function* () {
           return yield* new AssistantError({ reason: "needs-repair" });
         if (task.schedule.type !== "webhook" || task.webhook === undefined)
           return yield* new AssistantError({ reason: "forbidden" });
-        const url = task.webhook.url;
+        const url = task.webhook.relayUrl ?? task.webhook.url;
         return { taskId: input.taskId, url, remoteAccessRequired: url === null };
       }),
     );
