@@ -286,6 +286,7 @@ const publicWebhookUrl = (task: ScheduledTask) =>
   task.webhook?.relayUrl ?? task.webhook?.url ?? null;
 
 function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): OrchestratorMcpScheduledTask {
+  const webhookUrl = publicWebhookUrl(task);
   return {
     scheduledTaskId: task.id,
     title: task.title,
@@ -297,9 +298,7 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
     schedule: task.schedule,
     nextRunAt: task.nextRunAt,
     lastRunStatus: task.lastRunStatus,
-    ...(publicWebhookUrl(task) === null || !mayRun || task.blockedByPolicy !== undefined
-      ? {}
-      : { webhookUrl: publicWebhookUrl(task) }),
+    ...(webhookUrl === null || !mayRun || task.blockedByPolicy !== undefined ? {} : { webhookUrl }),
     ...(task.webhook === undefined
       ? {}
       : { webhookSignature: task.webhook.hasSecret ? "set" : "none" }),

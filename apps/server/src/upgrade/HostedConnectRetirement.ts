@@ -7,19 +7,20 @@ import * as FileSystem from "effect/FileSystem";
 import * as Deferred from "effect/Deferred";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 
+import * as PairingGrantStore from "../auth/PairingGrantStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import { relayHookBaseUrl } from "../scheduledTasks/ScheduledTaskService.ts";
 import { forkParked } from "../serverActivation.ts";
+import { reapOrphanedRelayClients } from "./orphanedRelayClients.ts";
 
 /**
- * Connect secrets and the tunnel client ledger stay while the hosted relay can still hand over
- * webhooks it accepted before the cutover, then go once. Names are spelled out because the
- * Connect code that wrote them is gone.
+ * Connect secrets stay while the hosted relay can still hand over webhooks it accepted before the
+ * cutover, then go once. Names are spelled out because the Connect code that wrote them is gone.
  */
 const RECORD_SECRET = "hosted-connect-retirement";
 const RELAY_URL_SECRET = "cloud-relay-url";
@@ -38,14 +39,14 @@ const HOSTED_SECRETS = [
   "cloud-hold-webhooks-while-offline",
   "cloud-link-revoked",
 ];
-/** The tunnel client ledger, under the state directory. */
-const RELAY_CLIENT_LEDGER_DIRECTORY = "relay-clients";
 const HOSTED_SECRET_PREFIXES = [
   "cloud-mint-nonce-",
   "cloud-mint-jti-",
   "cloud-health-nonce-",
   "cloud-health-jti-",
 ];
+/** Sessions and pairing links T3 Connect minted; none are honoured any more. */
+const CONNECT_SUBJECT = "cloud-connect";
 /** The hosted relay expires a held delivery after 24 hours; the margin covers clock skew. */
 const PURGE_AFTER = Duration.toMillis(Duration.hours(25));
 /** A longer gap means the clock that stamped the cutover cannot be trusted to purge. */
@@ -100,7 +101,6 @@ const settleRetirement = Effect.fn("HostedConnectRetirement.settle")(function* (
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
   const now = yield* Clock.currentTimeMillis;
   const readText = (name: string) => secrets.get(name).pipe(Effect.map(text));
   const write = (record: RetirementRecord) =>
@@ -152,10 +152,6 @@ const settleRetirement = Effect.fn("HostedConnectRetirement.settle")(function* (
         );
       const names = [...HOSTED_SECRETS, ...prefixed];
       yield* Effect.forEach(names, secrets.remove, { discard: true });
-      yield* fileSystem.remove(path.join(config.stateDir, RELAY_CLIENT_LEDGER_DIRECTORY), {
-        recursive: true,
-        force: true,
-      });
       record = { ...record, purgedAt: now };
       yield* write(record);
       yield* Effect.logInfo("Removed T3 Connect leftovers", { secrets: names.length });
@@ -164,9 +160,32 @@ const settleRetirement = Effect.fn("HostedConnectRetirement.settle")(function* (
   return Option.some(hooksOf(record));
 });
 
+const revokeConnectClients = Effect.fn("HostedConnectRetirement.revokeConnectClients")(
+  function* () {
+    const sessions = yield* SessionStore.SessionStore;
+    const pairingLinks = yield* PairingGrantStore.PairingGrantStore;
+    const staleSessions = (yield* sessions.listActive()).filter(
+      (session) => session.subject === CONNECT_SUBJECT,
+    );
+    const staleLinks = (yield* pairingLinks.listActive()).filter(
+      (link) => link.subject === CONNECT_SUBJECT,
+    );
+    yield* Effect.forEach(staleSessions, (session) => sessions.revoke(session.sessionId), {
+      discard: true,
+    });
+    yield* Effect.forEach(staleLinks, (link) => pairingLinks.revoke(link.id), { discard: true });
+    if (staleSessions.length > 0 || staleLinks.length > 0) {
+      yield* Effect.logInfo("Revoked T3 Connect clients", {
+        sessions: staleSessions.length,
+        pairingLinks: staleLinks.length,
+      });
+    }
+  },
+);
+
 /**
- * Writes wait for activation, so a standby or trial server never stamps or
- * purges. Failures only log; the next start tries again.
+ * Writes wait for activation, so a standby or trial server never stamps, purges, revokes or
+ * stops anything. Failures only log; the next start tries again.
  */
 export const layer = Layer.effect(
   HostedConnectRetirement,
@@ -176,11 +195,26 @@ export const layer = Layer.effect(
     const state = yield* Ref.make(
       Option.map(yield* readRecord().pipe(Effect.orElseSucceed(Option.none)), hooksOf),
     );
+    const config = yield* ServerConfig.ServerConfig;
     yield* forkParked(
       settleRetirement().pipe(
         Effect.flatMap((hooks) => Ref.set(state, hooks)),
         Effect.catchCause((cause) =>
           Effect.logWarning("Could not settle T3 Connect leftovers", { cause }),
+        ),
+        Effect.andThen(
+          revokeConnectClients().pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Could not revoke T3 Connect clients", { cause }),
+            ),
+          ),
+        ),
+        Effect.andThen(
+          reapOrphanedRelayClients(config.stateDir).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Could not stop leftover T3 Connect tunnel clients", { cause }),
+            ),
+          ),
         ),
         Effect.ensuring(Deferred.succeed(settledSignal, undefined)),
       ),

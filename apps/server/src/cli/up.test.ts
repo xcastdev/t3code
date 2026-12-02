@@ -79,6 +79,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
     /** Lines the run prints, with `<baseDir>` standing for the test's home. */
     readonly prints?: ReadonlyArray<string>;
     readonly omits?: string;
+    /** A line the run prints to stderr. */
+    readonly warns?: string;
     readonly json?: object;
     readonly env: string;
     readonly args: ReadonlyArray<string>;
@@ -86,6 +88,16 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
     readonly restarts: number;
     readonly envAfter: string;
   }>([
+    {
+      label: "old scripts' T3 Connect flags only warn",
+      warns: "T3 Connect was removed",
+      installed: true,
+      env: "T3CODE_LAN=false\n",
+      args: ["--no-lan", "--no-connect", "--headless"],
+      installs: 0,
+      restarts: 0,
+      envAfter: "T3CODE_LAN=false\n",
+    },
     {
       label: "nothing changed",
       installed: true,
@@ -296,14 +308,18 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
       const run = input.reportStatus
         ? Command.runWith(statusCommand, { version: packageJson.version })
         : Command.runWith(upCommand, { version: packageJson.version });
-      const { exit, lines } = yield* run(["--base-dir", baseDir, ...input.args]).pipe(
+      const { exit, lines, errors } = yield* run(["--base-dir", baseDir, ...input.args]).pipe(
         Effect.provideService(HostProcess.Environment, {}),
         input.answer === undefined
           ? (effect) => effect
           : Effect.provideService(Terminal.Terminal, answering(input.answer)),
         Effect.exit,
         Effect.flatMap((exit) =>
-          Effect.map(TestConsole.logLines, (lines) => ({ exit, lines: lines.map(String) })),
+          Effect.zipWith(TestConsole.logLines, TestConsole.errorLines, (lines, errors) => ({
+            exit,
+            lines: lines.map(String),
+            errors: errors.map(String),
+          })),
         ),
         Effect.provide(
           Layer.mergeAll(
@@ -314,6 +330,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
       );
       for (const line of input.prints ?? []) {
         expect(lines.join("\n")).toContain(line.replace("<baseDir>", baseDir));
+      }
+      if (input.warns !== undefined) {
+        expect(errors.filter((line) => line.includes(input.warns!))).toHaveLength(1);
       }
       if (input.omits !== undefined) {
         expect(lines.join("\n")).not.toContain(input.omits);

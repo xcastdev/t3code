@@ -442,15 +442,31 @@ describe("thread outbox drain delivery cleanup", () => {
       }),
   );
 
+  // An archive T3 Connect sign-out left; the next start moves it back to the outbox.
+  const archiveAtSignOut = (message: QueuedThreadMessage) =>
+    Effect.promise(async () => {
+      await composerDrafts.waitForComposerDraftsLoaded();
+      appAtomRegistry.set(composerDrafts.composerCloudDraftsAtom, {
+        accountId: "account-a",
+        signedOut: { "account-a": { drafts: {}, queuedMessages: [message] } },
+      });
+      composerDrafts.schedulePersistComposerState();
+      await composerDrafts.flushComposerDrafts();
+    });
+  const restartRestoringArchive = Effect.promise(async () => {
+    appAtomRegistry.set(composerDrafts.composerCloudDraftsAtom, {
+      accountId: null,
+      signedOut: {},
+    });
+    composerDrafts.resetComposerDraftsLoadState();
+    await composerDrafts.waitForComposerDraftsLoaded();
+  });
+
   it.effect("removes an acknowledged outbox item even when the sign-out archive write fails", () =>
     Effect.gen(function* () {
       const message = queuedMessage({ messageId: "archive-write-failure", text: "Delivered" });
       yield* Effect.promise(() => harness.manager.enqueue(message));
-      yield* Effect.promise(() =>
-        composerDrafts.archiveCloudComposerDrafts("account-a", new Set([message.environmentId]), [
-          message.environmentId,
-        ]),
-      );
+      yield* archiveAtSignOut(message);
       harness.draftFile.setWriteError(new Error("Draft storage unavailable"));
 
       expect(
@@ -464,12 +480,7 @@ describe("thread outbox drain delivery cleanup", () => {
 
       harness.draftFile.setWriteError(null);
       yield* Effect.promise(() => composerDrafts.flushComposerDrafts());
-      appAtomRegistry.set(composerDrafts.composerCloudDraftsAtom, {
-        accountId: null,
-        signedOut: {},
-      });
-      composerDrafts.resetComposerDraftsLoadState();
-      yield* Effect.promise(() => composerDrafts.restoreCloudComposerDrafts("account-a"));
+      yield* restartRestoringArchive;
       expect(remainingMessages()).toEqual([]);
     }),
   );
@@ -484,11 +495,7 @@ describe("thread outbox drain delivery cleanup", () => {
         });
         yield* Effect.promise(() => harness.manager.enqueue(message));
         const deliveryRevision = harness.manager.revisionOf(message.messageId);
-        yield* Effect.promise(() =>
-          composerDrafts.archiveCloudComposerDrafts("account-a", new Set([message.environmentId]), [
-            message.environmentId,
-          ]),
-        );
+        yield* archiveAtSignOut(message);
         expect(
           appAtomRegistry.get(composerDrafts.composerCloudDraftsAtom).signedOut["account-a"]
             ?.queuedMessages,
@@ -501,12 +508,7 @@ describe("thread outbox drain delivery cleanup", () => {
           cleared ? "edited" : "removed",
         );
 
-        appAtomRegistry.set(composerDrafts.composerCloudDraftsAtom, {
-          accountId: null,
-          signedOut: {},
-        });
-        composerDrafts.resetComposerDraftsLoadState();
-        yield* Effect.promise(() => composerDrafts.restoreCloudComposerDrafts("account-a"));
+        yield* restartRestoringArchive;
         expect(remainingMessages()).toEqual([]);
       }),
   );
@@ -518,16 +520,12 @@ describe("thread outbox drain delivery cleanup", () => {
       const deliveryRevision = harness.manager.revisionOf(message.messageId);
       const edited = { ...message, text: "Keep this edit" };
       yield* Effect.promise(() => harness.manager.update(edited));
-      yield* Effect.promise(() =>
-        composerDrafts.archiveCloudComposerDrafts("account-a", new Set([message.environmentId]), [
-          message.environmentId,
-        ]),
-      );
+      yield* archiveAtSignOut(edited);
       yield* Effect.promise(() => harness.manager.clearEnvironment(message.environmentId));
       expect(yield* completeQueuedMessageDelivery(message, deliveryRevision, undefined)).toBe(
         "edited",
       );
-      yield* Effect.promise(() => composerDrafts.restoreCloudComposerDrafts("account-a"));
+      yield* restartRestoringArchive;
       expect(remainingMessages()).toEqual([edited]);
     }),
   );

@@ -307,6 +307,9 @@ export const upCommand = Command.make("up", {
     ),
     Flag.withDefault(false),
   ),
+  // Old scripts still pass these; they only warn.
+  connect: Flag.Boolean("connect").pipe(Flag.withHidden, Flag.optional),
+  headless: Flag.Boolean("headless").pipe(Flag.withHidden, Flag.withDefault(false)),
 }).pipe(
   Command.withShortDescription("Set up remote access and the T3 Code background service."),
   Command.withDescription(
@@ -321,6 +324,11 @@ export const upCommand = Command.make("up", {
   ]),
   Command.withHandler(
     Effect.fn("cli.up.run")(function* (flags) {
+      if (Option.isSome(flags.connect) || flags.headless) {
+        yield* Console.error(
+          "T3 Connect was removed, so --connect, --no-connect and --headless do nothing. Pair devices with `t3 pair`, or use a self-hosted relay (`t3 relay`).",
+        );
+      }
       const config = yield* resolveCliAuthConfig(flags, yield* GlobalFlag.LogLevel, {
         quietLogs: true,
       });

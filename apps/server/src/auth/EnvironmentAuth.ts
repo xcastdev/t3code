@@ -56,8 +56,6 @@ import { canonicalRequestUrl, relayExternalOrigin, requestUrl } from "../request
 
 const DEFAULT_SESSION_SUBJECT = "cli-issued-session";
 export const INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT = "administrative-bootstrap";
-/** Sessions and pairing links the retired T3 Connect minted; none are honoured any more. */
-const RETIRED_CONNECT_SUBJECT = "cloud-connect";
 
 export interface IssuedPairingLink {
   readonly id: string;
@@ -1372,8 +1370,7 @@ const mcpApprovalLevel = (subject: string): AuthMcpClientAccess | undefined => {
 
 /**
  * Revokes sessions and unused links from pairing the policy no longer allows, so a policy rolled
- * out to a machine that already had phones paired takes effect on the next start. Whatever T3
- * Connect left behind goes too.
+ * out to a machine that already had phones paired takes effect on the next start.
  */
 const revokePairedClientsThePolicyDisallows = Effect.fn(
   "EnvironmentAuth.revokePairedClientsThePolicyDisallows",
@@ -1384,30 +1381,27 @@ const revokePairedClientsThePolicyDisallows = Effect.fn(
     readonly pairingLinks: PairingGrantStore.PairingGrantStore["Service"];
   },
 ) {
-  const remoteAllowed = ManagedLimits.allowsRemoteClients(policy);
-  const disallowed = new Set<string>([RETIRED_CONNECT_SUBJECT]);
-  if (!remoteAllowed) disallowed.add("one-time-token");
+  if (ManagedLimits.allowsRemoteClients(policy)) return;
   const sessions = (yield* stores.sessions.listActive()).filter(
     (session) =>
-      disallowed.has(session.subject) ||
+      session.subject === "one-time-token" ||
       // The startup link also pairs browsers on this machine; only a device elsewhere goes.
-      (!remoteAllowed &&
-        session.subject === INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT &&
+      (session.subject === INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT &&
         session.client.ipAddress !== undefined &&
         !isLocalLoopbackHost(session.client.ipAddress)),
   );
   const links = (yield* stores.pairingLinks.listActive()).filter(
     (link) =>
-      disallowed.has(link.subject) ||
+      link.subject === "one-time-token" ||
       // Approval codes let an agent elsewhere sign in, as plain codes do.
-      (!remoteAllowed && link.subject.startsWith(MCP_APPROVAL_SUBJECT_PREFIX)),
+      link.subject.startsWith(MCP_APPROVAL_SUBJECT_PREFIX),
   );
   yield* Effect.forEach(sessions, (session) => stores.sessions.revoke(session.sessionId), {
     discard: true,
   });
   yield* Effect.forEach(links, (link) => stores.pairingLinks.revoke(link.id), { discard: true });
   if (sessions.length > 0 || links.length > 0) {
-    yield* Effect.logInfo("Revoked clients that are no longer allowed.", {
+    yield* Effect.logInfo("Revoked clients the managed policy does not allow.", {
       sessions: sessions.length,
       pairingLinks: links.length,
     });

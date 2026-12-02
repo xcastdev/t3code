@@ -179,12 +179,12 @@ import {
 import { appAtomRegistry } from "./atom-registry";
 import { startComposerDraftOperation } from "./composerDraftOperations";
 import { threadOutboxManager } from "./thread-outbox";
+import { encodeQueuedThreadMessage } from "./thread-outbox-model";
 import {
   appendComposerDraftAttachments,
   captureComposerDraftInsertion,
   countComposerDraftAttachmentsAfterSelection,
   getComposerDraftAfterSelection,
-  archiveCloudComposerDrafts,
   clearComposerDraftContent,
   clearComposerDraftContentState,
   subscribeComposerDraftModelReconciliation,
@@ -209,7 +209,6 @@ import {
   replaceComposerDraftAttachments,
   resetComposerDraftsLoadState,
   restoreComposerDraftSnapshotState,
-  restoreCloudComposerDrafts,
   retargetNewTaskDraft,
   retargetSavedNewTaskDraft,
   setComposerDraftText,
@@ -656,21 +655,23 @@ describe("mobile composer drafts", () => {
     ]);
   });
 
-  it("restores and persists both full cloud and live context drafts", async () => {
-    const load = vi.spyOn(threadOutboxManager, "load").mockResolvedValue(true);
-    onTestFinished(() => load.mockRestore());
-    await waitForComposerDraftsLoaded();
+  it("merges a T3 Connect sign-out archive into the live draft once, keeping both contexts", async () => {
     const key = "environment-1:restored";
-    appAtomRegistry.set(composerDraftsAtom, { [key]: contextDraft(0, 200) });
-    appAtomRegistry.set(composerCloudDraftsAtom, {
-      accountId: null,
-      signedOut: { account: { drafts: { [key]: contextDraft(200, 200) }, queuedMessages: [] } },
+    composerDraftFileMocks.setDocument({
+      schemaVersion: 1,
+      drafts: { [key]: contextDraft(0, 200) },
+      cloudAccountId: "account",
+      signedOutDrafts: {
+        account: { drafts: { [key]: contextDraft(200, 200) }, queuedMessages: [] },
+      },
     });
-    await restoreCloudComposerDrafts("account");
+    await waitForComposerDraftsLoaded();
     expect(getComposerDraftSnapshot(key).context?.records).toHaveLength(400);
+    expect(appAtomRegistry.get(composerCloudDraftsAtom).signedOut).toEqual({});
+    await flushComposerDrafts();
     const reloaded = decodePersistedComposerState(JSON.parse(composerDraftFileMocks.getDocument()));
     expect(reloaded.drafts[key]?.context?.records).toHaveLength(400);
-    expect(reloaded.cloudDrafts.signedOut).toEqual({});
+    expect(reloaded.cloudDrafts).toEqual({ accountId: null, signedOut: {} });
   });
 
   it.each([
@@ -1337,11 +1338,12 @@ describe("mobile composer drafts", () => {
   });
 
   it.each(["file", "image"] as const)(
-    "keeps signed-out %s attachments through cleanup and restart, and restores only the owning account",
+    "restores %s drafts and queued messages archived at T3 Connect sign-out onto the re-paired environment",
     async (type) => {
       const load = vi.spyOn(threadOutboxManager, "load").mockResolvedValue(true);
       onTestFinished(() => load.mockRestore());
-      await waitForComposerDraftsLoaded();
+      const enqueue = vi.spyOn(threadOutboxManager, "enqueue").mockResolvedValue();
+      onTestFinished(() => enqueue.mockRestore());
       const environmentId = EnvironmentId.make("cloud-environment");
       const key = `${environmentId}:thread-1`;
       const name = type === "image" ? "notes.png" : "notes.pdf";
@@ -1367,36 +1369,22 @@ describe("mobile composer drafts", () => {
         attachments: [file],
         createdAt: "2026-08-31T12:00:00.000Z",
       };
-      appAtomRegistry.set(composerDraftsAtom, {
-        [key]: { text: "Unsent notes", attachments: [file] },
-        "direct-environment:thread-1": DRAFT,
-        "pending-task:queued-1": { text: "Edited queued task", attachments: [file] },
-      });
-      appAtomRegistry.set(threadOutboxManager.queuedMessagesByThreadKeyAtom, { queued: [queued] });
-      await archiveCloudComposerDrafts("account-a", new Set([environmentId]), [
-        environmentId,
-        EnvironmentId.make("direct-environment"),
-      ]);
-      expect(appAtomRegistry.get(composerDraftsAtom)).toEqual({
-        "direct-environment:thread-1": DRAFT,
+      composerDraftFileMocks.setDocument({
+        schemaVersion: 1,
+        drafts: { "direct-environment:thread-1": DRAFT },
+        cloudAccountId: "account-a",
+        signedOutDrafts: {
+          "account-a": {
+            drafts: {
+              [key]: { text: "Unsent notes", attachments: [file] },
+              "pending-task:queued-1": { text: "Edited queued task", attachments: [file] },
+            },
+            queuedMessages: [encodeQueuedThreadMessage(queued)],
+          },
+        },
       });
 
-      appAtomRegistry.set(threadOutboxManager.queuedMessagesByThreadKeyAtom, {});
-      await clearComposerDraftsEnvironment(environmentId);
-      await releaseUnusedComposerAttachmentFiles([file]);
-      expect(composerAttachmentCleanupMocks.remove).not.toHaveBeenCalled();
-      expect(composerAttachmentCleanupMocks.releaseUploads).not.toHaveBeenCalled();
-
-      appAtomRegistry.set(composerDraftsAtom, {});
-      appAtomRegistry.set(composerCloudDraftsAtom, { accountId: null, signedOut: {} });
-      resetComposerDraftsLoadState();
       await waitForComposerDraftsLoaded();
-      await restoreCloudComposerDrafts("account-b");
-      expect(getComposerDraftSnapshot(key).attachments).toEqual([]);
-      expect(appAtomRegistry.get(threadOutboxManager.queuedMessagesByThreadKeyAtom)).toEqual({});
-      const enqueue = vi.spyOn(threadOutboxManager, "enqueue").mockResolvedValue();
-      onTestFinished(() => enqueue.mockRestore());
-      await restoreCloudComposerDrafts("account-a");
       expect(getComposerDraftSnapshot(key)).toEqual(
         type === "image"
           ? { text: "Unsent notes", attachments: [file] }
@@ -1425,41 +1413,44 @@ describe("mobile composer drafts", () => {
           ? "Edited queued task"
           : "Edited queued task [notes.pdf](t3-context://v1/file/local-notes) ",
       );
+      expect(getComposerDraftSnapshot("direct-environment:thread-1")).toEqual(DRAFT);
       expect(enqueue).toHaveBeenCalledExactlyOnceWith(queued);
-      expect(appAtomRegistry.get(composerCloudDraftsAtom).signedOut).toEqual({});
+      expect(appAtomRegistry.get(composerCloudDraftsAtom)).toEqual({
+        accountId: null,
+        signedOut: {},
+      });
+
+      // The live draft now owns the file; the archive no longer pins it.
+      await releaseUnusedComposerAttachmentFiles([file]);
+      expect(composerAttachmentCleanupMocks.remove).not.toHaveBeenCalled();
+      await flushComposerDrafts();
       const persisted = decodePersistedComposerState(
         JSON.parse(composerDraftFileMocks.getDocument()),
       );
       expect(persisted.drafts[key]?.attachments).toEqual([file]);
-      expect(persisted.cloudDrafts.accountId).toBe("account-a");
+      expect(persisted.cloudDrafts).toEqual({ accountId: null, signedOut: {} });
     },
   );
 
-  it("fails sign-out preservation before cleanup if a durable backup cannot be written", async () => {
-    const load = vi.spyOn(threadOutboxManager, "load").mockResolvedValue(true);
+  it("keeps a T3 Connect sign-out archive when queued messages cannot be restored yet", async () => {
+    const load = vi.spyOn(threadOutboxManager, "load").mockResolvedValue(false);
     onTestFinished(() => load.mockRestore());
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    const archive = { drafts: { "environment-1:thread-1": DRAFT }, queuedMessages: [] };
+    composerDraftFileMocks.setDocument({
+      schemaVersion: 1,
+      drafts: {},
+      signedOutDrafts: { "account-a": archive },
+    });
     await waitForComposerDraftsLoaded();
-    appAtomRegistry.set(composerDraftsAtom, { "environment-1:thread-1": DRAFT });
-    composerDraftFileMocks.setWriteError(new Error("Storage is full"));
-    await expect(
-      archiveCloudComposerDrafts("account-a", new Set([EnvironmentId.make("environment-1")]), [
-        EnvironmentId.make("environment-1"),
-      ]),
-    ).rejects.toThrow();
-    expect(
-      appAtomRegistry.get(composerCloudDraftsAtom).signedOut["account-a"]?.drafts[
-        "environment-1:thread-1"
-      ],
-    ).toEqual(DRAFT);
-    expect(composerAttachmentCleanupMocks.remove).not.toHaveBeenCalled();
-    composerDraftFileMocks.setWriteError(null);
-    await archiveCloudComposerDrafts(null, new Set([EnvironmentId.make("environment-1")]), [
-      EnvironmentId.make("environment-1"),
-    ]);
-    expect(
-      decodePersistedComposerState(JSON.parse(composerDraftFileMocks.getDocument())).cloudDrafts
-        .signedOut["account-a"]?.drafts["environment-1:thread-1"],
-    ).toEqual(DRAFT);
+    expect(appAtomRegistry.get(composerCloudDraftsAtom).signedOut).toEqual({
+      "account-a": archive,
+    });
+    expect(getComposerDraftSnapshot("environment-1:thread-1")).toEqual({
+      text: "",
+      attachments: [],
+    });
   });
 
   it.each(["file", "image"] as const)(

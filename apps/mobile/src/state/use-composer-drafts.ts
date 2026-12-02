@@ -1116,7 +1116,7 @@ export function ensureComposerDraftsLoaded(): void {
   if (loadPromise !== null) {
     return;
   }
-  const loading = loadPersistedComposerState().then((persisted) => {
+  const loading = loadPersistedComposerState().then(async (persisted) => {
     appAtomRegistry.set(composerCloudDraftsAtom, persisted.cloudDrafts);
     if (Object.keys(persisted.drafts).length > 0) {
       const current = appAtomRegistry.get(composerDraftsAtom);
@@ -1143,6 +1143,9 @@ export function ensureComposerDraftsLoaded(): void {
         ),
       });
     }
+    await restoreSignedOutComposerDrafts(persisted.cloudDrafts.signedOut).catch((cause) =>
+      console.warn("[composer-drafts] failed to restore T3 Connect sign-out drafts", cause),
+    );
     appAtomRegistry.set(composerDraftsLoadedAtom, true);
   });
   loadPromise = loading;
@@ -1167,54 +1170,6 @@ export async function waitForComposerDraftsLoaded(): Promise<void> {
   if (loadPromise !== null) {
     await loadPromise;
   }
-}
-
-export async function getComposerCloudAccountId(): Promise<string | null> {
-  await waitForComposerDraftsLoaded();
-  return appAtomRegistry.get(composerCloudDraftsAtom).accountId;
-}
-
-export async function archiveCloudComposerDrafts(
-  accountId: string | null,
-  environmentIds: ReadonlySet<EnvironmentId>,
-  knownEnvironmentIds: Iterable<EnvironmentId>,
-): Promise<void> {
-  await waitForComposerDraftsLoaded();
-  if (!(await threadOutboxManager.load())) throw new Error("Could not preserve queued messages.");
-  await flushThreadOutbox();
-  const cloud = appAtomRegistry.get(composerCloudDraftsAtom);
-  const owner = accountId ?? cloud.accountId;
-  if (owner === null) return;
-  const queued = Object.values(
-    appAtomRegistry.get(threadOutboxManager.queuedMessagesByThreadKeyAtom),
-  ).flat();
-  const current = appAtomRegistry.get(composerDraftsAtom);
-  const remaining = { ...current };
-  const savedDrafts = { ...cloud.signedOut[owner]?.drafts };
-  for (const [key, draft] of Object.entries(current)) {
-    const environmentId = composerDraftEnvironmentId(key, knownEnvironmentIds, queued, draft);
-    if (environmentId !== null && environmentIds.has(environmentId)) {
-      savedDrafts[key] = draft;
-      delete remaining[key];
-    }
-  }
-  const savedMessages = new Map(
-    (cloud.signedOut[owner]?.queuedMessages ?? []).map((message) => [message.messageId, message]),
-  );
-  for (const message of queued) {
-    if (environmentIds.has(message.environmentId)) savedMessages.set(message.messageId, message);
-  }
-  appAtomRegistry.set(composerDraftsAtom, remaining);
-  appAtomRegistry.set(composerCloudDraftsAtom, {
-    // Retain the owner through removal so cold-start cleanup can retry before another account activates.
-    accountId: owner,
-    signedOut: {
-      ...cloud.signedOut,
-      [owner]: { drafts: savedDrafts, queuedMessages: [...savedMessages.values()] },
-    },
-  });
-  schedulePersistComposerState();
-  await flushComposerDrafts();
 }
 
 function sameDraftAttachmentIds(
@@ -1305,12 +1260,18 @@ export async function removeDeliveredCloudQueuedMessage(
   }
 }
 
-export async function restoreCloudComposerDrafts(accountId: string): Promise<void> {
-  await waitForComposerDraftsLoaded();
-  const cloud = appAtomRegistry.get(composerCloudDraftsAtom);
-  const saved = cloud.signedOut[accountId];
-  if (saved) {
-    if (!(await threadOutboxManager.load())) throw new Error("Could not restore queued messages.");
+/**
+ * T3 Connect sign-out archived drafts and queued messages per account. Connect is gone and
+ * environment ids survive re-pairing, so every archive goes back to live drafts and the outbox.
+ * The archive stays, pinning its attachments, until the outbox can take its messages.
+ */
+async function restoreSignedOutComposerDrafts(
+  signedOut: Record<string, SignedOutDrafts>,
+): Promise<void> {
+  const archives = Object.values(signedOut);
+  if (archives.length === 0) return;
+  if (!(await threadOutboxManager.load())) throw new Error("Could not restore queued messages.");
+  for (const saved of archives) {
     for (const message of saved.queuedMessages) {
       const alreadyQueued = Object.values(
         appAtomRegistry.get(threadOutboxManager.queuedMessagesByThreadKeyAtom),
@@ -1351,11 +1312,8 @@ export async function restoreCloudComposerDrafts(accountId: string): Promise<voi
       return restored;
     });
   }
-  const signedOut = { ...cloud.signedOut };
-  delete signedOut[accountId];
-  appAtomRegistry.set(composerCloudDraftsAtom, { accountId, signedOut });
+  appAtomRegistry.set(composerCloudDraftsAtom, { accountId: null, signedOut: {} });
   schedulePersistComposerState();
-  await flushComposerDrafts();
 }
 
 function updateComposerDrafts(

@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The fixture is a directory of files copied into a temporary T3 home.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -8,6 +9,8 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { ServerSettings } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -15,8 +18,11 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as PairingGrantStore from "../auth/PairingGrantStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as HostedConnectRetirement from "./HostedConnectRetirement.ts";
 
@@ -54,7 +60,10 @@ it.effect("a database from the last Connect build upgrades with its linked rows 
   );
 });
 
-const layerHome = ServerSecretStore.layer.pipe(
+const layerHome = Layer.mergeAll(SessionStore.layer, PairingGrantStore.layer).pipe(
+  Layer.provideMerge(SqlitePersistence.layerMemory),
+  Layer.provide(ServerEnvironment.layerIdentity),
+  Layer.provideMerge(ServerSecretStore.layer),
   Layer.provideMerge(
     ServerConfig.layerTest(process.cwd(), { prefix: "t3-connect-retirement-test-" }),
   ),
@@ -86,10 +95,10 @@ it.effect("drains hosted hooks for a day, then removes Connect leftovers once", 
     });
 
     assert.deepEqual(yield* start(), expected);
+    assert.isFalse(NodeFS.existsSync(ledger), "the fixture's client is long gone");
     yield* TestClock.adjust("24 hours");
     assert.deepEqual(yield* start(), expected);
     assert.isTrue(yield* has("cloud-relay-url"), "held deliveries still verify");
-    assert.isTrue(NodeFS.existsSync(ledger));
 
     yield* TestClock.adjust("1 hour");
     assert.deepEqual(yield* start(), expected);
@@ -104,7 +113,6 @@ it.effect("drains hosted hooks for a day, then removes Connect leftovers once", 
     }
     assert.isTrue(yield* has("cloud-link-ed25519-key-pair"));
     assert.isTrue(yield* has("peer-link-00fixture"));
-    assert.isFalse(NodeFS.existsSync(ledger));
     assert.equal(NodeFS.readFileSync(config.settingsPath, "utf8"), settings);
     assert.equal(
       decodeSettings(settings).externalNotifications.destinations[0]?.kind,
@@ -120,6 +128,27 @@ it.effect("drains hosted hooks for a day, then removes Connect leftovers once", 
   }).pipe(Effect.provide(layerHome)),
 );
 
+it.effect("revokes the retired T3 Connect's sessions and unused pairing links", () =>
+  Effect.gen(function* () {
+    const sessions = yield* SessionStore.SessionStore;
+    const pairingLinks = yield* PairingGrantStore.PairingGrantStore;
+    const phone = yield* sessions.issue({ subject: "one-time-token" });
+    const connect = yield* sessions.issue({ subject: "cloud-connect" });
+    const link = yield* pairingLinks.issueOneTimeToken({ subject: "one-time-token" });
+    yield* pairingLinks.issueOneTimeToken({ subject: "cloud-connect" });
+
+    yield* start();
+
+    const remaining = (yield* sessions.listActive()).map((session) => session.sessionId);
+    assert.include(remaining, phone.sessionId);
+    assert.notInclude(remaining, connect.sessionId);
+    assert.deepEqual(
+      (yield* pairingLinks.listActive()).map((active) => active.id),
+      [link.id],
+    );
+  }).pipe(Effect.provide(layerHome)),
+);
+
 it.effect("keeps Connect secrets when the retirement time is implausibly old", () =>
   Effect.gen(function* () {
     yield* copyFixtureHome;
@@ -132,4 +161,83 @@ it.effect("keeps Connect secrets when the retirement time is implausibly old", (
     assert.deepEqual(yield* start(), Option.some({ baseUrl: null, closedAt: 0 }));
     assert.isTrue(Option.isSome(yield* secrets.get("cloud-relay-url")));
   }).pipe(Effect.provide(layerHome)),
+);
+
+const hostPlatform = HostProcess.Platform.defaultValue();
+
+const isAlive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const spawnSleep = Effect.acquireRelease(
+  Effect.gen(function* () {
+    const child = NodeChildProcess.spawn("sleep", ["600"], { stdio: "ignore" });
+    const pid = child.pid;
+    if (pid === undefined) return yield* Effect.die("spawn failed");
+    const exited = yield* Deferred.make<void>();
+    child.once("exit", () => Deferred.doneUnsafe(exited, Effect.void));
+    return {
+      pid,
+      kill: Effect.sync(() => child.kill("SIGKILL")).pipe(Effect.andThen(Deferred.await(exited))),
+    };
+  }),
+  ({ kill }) => kill,
+);
+
+/** The identity the Connect build recorded: /proc start ticks on Linux, `ps` lstart on macOS. */
+const identity = (pid: number) => {
+  if (hostPlatform === "linux") {
+    const stat = NodeFS.readFileSync(`/proc/${pid}/stat`, "utf8");
+    const startTime = stat
+      .slice(stat.lastIndexOf(")") + 2)
+      .trim()
+      .split(/\s+/)[19]!;
+    return { pid, startTime, command: "sleep 600" };
+  }
+  const startTime = NodeChildProcess.execFileSync("ps", ["-p", String(pid), "-o", "lstart="], {
+    env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
+    encoding: "utf8",
+  }).trim();
+  return { pid, startTime, command: "sleep 600" };
+};
+
+it.live.skipIf(hostPlatform !== "linux" && hostPlatform !== "darwin")(
+  "stops tunnel clients a crashed Connect server left running, and only those",
+  () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const ledger = NodePath.join(config.stateDir, "relay-clients");
+      NodeFS.mkdirSync(ledger, { recursive: true });
+      const record = (client: ReturnType<typeof identity>, owner: ReturnType<typeof identity>) =>
+        NodeFS.writeFileSync(
+          NodePath.join(ledger, `${client.pid}.json`),
+          JSON.stringify({ version: 1, client, owner }),
+        );
+      const deadOwner = yield* spawnSleep;
+      const liveOwner = yield* spawnSleep;
+      const orphan = yield* spawnSleep;
+      const adopted = yield* spawnSleep;
+      const unrelated = yield* spawnSleep;
+      record(identity(orphan.pid), identity(deadOwner.pid));
+      record(identity(adopted.pid), identity(liveOwner.pid));
+      // The recorded client exited and its pid now belongs to another process.
+      record({ ...identity(unrelated.pid), startTime: "0" }, identity(deadOwner.pid));
+      yield* deadOwner.kill;
+
+      yield* start();
+      assert.isFalse(isAlive(orphan.pid));
+      assert.isTrue(isAlive(adopted.pid), "its server still runs");
+      assert.isTrue(isAlive(unrelated.pid), "a recycled pid is never signalled");
+      assert.deepEqual(NodeFS.readdirSync(ledger), [`${adopted.pid}.json`]);
+
+      yield* liveOwner.kill;
+      yield* start();
+      assert.isFalse(isAlive(adopted.pid));
+      assert.isFalse(NodeFS.existsSync(ledger));
+    }).pipe(Effect.scoped, Effect.provide(layerHome)),
 );
