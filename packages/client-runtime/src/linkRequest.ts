@@ -89,6 +89,8 @@ export interface LinkableMachine {
    * only over SSH or loopback, which name this client's device.
    */
   readonly urls: ReadonlyArray<string>;
+  /** The part of `urls` this client saved and connects to itself, never a relay. */
+  readonly savedUrls: ReadonlyArray<string>;
 }
 
 /** A loopback address names whichever machine opens it: the linking server, not this one. */
@@ -120,7 +122,7 @@ export function linkableMachines(input: {
       );
       const routes = connectionRoutes(environment.entry).flatMap((route) => {
         const url = route.target._tag === "RelayConnectionTarget" ? null : routeHttpBaseUrl(route);
-        return url === null ? [] : [url];
+        return url === null || isLoopbackUrl(url) ? [] : [url];
       });
       return {
         environmentId: environment.environmentId,
@@ -129,9 +131,27 @@ export function linkableMachines(input: {
         connected: environment.connection.phase === "connected",
         linked: linkedIds.has(environment.environmentId),
         urls: [...new Set([...reported, ...routes])].filter((url) => !isLoopbackUrl(url)),
+        savedUrls: [...new Set(routes)],
       };
     });
 }
+
+/**
+ * What a link to `machine` sends when the user picks no address. Only a route this client saved
+ * is approved: a reported address can lead to another host on the linking server's network,
+ * which would get the pairing code. The rest go as alternates, which the server leaves
+ * unapproved. Undefined when there is no saved route, so the user picks one in the link dialog.
+ */
+export const savedLinkAddresses = (machine: Pick<LinkableMachine, "urls" | "savedUrls">) => {
+  const [url] = machine.savedUrls;
+  if (url === undefined) return undefined;
+  const alternateUrls = machine.urls.filter((other) => other !== url);
+  return {
+    url,
+    ...(alternateUrls.length > 0 ? { alternateUrls } : {}),
+    addressConfirmed: true as const,
+  };
+};
 
 const words = (text: string) =>
   ` ${text

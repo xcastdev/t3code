@@ -6,7 +6,11 @@ import {
   type HandoffRequestItem,
   handoffRequestTarget,
 } from "@t3tools/client-runtime/handoff-request";
-import { linkRequestFailureMessage } from "@t3tools/client-runtime/link-request";
+import { linkBatchFailureLabel } from "@t3tools/client-runtime/link-batch";
+import {
+  linkRequestFailureMessage,
+  savedLinkAddresses,
+} from "@t3tools/client-runtime/link-request";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -148,21 +152,19 @@ function PendingHandoffRequest(props: {
 
   /** Links the thread's environment to `machine`; resolves to what went wrong, or null. */
   const linkTo = async (machine: (typeof linkable)[number]): Promise<unknown> => {
-    const [url, ...alternateUrls] = machine.urls;
-    if (url === undefined) return "interrupted";
+    if (machine.urls.length === 0) return "interrupted";
+    const addresses = savedLinkAddresses(machine);
+    if (addresses === undefined) return "address_unconfirmed";
     const code = await mintPairingCodeOn(machine.environmentId, access);
     if (Result.isFailure(code)) return code.failure;
     const linked = await link({
       environmentId: props.environmentId,
       input: {
-        url,
-        ...(alternateUrls.length === 0 ? {} : { alternateUrls }),
+        ...addresses,
         pairingCode: code.success,
         access,
         expectedEnvironmentId: machine.environmentId,
         expectedLabel: machine.label,
-        // The address comes from this client's own catalog; alternates stay unapproved.
-        addressConfirmed: true,
       },
     });
     if (linked._tag !== "Failure") return null;
@@ -179,7 +181,8 @@ function PendingHandoffRequest(props: {
     inFlight.current = false;
     setSubmitting(false);
     if (failure !== null) {
-      if (failure !== "interrupted") setError(linkRequestFailureMessage(failure, m));
+      if (failure === "address_unconfirmed") setError(linkBatchFailureLabel(failure, m));
+      else if (failure !== "interrupted") setError(linkRequestFailureMessage(failure, m));
       return;
     }
     targets.refresh();

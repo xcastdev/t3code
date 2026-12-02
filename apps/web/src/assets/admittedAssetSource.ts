@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
 import { Atom } from "effect/reactivity";
+import { msg } from "gt-react";
 
 import { readVerifiedPreviewAsset, verifyPreviewIssuer } from "~/browser/readVerifiedPreviewAsset";
 import {
@@ -14,6 +15,7 @@ import {
   environmentRelayAdmissionRequired,
   requiresDesktopRelayTransport,
 } from "~/connection/environmentTransport";
+import { m } from "~/i18n/messages";
 import { createDesktopRelayMediaLease } from "~/lib/desktopRelayTransport";
 
 import { openLocalMediaLease } from "./hostedMedia/localMediaLease";
@@ -86,7 +88,7 @@ export async function createAdmittedMediaSource(
   signal.throwIfAborted();
   if (requiresDesktopRelayTransport(issuedUrl)) {
     const lifetime = expiresAt - Date.now();
-    if (lifetime <= 0) throw new Error("The signed media URL expired.");
+    if (lifetime <= 0) throw new Error(m(msg("The signed media URL expired.")));
     const leaseSignal = AbortSignal.any([
       signal,
       AbortSignal.timeout(Math.min(lifetime, 60 * 60_000)),
@@ -100,16 +102,18 @@ export async function createAdmittedMediaSource(
     leaseSignal.addEventListener("abort", () => lease.dispose(), { once: true });
     return lease.url + issuer.hash;
   }
-  if (!hostedAdmissionRequired(issuedUrl)) throw new Error("The hosted media issuer changed.");
+  if (!hostedAdmissionRequired(issuedUrl))
+    throw new Error(m(msg("The hosted media issuer changed.")));
   const admission = assertHostedRelayAdmission({ environmentId, httpsOrigin: issuer.origin });
-  if (!admission) throw new Error("The hosted media issuer changed.");
+  if (!admission) throw new Error(m(msg("The hosted media issuer changed.")));
   const local = await openLocalMediaLease(
     destination,
     expiresAt,
     async (method, range, requestSignal) => {
       await verifyPreviewIssuer(environmentId, issuedUrl);
       requestSignal.throwIfAborted();
-      if (!hostedAdmissionRequired(issuedUrl)) throw new Error("The hosted media issuer changed.");
+      if (!hostedAdmissionRequired(issuedUrl))
+        throw new Error(m(msg("The hosted media issuer changed.")));
       return fetchHostedRelayResource(issuedUrl, {
         method,
         signal: requestSignal,

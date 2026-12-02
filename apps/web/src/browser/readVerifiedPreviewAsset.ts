@@ -62,24 +62,47 @@ export async function prepareVerifiedPreviewSource(
   return readVerifiedPreviewBytes(issuedUrl, signal);
 }
 
+export interface VerifiedReadLimit {
+  readonly maxBytes: number;
+  readonly tooLarge: string;
+}
+
 export async function readVerifiedPreviewAsset(
   environmentId: EnvironmentId,
   issuedUrl: string,
   signal?: AbortSignal,
+  limit?: VerifiedReadLimit,
 ): Promise<Blob> {
   await verifyPreviewIssuer(environmentId, issuedUrl);
-  return readVerifiedPreviewBytes(issuedUrl, signal);
+  return readVerifiedPreviewBytes(issuedUrl, signal, limit);
 }
 
-async function readVerifiedPreviewBytes(issuedUrl: string, signal?: AbortSignal): Promise<Blob> {
+async function readVerifiedPreviewBytes(
+  issuedUrl: string,
+  signal?: AbortSignal,
+  limit?: VerifiedReadLimit,
+): Promise<Blob> {
   const desktop = typeof window === "undefined" ? undefined : window.desktopBridge;
+  const maxBytes = limit?.maxBytes ?? MAX_PREVIEW_BYTES;
+  const tooLarge = () => new Error(limit?.tooLarge ?? m(msg("The file is too large to preview.")));
   signal?.throwIfAborted();
   if (desktop !== undefined && !requiresDesktopRelayTransport(issuedUrl)) {
-    const result = await desktop.readMedia(issuedUrl).catch(() => null);
+    const read = desktop.readMedia(issuedUrl).catch(() => null);
+    // The IPC read takes no signal, so a stalled read is abandoned rather than awaited.
+    const result = await (signal
+      ? Promise.race([
+          read,
+          new Promise<never>((_, reject) =>
+            signal.addEventListener("abort", () => reject(signal.reason), { once: true }),
+          ),
+        ])
+      : read);
     signal?.throwIfAborted();
     if (result?.status === 200) {
+      if (result.data.byteLength > maxBytes) throw tooLarge();
       return new Blob([new Uint8Array(result.data)], { type: result.mimeType });
     }
+    if (result?.status === 413) throw tooLarge();
     throw new Error(m(msg("Unable to read the file from the verified environment.")));
   }
   const response = await fetchEnvironmentResource(issuedUrl, {
@@ -91,13 +114,17 @@ async function readVerifiedPreviewBytes(issuedUrl: string, signal?: AbortSignal)
   }).catch(() => {
     throw new Error(m(msg("Unable to read the file from the verified environment.")));
   });
-  if (
-    response.status !== 200 ||
-    response.body === null ||
-    Number(response.headers.get("content-length")) > MAX_PREVIEW_BYTES
-  ) {
+  if (response.status !== 200 || response.body === null) {
     await response.body?.cancel();
-    throw new Error(m(msg("The file is unavailable or too large to preview.")));
+    throw new Error(
+      limit
+        ? m(msg("Unable to read the file from the verified environment."))
+        : m(msg("The file is unavailable or too large to preview.")),
+    );
+  }
+  if (Number(response.headers.get("content-length")) > maxBytes) {
+    await response.body.cancel();
+    throw tooLarge();
   }
   const reader = response.body.getReader();
   const chunks: Uint8Array<ArrayBuffer>[] = [];
@@ -107,7 +134,7 @@ async function readVerifiedPreviewBytes(issuedUrl: string, signal?: AbortSignal)
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_PREVIEW_BYTES) throw new Error(m(msg("The file is too large to preview.")));
+      if (size > maxBytes) throw tooLarge();
       chunks.push(value);
     }
   } finally {

@@ -17,7 +17,9 @@ const machine = (name: string, overrides: Partial<LinkableMachine> = {}): Linkab
   machine: "server",
   connected: true,
   linked: false,
-  urls: [`https://${name}.example.ts.net`, `http://100.64.0.1:3773`],
+  // The address it reports comes first; only the route this client saved is approved.
+  urls: [`http://192.168.1.20:3773`, `https://${name}.example.ts.net`],
+  savedUrls: [`https://${name}.example.ts.net`],
   ...overrides,
 });
 const id = (name: string) => EnvironmentId.make(`environment-${name}`);
@@ -65,7 +67,12 @@ describe("linkBatchCandidates", () => {
 
 describe("runLinkBatch", () => {
   it("links each machine with its own code, reports each failure, and retries only those", async () => {
-    const machines = ["a", "b", "c", "d", "e"].map((name) => machine(name));
+    const machines = [
+      ...["a", "b", "c", "d", "e"].map((name) => machine(name)),
+      // Only reported addresses: none is approved, so no code is minted or sent.
+      machine("f", { urls: ["http://192.168.1.20:3773"], savedUrls: [] }),
+    ];
+    const minted: Array<string> = [];
     const linked: Array<unknown> = [];
     const failures: Record<string, unknown> = {
       b: new PeerLinkError({
@@ -83,10 +90,12 @@ describe("runLinkBatch", () => {
     const outcomes = await runLinkBatch({
       machines,
       access: "auto",
-      mint: async (environmentId) =>
-        environmentId === id("e")
+      mint: async (environmentId) => {
+        minted.push(environmentId);
+        return environmentId === id("e")
           ? Result.fail(new Error("no session"))
-          : Result.succeed(`code-for-${environmentId}`),
+          : Result.succeed(`code-for-${environmentId}`);
+      },
       link: async (input) => {
         linked.push(input);
         const failure = failures[input.expectedLabel ?? ""];
@@ -98,7 +107,7 @@ describe("runLinkBatch", () => {
 
     expect(linked[0]).toEqual({
       url: "https://a.example.ts.net",
-      alternateUrls: ["http://100.64.0.1:3773"],
+      alternateUrls: ["http://192.168.1.20:3773"],
       expectedEnvironmentId: id("a"),
       expectedLabel: "a",
       addressConfirmed: true,
@@ -107,6 +116,7 @@ describe("runLinkBatch", () => {
     });
     // A machine with no code is never linked.
     expect(linked.length).toBe(4);
+    expect(minted).not.toContain(id("f"));
     expect(Object.fromEntries(outcomes)).toEqual({
       [id("a")]: { kind: "linked" },
       [id("b")]: {
@@ -121,12 +131,12 @@ describe("runLinkBatch", () => {
         detail: "d answered as another environment, Impostor.",
       },
       [id("e")]: { kind: "failed", failure: "no_code", detail: null },
+      [id("f")]: { kind: "failed", failure: "address_unconfirmed", detail: null },
     });
     expect(seen.toSorted()).toEqual(machines.map((entry) => entry.environmentId));
-    expect(linkBatchSummary(outcomes)).toEqual({
-      linked: 1,
-      failed: [id("b"), id("c"), id("d"), id("e")],
-    });
+    const summary = linkBatchSummary(outcomes);
+    expect(summary.linked).toBe(1);
+    expect(summary.failed.toSorted()).toEqual([id("b"), id("c"), id("d"), id("e"), id("f")]);
   });
 
   it("never shows a failure that may carry the request and its pairing code", async () => {
@@ -291,7 +301,7 @@ describe("runLinkBatch link back", () => {
       id("a"),
       {
         url: "https://source.example.ts.net",
-        alternateUrls: ["http://100.64.0.1:3773"],
+        alternateUrls: ["http://192.168.1.20:3773"],
         expectedEnvironmentId: id("source"),
         expectedLabel: "source",
         addressConfirmed: true,

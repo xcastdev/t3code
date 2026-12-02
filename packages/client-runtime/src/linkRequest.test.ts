@@ -16,6 +16,7 @@ import {
   linkRequestTarget,
   linkRequestTargetName,
   rankMachinesByHint,
+  savedLinkAddresses,
 } from "./linkRequest.ts";
 
 const item = {
@@ -172,13 +173,16 @@ describe("linkableMachines", () => {
       reported: ["https://vps.ts.net", "http://localhost:3773"],
     });
     const mini = presentation("environment-mini", "Mini", { connected: false });
-    expect(
-      linkableMachines({
-        environments: [here, vps, mini],
-        threadEnvironmentId: here.environmentId,
-        links: [{ environmentId: mini.environmentId, status: "unreachable" }],
-      }),
-    ).toEqual([
+    // Reached only through the relay: what it reports is no route of this client's.
+    const relayed = presentation("environment-relayed", "Relayed", {
+      reported: ["http://192.168.1.20:3773"],
+    });
+    const listed = linkableMachines({
+      environments: [here, vps, mini, relayed],
+      threadEnvironmentId: here.environmentId,
+      links: [{ environmentId: mini.environmentId, status: "unreachable" }],
+    });
+    expect(listed).toEqual([
       {
         environmentId: vps.environmentId,
         label: "VPS",
@@ -186,6 +190,7 @@ describe("linkableMachines", () => {
         connected: true,
         linked: false,
         urls: ["https://vps.ts.net", "https://vps.example.com"],
+        savedUrls: ["https://vps.example.com", "https://vps.ts.net"],
       },
       {
         environmentId: mini.environmentId,
@@ -194,7 +199,27 @@ describe("linkableMachines", () => {
         connected: false,
         linked: true,
         urls: [],
+        savedUrls: [],
       },
+      {
+        environmentId: relayed.environmentId,
+        label: "Relayed",
+        machine: "laptop",
+        connected: true,
+        linked: false,
+        urls: ["http://192.168.1.20:3773"],
+        savedUrls: [],
+      },
+    ]);
+    // Only a saved route is approved without asking; another host could answer at a reported one.
+    expect(listed.map(savedLinkAddresses)).toEqual([
+      {
+        url: "https://vps.example.com",
+        alternateUrls: ["https://vps.ts.net"],
+        addressConfirmed: true,
+      },
+      undefined,
+      undefined,
     ]);
   });
 
@@ -273,6 +298,7 @@ describe("rankMachinesByHint", () => {
           connected: true,
           linked: false,
           urls: [],
+          savedUrls: [],
         }) as const,
     );
     expect(linkRequestInitialMachine({ hint: "vps" }, listed)).toBe("environment-vps");
@@ -301,6 +327,7 @@ describe("linkRequestTarget", () => {
     connected: true,
     linked: false,
     urls: ["http://10.0.0.2:3773", "https://box.t3connect.example/"],
+    savedUrls: ["https://box.t3connect.example/"],
   } as const;
 
   it("takes a machine from an address the agent gave only where this app already reaches it", () => {

@@ -10,7 +10,7 @@ import * as Result from "effect/Result";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
-import type { LinkableMachine } from "./linkRequest.ts";
+import { type LinkableMachine, savedLinkAddresses } from "./linkRequest.ts";
 
 /** Pairings a batch opens at once, so a fleet is not signed in to all at the same moment. */
 const LINK_BATCH_CONCURRENCY = 4;
@@ -176,7 +176,8 @@ export const linkBackBlockLabel = (
   }
 };
 
-export type LinkBatchFailure = PeerLinkFailureKind | "no_code";
+/** `address_unconfirmed`: no saved address to approve, so the user picks one in the link dialog. */
+export type LinkBatchFailure = PeerLinkFailureKind | "no_code" | "address_unconfirmed";
 
 export type LinkAttemptOutcome =
   | { readonly kind: "linked" }
@@ -200,6 +201,8 @@ export const linkBatchFailureLabel = (
       return resolve(msg("Another environment answered"));
     case "no_code":
       return resolve(msg("Could not get a pairing code there"));
+    case "address_unconfirmed":
+      return resolve(msg("Link it on its own to choose its address"));
     case "other":
       return resolve(msg("Could not link"));
   }
@@ -225,7 +228,7 @@ const linkFailure = (failure: unknown): LinkAttemptOutcome & { readonly kind: "f
   return { kind: "failed", failure: "other", detail: null };
 };
 
-type BatchMachine = Pick<LinkableMachine, "environmentId" | "label" | "urls">;
+type BatchMachine = Pick<LinkableMachine, "environmentId" | "label" | "urls" | "savedUrls">;
 
 type MintPairingCode = (
   environmentId: EnvironmentId,
@@ -243,19 +246,19 @@ export async function linkWithMintedCode(input: {
   readonly link: (input: PeerLinkCreateInput) => Promise<Result.Result<unknown, unknown>>;
 }): Promise<LinkAttemptOutcome> {
   const { machine } = input;
-  // The primary address comes from this client's own catalog, so it counts as approved.
-  // The server keeps alternates for explicit approval later.
-  const [url, ...alternateUrls] = machine.urls;
-  if (url === undefined) return { kind: "failed", failure: "unreachable", detail: null };
+  if (machine.urls.length === 0) return { kind: "failed", failure: "unreachable", detail: null };
+  // The server refuses an unapproved address, so no code is minted for one.
+  const addresses = savedLinkAddresses(machine);
+  if (addresses === undefined) {
+    return { kind: "failed", failure: "address_unconfirmed", detail: null };
+  }
   try {
     const minted = await input.mint(machine.environmentId, input.access);
     if (Result.isFailure(minted)) return { kind: "failed", failure: "no_code", detail: null };
     const linked = await input.link({
-      url,
-      ...(alternateUrls.length > 0 ? { alternateUrls } : {}),
+      ...addresses,
       expectedEnvironmentId: machine.environmentId,
       expectedLabel: machine.label,
-      addressConfirmed: true,
       pairingCode: minted.success,
       access: input.access,
     });

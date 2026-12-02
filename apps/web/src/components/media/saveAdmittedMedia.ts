@@ -58,7 +58,8 @@ export async function saveAdmittedMedia(
   cancel: AbortSignal,
 ): Promise<PreparedMediaDownload | undefined> {
   cancel.throwIfAborted();
-  if (window.top !== window) throw new Error("Open T3 Code in its own tab to save this video.");
+  if (window.top !== window)
+    throw new Error(m(msg("Open T3 Code in its own tab to save this video.")));
   const url = await verifyPreviewIssuer(environmentId, issuedUrl);
   cancel.throwIfAborted();
   url.hash = "";
@@ -78,7 +79,8 @@ export async function saveAdmittedMedia(
       throw new Error(m(msg("The verified download connection is unavailable.")));
     }
   };
-  if (savingInTab) throw new Error("Finish the current video download before starting another.");
+  if (savingInTab)
+    throw new Error(m(msg("Finish the current video download before starting another.")));
 
   const lifetime = new AbortController();
   const activity = AbortSignal.any([cancel, admission, lifetime.signal]);
@@ -98,10 +100,14 @@ export async function saveAdmittedMedia(
         ? OPFS_MAX_DOWNLOAD_BYTES
         : MAX_BUFFER_BYTES;
     const tooLarge = destination
-      ? "This file exceeds the download size limit."
+      ? m(msg("This file exceeds the download size limit."))
       : storedDownload
-        ? "This browser can prepare downloads up to 4 GiB."
-        : "This browser can save up to 256 MiB without a file picker or temporary download storage.";
+        ? m(msg("This browser can prepare downloads up to 4 GiB."))
+        : m(
+            msg(
+              "This browser can save up to 256 MiB without a file picker or temporary download storage.",
+            ),
+          );
     const download = await openRelayMediaDownload(
       (headers, signal) => {
         assertCurrentAdmission();
@@ -162,7 +168,7 @@ export async function saveAdmittedMedia(
         // A native write can still hold the file lock after cancellation.
         void temporary?.remove();
         if (error instanceof DOMException && error.name === "QuotaExceededError") {
-          throw new Error("There is not enough browser storage to prepare this download.", {
+          throw new Error(m(msg("There is not enough browser storage to prepare this download.")), {
             cause: error,
           });
         }
