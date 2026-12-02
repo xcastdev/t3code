@@ -53,11 +53,20 @@ interface PublisherLease {
 }
 
 const guestSegments = /^(?:\/[\w.~-]+)+$/u;
-const rootFile = /^\/[\w-]+(?:\.[\w-]+)+$/u;
+// The icons and manifest the page's <head> links. Other root files stay behind a relay grant.
+const guestRootFiles = new Set([
+  "/favicon.ico",
+  "/favicon-16x16.png",
+  "/favicon-32x32.png",
+  "/apple-touch-icon.png",
+  "/icon-192x192.png",
+  "/icon-512x512.png",
+  "/manifest.webmanifest",
+]);
 
 /**
- * What a guest link's page needs without a relay grant: the page, the web app's static files, and
- * the guest routes, which check the guest's own credential.
+ * What a guest link's page needs without a relay grant: the page, the web app's bundle (not its
+ * source maps), its icons, and the guest routes, which check the guest's own credential.
  */
 export function isGuestLinkRequest(method: string | undefined, target: string | undefined) {
   const path = target?.split("?", 1)[0] ?? "";
@@ -69,7 +78,10 @@ export function isGuestLinkRequest(method: string | undefined, target: string | 
   }
   return (
     (method === "GET" || method === "HEAD") &&
-    (path === GUEST_PAGE_PATH || path.startsWith("/assets/") || rootFile.test(path))
+    (path === GUEST_PAGE_PATH ||
+      guestRootFiles.has(path) ||
+      // macOS file names ignore case and Windows drops trailing dots, so `x.js.MAP.` is a map too.
+      (path.startsWith("/assets/") && !/\.map\.*$/iu.test(path)))
   );
 }
 
@@ -109,6 +121,7 @@ const runExchange = Effect.fnUntraced(function* (
   edge: Edge,
   signal: AbortSignal,
   exchange: RelayForwardingExchange,
+  guest: boolean,
 ) {
   // RelayForwarding.forward owns the span for the entire exchange.
   yield* Effect.callback<void>((resume) => {
@@ -138,7 +151,8 @@ const runExchange = Effect.fnUntraced(function* (
       edge.upgrade(request, exchange.socket, exchange.head, exchange.hosted);
     } else {
       downstream.once("finish", finish);
-      if (exchange.kind === "checkContinue")
+      if (guest) edge.guestRequest(request, exchange.response, exchange.kind === "checkContinue");
+      else if (exchange.kind === "checkContinue")
         edge.checkContinue(request, exchange.response, exchange.hosted);
       else edge.request(request, exchange.response, exchange.hosted);
     }
@@ -293,6 +307,7 @@ const make = Effect.fn("RelayForwarding.make")(function* (
     authorize: Effect.Effect<AbortSignal, RuntimeError, Scope.Scope>,
     environmentId: EnvironmentId,
     exchange: RelayForwardingExchange,
+    guest = false,
   ) {
     const downstream = exchange.kind === "upgrade" ? exchange.socket : exchange.response;
     const attempt = Effect.gen(function* () {
@@ -314,7 +329,7 @@ const make = Effect.fn("RelayForwarding.make")(function* (
         publisher.signal,
         ...(exchange.signal ? [exchange.signal] : []),
       ]);
-      yield* runExchange(publisher.edge, signal, exchange);
+      yield* runExchange(publisher.edge, signal, exchange, guest);
     });
     const run = Effect.gen(function* () {
       if (exchange.signal === undefined) return yield* attempt;
@@ -361,7 +376,7 @@ const make = Effect.fn("RelayForwarding.make")(function* (
     ) {
       return yield* new RelayAccessDeniedError();
     }
-    yield* forwardWith(runtime.authorizeGuest(environmentId), environmentId, exchange);
+    yield* forwardWith(runtime.authorizeGuest(environmentId), environmentId, exchange, true);
   });
 
   const deliverHook = Effect.fn("RelayForwarding.deliverHook")(function* (

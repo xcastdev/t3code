@@ -17,6 +17,9 @@ import { RelayStore } from "./RelayStore.ts";
 
 const deviceA = SelfHostedRelayDeviceId.make("device-a");
 const deviceB = SelfHostedRelayDeviceId.make("device-b");
+const extraDevices = ["device-c", "device-d", "device-e"].map((id) =>
+  SelfHostedRelayDeviceId.make(id),
+);
 const hour = 60 * 60 * 1_000;
 const day = 24 * hour;
 
@@ -73,7 +76,12 @@ it.effect("stores a device's reports once and limits new reports per device and 
         credential: string,
         deviceId: typeof deviceA,
         batch: SelfHostedRelayCrashReport[],
-      ) => crashReports.ingest(credential, { version: 1, deviceId, reports: batch });
+      ) =>
+        crashReports.ingest(
+          credential,
+          deviceId,
+          Effect.succeed({ version: 1 as const, deviceId, reports: batch }),
+        );
 
       const first = reports(10);
       assert.deepEqual(yield* ingest(phoneA, deviceA, first), { version: 1, accepted: 10 });
@@ -111,34 +119,57 @@ it.effect("stores a device's reports once and limits new reports per device and 
   }),
 );
 
-it.effect("prunes reports to thirty days and two hundred rows on write", () =>
+it.effect("prunes reports to thirty days, fifty per device and two hundred in all on write", () =>
   Effect.gen(function* () {
     yield* Effect.gen(function* () {
       const relay = yield* RelayRuntime.RelayRuntime;
       const crashReports = yield* RelayCrashReports.RelayCrashReports;
       const { sql } = yield* RelayStore;
       const owner = yield* relay.bootstrapOwner();
-      const phone = yield* pairDevice(owner.credential, deviceA);
-      const ingest = (count: number) =>
-        crashReports.ingest(phone, { version: 1, deviceId: deviceA, reports: reports(count) });
-      const stored = sql<{ total: number; oldest: number }>`
-        SELECT count(*) AS total, min(received_at) AS oldest FROM relay_crash_reports`.pipe(
-        Effect.map(([row]) => row),
-      );
+      const phones = new Map<SelfHostedRelayDeviceId, string>();
+      for (const deviceId of [deviceA, deviceB, ...extraDevices]) {
+        phones.set(deviceId, yield* pairDevice(owner.credential, deviceId));
+      }
+      const ingest = (deviceId: SelfHostedRelayDeviceId, count: number) =>
+        crashReports.ingest(
+          phones.get(deviceId)!,
+          deviceId,
+          Effect.succeed({
+            version: 1,
+            deviceId,
+            reports: reports(count),
+          }),
+        );
+      const stored = (deviceId?: SelfHostedRelayDeviceId) =>
+        sql<{ total: number; oldest: number }>`
+          SELECT count(*) AS total, min(received_at) AS oldest FROM relay_crash_reports
+          WHERE ${deviceId === undefined ? sql`1 = 1` : sql`device_id = ${deviceId}`}`.pipe(
+          Effect.map(([row]) => row),
+        );
 
-      yield* ingest(5);
+      yield* ingest(deviceA, 5);
       yield* TestClock.adjust(31 * day);
-      yield* ingest(1);
-      assert.deepEqual(yield* stored, { total: 1, oldest: 31 * day });
+      yield* ingest(deviceA, 1);
+      assert.deepEqual(yield* stored(), { total: 1, oldest: 31 * day });
 
+      yield* ingest(deviceB, 10);
       for (let batch = 0; batch < 21; batch += 1) {
         yield* TestClock.adjust(hour);
-        yield* ingest(10);
+        yield* ingest(deviceA, 10);
       }
-      const after = yield* stored;
-      assert.equal(after?.total, 200);
-      // The oldest rows went first.
-      assert.equal(after?.oldest, 31 * day + 2 * hour);
+      // A busy device drops its own oldest reports, never another device's.
+      assert.deepEqual(yield* stored(deviceA), { total: 50, oldest: 31 * day + 17 * hour });
+      assert.deepEqual(yield* stored(deviceB), { total: 10, oldest: 31 * day });
+
+      for (const deviceId of extraDevices) {
+        for (let batch = 0; batch < 5; batch += 1) {
+          yield* TestClock.adjust(hour);
+          yield* ingest(deviceId, 10);
+        }
+      }
+      // Past the overall cap the oldest reports go first, whichever device sent them.
+      assert.equal((yield* stored())?.total, 200);
+      assert.equal((yield* stored(deviceB))?.total, 0);
     }).pipe(Effect.provide(yield* layer));
   }),
 );

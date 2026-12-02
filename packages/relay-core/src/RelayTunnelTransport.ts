@@ -55,6 +55,9 @@ const WEBSOCKET_BYTES = 256 * 1024 * 1024;
 const HTTP_MS = 120_000;
 const WEBSOCKET_IDLE_MS = 300_000;
 const WEBSOCKET_MS = 3_600_000;
+/** Guest streams send a heartbeat every 20 s, so a quiet guest exchange is a stalled one. */
+const GUEST_IDLE_MS = 30_000;
+const GUEST_BODY_MS = 60_000;
 
 type TlsCredentials = Required<Pick<NodeTls.SecureContextOptions, "ca" | "cert" | "key">>;
 type Admission = "active" | "retired" | "unknown";
@@ -358,6 +361,17 @@ export function makeStaticRelayEdge(options: {
   const connections = new Set<NodeStream.Duplex>();
   const dispatched = new Set<NodeTls.TLSSocket>();
   const pending = new Set<() => void>();
+  // Credential-less guest exchanges share at most a quarter of the slots, so they cannot starve
+  // granted traffic.
+  const guestLimit = Math.floor(maxStreams / 4);
+  const guests = new Set<NodeHttp.ServerResponse>();
+  const admitGuest = (outgoing: NodeHttp.ServerResponse) => {
+    if (guests.has(outgoing)) return true;
+    if (guests.size >= guestLimit) return false;
+    guests.add(outgoing);
+    outgoing.once("close", () => guests.delete(outgoing));
+    return true;
+  };
   const ready = Promise.withResolvers<void>();
   let revoked = false;
 
@@ -524,6 +538,7 @@ export function makeStaticRelayEdge(options: {
     outgoing: NodeHttp.ServerResponse,
     expectsContinue: boolean,
     hosted?: RelayHostedForwardingPolicy,
+    guest = false,
   ) => {
     if (outgoing.destroyed || incoming.socket.destroyed || outgoing.writableEnded) return;
     const reject = (status: number) => sendStatus(outgoing, status, hosted);
@@ -565,6 +580,7 @@ export function makeStaticRelayEdge(options: {
     if (Number(incoming.headers["content-length"] ?? 0) > requestLimit) {
       return reject(413);
     }
+    if (guest && !admitGuest(outgoing)) return reject(503);
     const socket = take();
     if (socket === undefined) {
       if (dispatched.size + pending.size >= maxStreams) {
@@ -577,7 +593,7 @@ export function makeStaticRelayEdge(options: {
       };
       const resume = () => {
         cancel();
-        forwardHttp(incoming, outgoing, expectsContinue, hosted);
+        forwardHttp(incoming, outgoing, expectsContinue, hosted, guest);
       };
       const deadline = NodeTimers.setTimeout(() => {
         cancel();
@@ -612,6 +628,16 @@ export function makeStaticRelayEdge(options: {
       upstream.destroy();
       socket.destroy();
     };
+    if (guest) {
+      const stalled = (status: number) => () => {
+        reject(status);
+        closeUpstream();
+      };
+      socket.setTimeout(GUEST_IDLE_MS, stalled(504));
+      const bodyDeadline = expire(GUEST_BODY_MS, stalled(408), socket);
+      if (incoming.readableEnded) bodyDeadline();
+      else incoming.once("end", bodyDeadline);
+    }
     outgoing.once("close", closeUpstream);
     incoming.once("error", closeUpstream);
     let reply: NodeHttp.IncomingMessage | undefined;
@@ -784,12 +810,19 @@ export function makeStaticRelayEdge(options: {
     outgoing: NodeHttp.ServerResponse,
     hosted?: RelayHostedForwardingPolicy,
   ) => forwardHttp(incoming, outgoing, true, hosted);
+  /** A credential-less guest-link exchange: its own small slot share and short stall deadlines. */
+  const guestRequest = (
+    incoming: NodeHttp.IncomingMessage,
+    outgoing: NodeHttp.ServerResponse,
+    expectsContinue: boolean,
+  ) => forwardHttp(incoming, outgoing, expectsContinue, undefined, true);
 
   return {
     tunnelServer,
     deliverHook,
     request,
     checkContinue,
+    guestRequest,
     upgrade,
     ready: ready.promise,
     revoke: () => {

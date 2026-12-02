@@ -3,7 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeEvents from "node:events";
 import * as NodeHttp from "node:http";
 import * as NodeHttps from "node:https";
-import type * as NodeNet from "node:net";
+import * as NodeNet from "node:net";
 import type * as NodeStream from "node:stream";
 import * as NodeTls from "node:tls";
 import { ORCHESTRATION_PROTOCOL_HEADER } from "@t3tools/contracts";
@@ -48,7 +48,23 @@ import {
   SelfHostedRelayConfigError,
   type SelfHostedRelayForwardingConfig,
   type SelfHostedRelayListen,
+  trustedProxyList,
 } from "./SelfHostedRelayForwardingConfig.ts";
+
+/**
+ * Concurrent credential-less exchanges one client address may hold on the direct TLS listener:
+ * a browser's six connections plus the guest event stream. Behind a proxy every peer is the proxy,
+ * so per-client limits belong there.
+ */
+const GUEST_EXCHANGES_PER_PEER = 8;
+
+function isTrustedPeer(proxies: NodeNet.BlockList, address: string | undefined): boolean {
+  if (address === undefined) return false;
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/iu.exec(address)?.[1];
+  if (mapped !== undefined) return proxies.check(mapped, "ipv4");
+  const family = NodeNet.isIP(address);
+  return family !== 0 && proxies.check(address, family === 4 ? "ipv4" : "ipv6");
+}
 
 export const http1Options = {
   ALPNProtocols: ["http/1.1"],
@@ -539,6 +555,13 @@ export const start = Effect.fn("SelfHostedRelayIngress.start")(function* (
     },
     catch: () => new SelfHostedRelayConfigError(),
   });
+  if ("trustedProxies" in config && config.trustedProxies !== undefined) {
+    const proxies = trustedProxyList(config.trustedProxies);
+    server.on("connection", (socket: NodeNet.Socket) => {
+      if (!isTrustedPeer(proxies, socket.remoteAddress)) socket.destroy();
+    });
+  }
+  const guestsByPeer = new Map<string, number>();
   const begin = oneExchange();
   const runBrowserRequest = (
     response: NodeHttp.ServerResponse,
@@ -796,6 +819,19 @@ export const start = Effect.fn("SelfHostedRelayIngress.start")(function* (
     const credential = guest ? undefined : (handle ?? bearerHeader(request, "proxy-authorization"));
     if (typeof credential === "number") return reject(credential);
     const audience = hosted === undefined ? alias : { ...alias, clientOrigin: hosted.clientOrigin };
+    const peer =
+      credential === undefined && !behindProxy ? request.socket.remoteAddress : undefined;
+    if (peer !== undefined) {
+      const held = guestsByPeer.get(peer) ?? 0;
+      if (held >= GUEST_EXCHANGES_PER_PEER) return reject(429);
+      guestsByPeer.set(peer, held + 1);
+    }
+    const releasePeer = () => {
+      if (peer === undefined) return;
+      const held = (guestsByPeer.get(peer) ?? 1) - 1;
+      if (held > 0) guestsByPeer.set(peer, held);
+      else guestsByPeer.delete(peer);
+    };
 
     const cancel = new AbortController();
     const disconnected = () => cancel.abort();
@@ -832,7 +868,12 @@ export const start = Effect.fn("SelfHostedRelayIngress.start")(function* (
               : reject(status);
           }),
         ),
-        Effect.ensuring(Effect.sync(() => request.socket.off("close", disconnected))),
+        Effect.ensuring(
+          Effect.sync(() => {
+            request.socket.off("close", disconnected);
+            releasePeer();
+          }),
+        ),
         Effect.forkIn(scope),
       ),
     );

@@ -91,7 +91,10 @@ const otherTls = {
 const publisherPath = `/api/self-hosted-relay/v1/tunnel/publisher/${encodeURIComponent(environmentId)}`;
 const fingerprint = (cert: Buffer) => new NodeCrypto.X509Certificate(cert).fingerprint256;
 
-const fixture = Effect.fn("SelfHostedRelayIngressTest.fixture")(function* (behindProxy = false) {
+const fixture = Effect.fn("SelfHostedRelayIngressTest.fixture")(function* (
+  behindProxy = false,
+  trustedProxies?: ReadonlyArray<string>,
+) {
   const fs = yield* FileSystem.FileSystem;
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-relay-adapter-" });
   const homeDirectory = `${directory}/relay`;
@@ -128,7 +131,11 @@ const fixture = Effect.fn("SelfHostedRelayIngressTest.fixture")(function* (behin
     JSON.stringify({
       version: 1,
       ingress: behindProxy
-        ? { listen: { host, port: ingressPort }, behindProxy }
+        ? {
+            listen: { host, port: ingressPort },
+            behindProxy,
+            ...(trustedProxies && { trustedProxies }),
+          }
         : {
             listen: { host, port: ingressPort },
             certificates: [
@@ -996,6 +1003,10 @@ it.live.each([
       ["GET", "/api/guest/%2e%2e/ws"],
       ["GET", "/assets//index.js"],
       ["DELETE", "/api/guest/messages"],
+      ["GET", "/assets/index-AbCd1234.js.map"],
+      ["GET", "/assets/index-AbCd1234.js.MAP."],
+      ["GET", "/third-party-licenses.json"],
+      ["GET", "/index.html"],
     ] as const) {
       expect((yield* request(method, path)).status).toBe(401);
     }
@@ -1022,6 +1033,99 @@ it.live.each([
     expect((yield* request("GET", "/guest")).status).toBe(200);
     expect((yield* Effect.promise(() => revoke(app.management, config.owner))).status).toBe(204);
     expect((yield* request("GET", "/guest")).status).toBe(410);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.live.each([
+  ["its own TLS listener", false, 429],
+  ["a TLS-terminating proxy", true, 200],
+] as const)(
+  "limits concurrent guest exchanges per client address on %s",
+  ([, behindProxy, overLimit]) =>
+    Effect.gen(function* () {
+      const config = yield* fixture(behindProxy);
+      config.provision();
+      const app = yield* startApplication(config);
+      const held: NodeHttp.ServerResponse[] = [];
+      const destination = NodeHttp.createServer((request, response) => {
+        if (request.url?.startsWith("/api/guest/stream")) {
+          response.writeHead(200).write(": ok\n\n");
+          held.push(response);
+        } else response.writeHead(200).end("destination");
+      });
+      yield* startConnector(config, app, destination);
+
+      const headers = { host: new URL(config.publicOrigin).host };
+      const open = (path: string) =>
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            const status = Promise.withResolvers<number | undefined>();
+            const ended = Promise.withResolvers<void>();
+            const request = behindProxy
+              ? NodeHttp.request(`http://${new URL(config.ingress).host}${path}`, {
+                  agent: false,
+                  headers,
+                })
+              : openProofRequest(config.ingress + path, { headers });
+            request.on("error", status.reject);
+            request.once("response", (reply) => {
+              reply.once("end", ended.resolve);
+              reply.resume();
+              status.resolve(reply.statusCode);
+            });
+            request.end();
+            return { request, status: status.promise, ended: ended.promise };
+          }),
+          ({ request }) => Effect.sync(() => request.destroy()),
+        );
+
+      const streams: Array<Effect.Success<ReturnType<typeof open>>> = [];
+      for (let stream = 1; stream <= 8; stream += 1) {
+        const opened = yield* open(`/api/guest/stream?share=${stream}`);
+        expect(yield* Effect.promise(() => opened.status), `Guest stream ${stream}`).toBe(200);
+        streams.push(opened);
+      }
+      const extra = yield* open("/api/guest/stream?share=9");
+      expect(yield* Effect.promise(() => extra.status)).toBe(overLimit);
+      if (overLimit === 200) streams.push(extra);
+
+      // Finished exchanges give the address its allowance back.
+      for (const response of held) response.end();
+      yield* Effect.promise(() => Promise.all(streams.map(({ ended }) => ended)));
+      for (let page = 1; page <= 9; page += 1) {
+        const loaded = yield* open("/guest");
+        expect(yield* Effect.promise(() => loaded.status), `Guest page ${page}`).toBe(200);
+        yield* Effect.promise(() => loaded.ended);
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.live.each([
+  ["accepts a listed proxy", ["127.0.0.0/8"], true],
+  ["refuses any other peer", ["192.0.2.1", "fd00::/8"], false],
+] as const)("behind a proxy with trusted proxies, %s", ([, trustedProxies, accepted]) =>
+  Effect.gen(function* () {
+    const config = yield* fixture(true, trustedProxies);
+    config.provision();
+    const app = yield* startApplication(config);
+    yield* startConnector(
+      config,
+      app,
+      NodeHttp.createServer((_request, response) => response.writeHead(200).end("destination")),
+    );
+    const response = yield* Effect.exit(
+      Effect.promise(() =>
+        plainRequest(config.ingress, {
+          path: "/guest",
+          headers: { host: new URL(config.publicOrigin).host },
+        }),
+      ),
+    );
+    if (accepted) {
+      expect(Exit.isSuccess(response) && response.value.status).toBe(200);
+    } else {
+      expect(Exit.isFailure(response)).toBe(true);
+    }
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 

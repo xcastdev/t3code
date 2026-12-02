@@ -16,20 +16,22 @@ import * as Schema from "effect/Schema";
 import { authenticatedRoute, errorResponse, json, readPath } from "./SelfHostedRelayHttp.ts";
 
 const invalid = "invalid_request" as const;
+const tooLarge = "body_too_large" as const;
 const headers = { "cache-control": "no-store", "x-content-type-options": "nosniff" };
 
 const decodeBatch = Schema.decodeUnknownEffect(SelfHostedRelayCrashReportBatch, {
   onExcessProperty: "error",
 });
 
-const readBatch = Effect.gen(function* () {
-  const request = yield* HttpServerRequest.HttpServerRequest;
+const readBatch = Effect.fn("SelfHostedRelayCrashReportsHttp.readBatch")(function* (
+  request: HttpServerRequest.HttpServerRequest,
+) {
   const mediaType = request.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase();
   if (mediaType !== "application/json") return yield* Effect.fail(invalid);
   if (
     Number(request.headers["content-length"] ?? 0) > SELF_HOSTED_RELAY_CRASH_REPORT_MAX_BODY_BYTES
   ) {
-    return "too_large" as const;
+    return yield* Effect.fail(tooLarge);
   }
   return yield* request.json.pipe(
     Effect.provideService(
@@ -45,11 +47,14 @@ const routes = (reports: RelayCrashReports.RelayCrashReports["Service"]) =>
   authenticatedRoute("POST", "/devices/:deviceId/crash-reports", (credential) =>
     Effect.gen(function* () {
       const { deviceId } = yield* readPath(SelfHostedRelayRevokeDeviceInput);
-      const batch = yield* readBatch;
-      if (batch === "too_large") return errorResponse(413, "body_too_large");
-      if (batch.deviceId !== deviceId) return yield* Effect.fail(invalid);
-      return yield* reports.ingest(credential, batch).pipe(
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      // The body is read only after the credential may write for this device.
+      return yield* reports.ingest(credential, deviceId, readBatch(request)).pipe(
         Effect.flatMap(json(SelfHostedRelayCrashReportResult)),
+        Effect.catchIf(
+          (error): error is typeof tooLarge => error === tooLarge,
+          () => Effect.succeed(errorResponse(413, tooLarge)),
+        ),
         Effect.catchTags({
           RelayCrashReportRateLimitedError: ({ retryAfterSeconds }) =>
             Effect.succeed(

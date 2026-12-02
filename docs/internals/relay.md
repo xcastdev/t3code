@@ -26,14 +26,27 @@ relay runs there.
 Guest links are the one exception to needing a relay grant. The ingress
 forwards a fixed allowlist (`isGuestLinkRequest` in
 [RelayForwarding](../../packages/relay-core/src/RelayForwarding.ts): the guest
-page, static web files and `/api/guest/*`) with no relay credential, still
-subject to the origin's admission and the environment's forwarding switch.
-Widening that list exposes environment routes to anyone who can reach the
-origin.
+page, `/assets/*` without source maps, the icons the page links, and
+`/api/guest/*`) with no relay credential, still subject to the origin's
+admission and the environment's forwarding switch. Widening that list exposes
+environment routes to anyone who can reach the origin. The relay filters assets
+rather than the environment because only the relay knows a request carried no
+grant, and the Vite manifest the environment reads omits chunks that workers
+load (Shiki grammars, for one).
+
+Anonymous guests must not starve granted traffic on the shared tunnel. The edge
+caps guest exchanges at a quarter of its slots, closes a guest exchange idle
+for 30 s (guest streams heartbeat every 20 s), and the direct TLS ingress caps
+guest exchanges per client address. Behind a proxy every peer is the proxy, so
+per-client limits belong on the proxy.
 
 An ingress behind a TLS-terminating proxy trusts the `Host` header in place of
 SNI, so it only listens on loopback or private addresses, and the relay never
-reads `X-Forwarded-*`.
+reads `X-Forwarded-*`. It also trusts every peer that reaches the listener, so
+proxy-side controls (Cloudflare Access, WAF rules, IP allowlists) do not
+protect it: the listener must be on loopback or a network only the proxy can
+reach, or set `trustedProxies` to refuse other peers. Private ranges include
+LANs, tailnets and carrier-grade NAT.
 
 ## Learned routes do not borrow credentials until verified
 

@@ -1,11 +1,13 @@
 import {
   SELF_HOSTED_RELAY_CRASH_REPORTS_MAX_ROWS,
+  SELF_HOSTED_RELAY_CRASH_REPORTS_MAX_ROWS_PER_DEVICE,
   SELF_HOSTED_RELAY_CRASH_REPORTS_PER_HOUR,
   SELF_HOSTED_RELAY_CRASH_REPORTS_RETENTION_MS,
   SelfHostedRelayCrashReport,
   type SelfHostedRelayCrashReportBatch,
   type SelfHostedRelayCrashReportResult,
 } from "@t3tools/contracts/selfHostedRelayCrashReports";
+import type { SelfHostedRelayDeviceId } from "@t3tools/contracts/selfHostedRelay";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -13,7 +15,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
 import { RelayDiagnostics } from "./RelayDiagnostics.ts";
-import { RelayRuntime } from "./RelayRuntime.ts";
+import { RelayInputError, RelayRuntime } from "./RelayRuntime.ts";
 import { RelayStore, storageError } from "./RelayStore.ts";
 
 const hour = 60 * 60 * 1_000;
@@ -26,19 +28,22 @@ export class RelayCrashReportRateLimitedError extends Schema.TaggedError<RelayCr
 
 type IngestError =
   | Effect.Error<ReturnType<RelayRuntime["Service"]["authorize"]>>
+  | RelayInputError
   | RelayCrashReportRateLimitedError;
 
 export class RelayCrashReports extends Context.Service<
   RelayCrashReports,
   {
     /**
-     * Stores a device's reports under its own credential. Retried ids are not stored twice and do
-     * not count against the device's hourly allowance; storage is pruned on every write.
+     * Stores a device's reports under its own credential, reading `batch` only once the credential
+     * may write for `deviceId`. Retried ids are not stored twice and do not count against the
+     * device's hourly allowance; storage is pruned on every write.
      */
-    readonly ingest: (
+    readonly ingest: <E>(
       credential: string,
-      batch: SelfHostedRelayCrashReportBatch,
-    ) => Effect.Effect<SelfHostedRelayCrashReportResult, IngestError>;
+      deviceId: SelfHostedRelayDeviceId,
+      batch: Effect.Effect<SelfHostedRelayCrashReportBatch, E>,
+    ) => Effect.Effect<SelfHostedRelayCrashReportResult, IngestError | E>;
   }
 >()("@t3tools/relay-core/RelayCrashReports") {}
 
@@ -47,12 +52,14 @@ const make = Effect.gen(function* () {
   const runtime = yield* RelayRuntime;
   const diagnostics = yield* RelayDiagnostics;
 
-  const ingest = Effect.fn("RelayCrashReports.ingest")(function* (
+  const ingest = Effect.fn("RelayCrashReports.ingest")(function* <E>(
     credential: string,
-    batch: SelfHostedRelayCrashReportBatch,
+    deviceId: SelfHostedRelayDeviceId,
+    read: Effect.Effect<SelfHostedRelayCrashReportBatch, E>,
   ) {
-    const { deviceId } = batch;
     yield* runtime.authorize(credential, [{ kind: "device.manageSelf", deviceId }]);
+    const batch = yield* read;
+    if (batch.deviceId !== deviceId) return yield* new RelayInputError();
     const accepted = yield* sql
       .withTransaction(
         Effect.gen(function* () {
@@ -81,6 +88,10 @@ const make = Effect.gen(function* () {
           }
           yield* sql`DELETE FROM relay_crash_reports
             WHERE received_at <= ${now - SELF_HOSTED_RELAY_CRASH_REPORTS_RETENTION_MS}`;
+          yield* sql`DELETE FROM relay_crash_reports WHERE device_id = ${deviceId} AND rowid NOT IN (
+            SELECT rowid FROM relay_crash_reports WHERE device_id = ${deviceId}
+            ORDER BY received_at DESC, rowid DESC
+            LIMIT ${SELF_HOSTED_RELAY_CRASH_REPORTS_MAX_ROWS_PER_DEVICE})`;
           yield* sql`DELETE FROM relay_crash_reports WHERE rowid NOT IN (
             SELECT rowid FROM relay_crash_reports ORDER BY received_at DESC, rowid DESC
             LIMIT ${SELF_HOSTED_RELAY_CRASH_REPORTS_MAX_ROWS})`;

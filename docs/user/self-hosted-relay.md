@@ -231,8 +231,25 @@ location / {
 }
 ```
 
-Anyone who can reach the plain listener can send it requests, so keep it on
-loopback or a network only the proxy uses.
+Bind the listener to loopback, or to a network only the proxy can reach. The
+relay trusts every peer that connects to it, and controls you set at the proxy,
+such as Cloudflare Access, a WAF or an IP allowlist, do not protect a listener
+that others can reach directly. Private ranges are not always private: other
+machines on your LAN, tailnet or a carrier-grade NAT (`100.64.0.0/10`) can
+reach them. When the proxy runs on another machine, list its addresses in
+`trustedProxies` and the relay closes connections from any other peer:
+
+```json
+"ingress": {
+  "listen": { "host": "10.0.0.5", "port": 8481 },
+  "behindProxy": true,
+  "trustedProxies": ["10.0.0.2", "fd00:1::/64"]
+}
+```
+
+Every request then comes from the proxy, so the relay cannot tell guests apart
+and its per-address limit on [guest links](#guest-links) does not apply. Set
+per-client rate or connection limits at the proxy instead.
 
 ## Pair devices, clients and environments
 
@@ -269,6 +286,11 @@ network, give the binding a public domain, for example
 **Forwarding** off in **Settings → Relay → Enrolled environments** stops guest
 links too.
 
+Guests share a quarter of an environment's relay connections, so they cannot
+lock out your own devices, and one address can hold at most 8 guest requests at
+a time. A guest request that stalls for 30 seconds, or takes more than a minute
+to upload, is closed.
+
 ## Push notifications on phones
 
 The relay sends iOS and Android push itself; no hosted service is involved. It
@@ -287,9 +309,9 @@ phone gets, see [mobile notifications](./mobile-notifications.md).
 ## Crash reports from phones
 
 A phone paired as a device sends its JavaScript errors to this relay: the error
-message, stack trace, app version and OS version. The relay keeps the newest
-200 reports for 30 days in its own database and lists each upload as
-`crash_report.received` in **Relay history**. Nothing goes to the T3 Code team,
+message, stack trace, app version and OS version. The relay keeps the newest 50
+reports per phone, and 200 in all, for 30 days in its own database and lists
+each upload as `crash_report.received` in **Relay history**. Nothing goes to the T3 Code team,
 and native crashes are not captured. To stop sending, turn off **Send crash
 reports** in the app's **Settings → Diagnostics**; unpairing the phone stops it
 too.

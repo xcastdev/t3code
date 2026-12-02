@@ -8,6 +8,8 @@ export const SELF_HOSTED_RELAY_CRASH_REPORTS_PER_REQUEST = 10;
 /** New reports one device may store per rolling hour. */
 export const SELF_HOSTED_RELAY_CRASH_REPORTS_PER_HOUR = 30;
 export const SELF_HOSTED_RELAY_CRASH_REPORTS_MAX_ROWS = 200;
+/** Stored reports kept per device, so one device cannot evict the others. */
+export const SELF_HOSTED_RELAY_CRASH_REPORTS_MAX_ROWS_PER_DEVICE = 50;
 export const SELF_HOSTED_RELAY_CRASH_REPORTS_RETENTION_MS = 30 * 24 * 60 * 60 * 1_000;
 
 export const SELF_HOSTED_RELAY_CRASH_REPORT_LIMITS = {

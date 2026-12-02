@@ -101,24 +101,30 @@ it.effect("accepts crash reports only from the device they name, within the size
 
     assert.equal((yield* post({})).status, 401);
     assert.equal((yield* post({ credential: "not-a-credential" })).status, 401);
+    // The credential is checked before the body is read or decoded.
+    const oversized = [report({ stack: "y".repeat(256 * 1024) })];
+    assert.equal(
+      (yield* post({ credential: "not-a-credential", reports: [report({ extra: 1 })] })).status,
+      401,
+    );
+    assert.equal((yield* post({ credential: "not-a-credential", reports: oversized })).status, 401);
+    assert.equal((yield* post({ credential: phoneB, reports: oversized })).status, 403);
     // Another device's credential, and the owner's, cannot write for this device.
     assert.equal((yield* post({ credential: phoneB })).status, 403);
     assert.equal((yield* post({ credential: owner.credential })).status, 403);
     assert.equal(
       (yield* post({ credential: phoneB, path: deviceA, deviceId: deviceB })).status,
+      403,
+    );
+    assert.equal(
+      (yield* post({ credential: phoneA, path: deviceA, deviceId: deviceB })).status,
       400,
     );
     assert.equal(
       (yield* post({ credential: phoneA, reports: [report({ extra: 1 })] })).status,
       400,
     );
-    assert.equal(
-      (yield* post({
-        credential: phoneA,
-        reports: [report({ stack: "y".repeat(256 * 1024) })],
-      })).status,
-      413,
-    );
+    assert.equal((yield* post({ credential: phoneA, reports: oversized })).status, 413);
     assert.equal(yield* storedCount, 0);
 
     const accepted = report();

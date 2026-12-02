@@ -124,8 +124,14 @@ const serve = (
       ),
       (tunnel) => Effect.sync(() => tunnel.close()),
     );
+    // Guest-link paths take the credential-less lane, as the relay ingress routes them.
+    const isGuest = (request: NodeHttp.IncomingMessage) => request.url?.startsWith("/api/guest/");
     const publicUrl = yield* serveLoopback(
-      NodeHttps.createServer(relayCredentials, edge.request)
+      NodeHttps.createServer(relayCredentials, (request, response) =>
+        isGuest(request)
+          ? edge.guestRequest(request, response, false)
+          : edge.request(request, response),
+      )
         .on("checkContinue", edge.checkContinue)
         .on("upgrade", edge.upgrade),
     );
@@ -424,6 +430,53 @@ it.live("fills 64 shared HTTP and WebSocket slots with the default connector poo
     );
     yield* Effect.promise(() => drained.promise);
     expect(sockets.size).toBe(0);
+  }),
+);
+
+it.live("keeps three quarters of the slots for granted traffic when guests saturate theirs", () =>
+  Effect.gen(function* () {
+    const closed = new Map<string, PromiseWithResolvers<void>>();
+    const backend = NodeHttp.createServer((request, response) => {
+      const done = Promise.withResolvers<void>();
+      closed.set(request.url ?? "", done);
+      request.socket.once("close", () => done.resolve());
+      response.writeHead(200).write(Buffer.of(1));
+    });
+    const { publicUrl } = yield* serve(backend, { limits: { streams: 8 } });
+    const start = (path: string) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          const response = Promise.withResolvers<number | undefined>();
+          const request = openProofRequest(publicUrl + path, { headers: { host: "localhost" } });
+          request.on("error", response.reject);
+          request.once("response", (reply) => {
+            reply.on("error", response.reject);
+            reply.resume();
+            response.resolve(reply.statusCode);
+          });
+          request.end();
+          return { request, response: response.promise };
+        }),
+        ({ request }) => Effect.sync(() => request.destroy()),
+      );
+    const status = (path: string) =>
+      start(path).pipe(Effect.flatMap(({ response }) => Effect.promise(() => response)));
+
+    const first = yield* start("/api/guest/stream?guest=1");
+    expect(yield* Effect.promise(() => first.response)).toBe(200);
+    expect(yield* status("/api/guest/stream?guest=2")).toBe(200);
+    expect(yield* status("/api/guest/stream?guest=3")).toBe(503);
+    expect(closed.has("/api/guest/stream?guest=3")).toBe(false);
+
+    // A finished guest exchange returns its slot to the guest share.
+    first.request.destroy();
+    yield* Effect.promise(() => closed.get("/api/guest/stream?guest=1")!.promise);
+    expect(yield* status("/api/guest/stream?guest=4")).toBe(200);
+
+    for (let slot = 1; slot <= 6; slot += 1) {
+      expect(yield* status(`/granted/${slot}`), `Granted stream ${slot}`).toBe(200);
+    }
+    expect(yield* status("/granted/7")).toBe(503);
   }),
 );
 

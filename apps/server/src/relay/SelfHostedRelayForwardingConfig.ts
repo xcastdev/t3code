@@ -70,6 +70,31 @@ const PrivateListen = Listen.check(
     return family !== 0 && privateNetworks.check(host, family === 4 ? "ipv4" : "ipv6");
   }),
 );
+
+function proxySource(value: string) {
+  const [address = "", prefix, ...rest] = value.split("/");
+  const family = NodeNet.isIP(address);
+  if (family === 0 || address.includes("%") || rest.length > 0) return undefined;
+  const type = family === 4 ? ("ipv4" as const) : ("ipv6" as const);
+  if (prefix === undefined) return { address, type };
+  const bits = /^\d{1,3}$/u.test(prefix) ? Number(prefix) : Number.NaN;
+  return bits <= (family === 4 ? 32 : 128) ? { address, type, prefix: bits } : undefined;
+}
+const trustedProxy = Schema.String.check(
+  Schema.makeFilter((value) => proxySource(value) !== undefined),
+);
+
+/** The proxy addresses an ingress behind a proxy accepts connections from. */
+export function trustedProxyList(entries: ReadonlyArray<string>): NodeNet.BlockList {
+  const list = new NodeNet.BlockList();
+  for (const entry of entries) {
+    const source = proxySource(entry);
+    if (source === undefined) throw new SelfHostedRelayConfigError();
+    if (source.prefix === undefined) list.addAddress(source.address, source.type);
+    else list.addSubnet(source.address, source.prefix, source.type);
+  }
+  return list;
+}
 const pemPaths = { certPath: filePath, keyPath: filePath };
 const IngressCertificate = Schema.Struct({
   serverNames: Schema.Array(dnsName).check(Schema.isMinLength(1), Schema.isMaxLength(MAX_BINDINGS)),
@@ -99,7 +124,13 @@ const decodeForwarding = Schema.decodeUnknownSync(
           Schema.isMaxLength(MAX_BINDINGS),
         ),
       }),
-      Schema.Struct({ listen: PrivateListen, behindProxy: Schema.Literal(true) }),
+      Schema.Struct({
+        listen: PrivateListen,
+        behindProxy: Schema.Literal(true),
+        trustedProxies: Schema.optionalKey(
+          Schema.Array(trustedProxy).check(Schema.isMinLength(1), Schema.isMaxLength(64)),
+        ),
+      }),
     ]),
     control: Schema.Struct({ listen: Listen, origin: dnsOrigin, ...pemPaths }),
     hookIngress: Schema.optionalKey(
@@ -162,7 +193,11 @@ export interface SelfHostedRelayForwardingConfig {
         readonly listen: SelfHostedRelayListen;
         readonly certificates: ReadonlyArray<PemPair & { readonly serverNames: readonly string[] }>;
       }
-    | { readonly listen: SelfHostedRelayListen; readonly behindProxy: true };
+    | {
+        readonly listen: SelfHostedRelayListen;
+        readonly behindProxy: true;
+        readonly trustedProxies?: ReadonlyArray<string>;
+      };
   readonly control: PemPair & {
     readonly listen: SelfHostedRelayListen;
     readonly origin: string;
@@ -463,7 +498,7 @@ export const loadSelfHostedRelayForwardingConfig = Effect.fn(
               ),
           ),
         }
-      : { listen: config.ingress.listen, behindProxy: true };
+      : { ...config.ingress, behindProxy: true };
   const { control } = config;
   const controlPair = yield* readPair(resolve(control.certPath), resolve(control.keyPath), [
     new URL(control.origin).hostname,

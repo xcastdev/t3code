@@ -149,6 +149,16 @@ it.effect("loads a plain HTTP ingress behind a TLS-terminating proxy", () =>
     expect(config.bindings).toMatchObject([
       { publicOrigin: "https://laptop.relay.example", behindProxy: true },
     ]);
+
+    const trustedProxies = ["127.0.0.1", "10.0.0.0/8", "fd00::/8"];
+    const limited = yield* fixture(
+      JSON.stringify({ ...proxied, ingress: { ...proxied.ingress, trustedProxies } }),
+    );
+    expect((yield* loadSelfHostedRelayForwardingConfig(limited.path)).ingress).toEqual({
+      listen: listen(8480),
+      behindProxy: true,
+      trustedProxies,
+    });
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
@@ -437,6 +447,20 @@ it.effect.each([
         }),
       ] as const,
   ),
+  ...[[], ["10.0.0.0/33"], ["fd00::/129"], ["10.0.0.0/"], ["proxy.internal"], ["fe80::1%eth0"]].map(
+    (trustedProxies) =>
+      [
+        "invalid trusted proxies",
+        JSON.stringify({ ...proxied, ingress: { ...proxied.ingress, trustedProxies } }),
+      ] as const,
+  ),
+  [
+    "trusted proxies without a proxy",
+    JSON.stringify({
+      ...manifest,
+      ingress: { ...manifest.ingress, trustedProxies: ["127.0.0.1"] },
+    }),
+  ],
   [
     "proxied ingress with certificates",
     JSON.stringify({ ...proxied, ingress: { ...manifest.ingress, behindProxy: true } }),
