@@ -434,6 +434,15 @@ describe("ClientSettings quit confirmation", () => {
   });
 });
 
+describe("ClientSettings environment identification", () => {
+  it("reads the retired nightly artwork mode as artwork", () => {
+    const settings = decodeClientSettings({ environmentIdentificationMode: "nightly-artwork" });
+
+    expect(settings.environmentIdentificationMode).toBe("artwork");
+    expect(encodeClientSettings(settings).environmentIdentificationMode).toBe("artwork");
+  });
+});
+
 describe("provider enabled defaults", () => {
   it("resolves instance enabled state with explicit false winning", () => {
     const cursor = ProviderDriverKind.make("cursor");

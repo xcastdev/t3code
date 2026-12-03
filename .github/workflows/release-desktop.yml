@@ -262,9 +262,8 @@ jobs:
           chmod +x "$dir/jsign"
           echo "T3CODE_JSIGN=$dir/jsign" >> "$GITHUB_ENV"
 
-      # The desktop build applies the same branding to apps/server/dist/client
-      # (resolveDesktopWebAssetBrand in scripts/build-desktop-artifact.ts); the
-      # CLI archive below ships that client and is now built first.
+      # The CLI archive below ships apps/server/dist/client, so it needs the same
+      # production branding the desktop build applies.
       - name: Apply web client branding
         if: inputs.cli_archive
         shell: bash
@@ -820,7 +819,7 @@ jobs:
           tar -C verify -xf verify/unpacked.tar
           node verify/verify-windows-desktop-artifact.mjs \
             --app-dir "$(cygpath -w "$PWD/verify/$UNPACKED_DIR")" \
-            --arch "${{ inputs.arch }}" --build-version "${{ inputs.version }}" --verbose
+            --arch "${{ inputs.arch }}" --verbose
 
       - name: Smoke-test CLI archive
         if: inputs.cli_archive

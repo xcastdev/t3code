@@ -43,7 +43,7 @@ function toRelease(spec: string, json: string) {
     typeof decoded === "string"
       ? { version: decoded }
       : decoded && ("version" in decoded ? decoded : decoded[0]);
-  if (!manifest || (spec !== "latest" && spec !== "nightly" && manifest.version !== spec)) {
+  if (!manifest || (spec !== "latest" && manifest.version !== spec)) {
     return Effect.fail(
       new ServerNpmReleaseError({ reason: "npm returned invalid release metadata." }),
     );
@@ -118,9 +118,7 @@ export const make = Effect.fn("NpmRelease.make")(function* () {
   return NpmRelease.of({
     get: Effect.fn("NpmRelease.get")(function* (input) {
       const { spec } = yield* decodeInput(input).pipe(
-        Effect.mapError(
-          () => new ServerNpmReleaseError({ reason: "Invalid release version or track." }),
-        ),
+        Effect.mapError(() => new ServerNpmReleaseError({ reason: "Invalid release version." })),
       );
       return yield* Cache.get(cache, spec);
     }),

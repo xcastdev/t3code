@@ -88,18 +88,6 @@ export function managedUpdatesMessage(
 }
 
 /** @public */
-export function managedNightlyDeniedMessage(
-  organization: string,
-  resolve: MFunctionType = mFallback,
-): string {
-  return resolve(
-    msg("{organization} manages X Code updates. Only stable releases can be installed.", {
-      organization,
-    }),
-  );
-}
-
-/** @public */
 export function managedUpdatesDenial(
   summary: ManagedPolicySummary | undefined,
   resolve: MFunctionType = mFallback,

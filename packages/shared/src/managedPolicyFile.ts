@@ -48,17 +48,35 @@ export function managedPolicyPath(platform: NodeJS.Platform): string {
 
 // Unknown keys may be restrictions from a newer release; refusing them keeps a file this
 // build cannot fully enforce from looking enforced.
-const decodeDocumentJsonExit = Schema.decodeUnknownExit(
-  Schema.fromJsonString(ManagedPolicyDocument),
-  { onExcessProperty: "error" },
-);
 const decodeDocumentExit = Schema.decodeUnknownExit(ManagedPolicyDocument, {
   onExcessProperty: "error",
 });
+const decodePolicyJsonExit = Schema.decodeUnknownExit(Schema.fromJsonString(Schema.Unknown));
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+// Older releases accepted `limits.updates.allowNightly`; it restricts nothing now.
+const withoutRetiredKeys = (raw: unknown): unknown => {
+  const limits = isObject(raw) ? raw["limits"] : undefined;
+  const updates = isObject(limits) ? limits["updates"] : undefined;
+  if (!isObject(raw) || !isObject(limits) || !isObject(updates) || !("allowNightly" in updates)) {
+    return raw;
+  }
+  const { allowNightly: _retired, ...rest } = updates;
+  return { ...raw, limits: { ...limits, updates: rest } };
+};
+
+const decodeDocumentFrom = (raw: unknown) => {
+  const json = typeof raw === "string" ? decodePolicyJsonExit(raw) : Exit.succeed(raw);
+  return Exit.isSuccess(json)
+    ? decodeDocumentExit(withoutRetiredKeys(json.value))
+    : Exit.failCause(json.cause);
+};
 
 /** Decode a policy from JSON text, or from a value a profile already parsed. */
 const decodeDocument = (path: string, raw: unknown) => {
-  const decoded = typeof raw === "string" ? decodeDocumentJsonExit(raw) : decodeDocumentExit(raw);
+  const decoded = decodeDocumentFrom(raw);
   if (Exit.isSuccess(decoded)) return Effect.succeed(decoded.value);
   const error = Cause.squash(decoded.cause);
   // The schema message names the offending key, e.g. `Expected no excess property at ["limits"]`.
@@ -119,11 +137,13 @@ export const WINDOWS_POLICY_VALUES = {
   ProviderInstances: { type: "json", path: ["limits", "providers", "instances"] },
   UpdatesMode: { type: "string", path: ["limits", "updates", "mode"] },
   UpdatesFeedUrl: { type: "string", path: ["limits", "updates", "feedUrl"] },
-  AllowNightly: { type: "boolean", path: ["limits", "updates", "allowNightly"] },
 } as const satisfies Record<
   string,
   { readonly type: "string" | "json" | "boolean"; readonly path: ReadonlyArray<string> }
 >;
+
+// Older Group Policy templates wrote these; they restrict nothing now.
+const RETIRED_WINDOWS_POLICY_VALUES = new Set(["allownightly"]);
 
 /** Subkeys of checkboxes: every value set to 1 is one entry of the list at `path`. */
 export const WINDOWS_POLICY_LISTS = {
@@ -428,6 +448,7 @@ function windowsPolicyDocument(
       continue;
     }
     if (Object.hasOwn(WINDOWS_POLICY_GROUPS, value.name)) continue;
+    if (RETIRED_WINDOWS_POLICY_VALUES.has(value.name.toLowerCase())) continue;
     if (!Object.hasOwn(WINDOWS_POLICY_VALUES, value.name)) {
       return { error: `${value.name} is not an X Code policy value` };
     }

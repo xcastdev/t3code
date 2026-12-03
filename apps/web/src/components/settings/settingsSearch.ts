@@ -1,4 +1,3 @@
-import { HOSTED_APP_CHANNEL } from "~/branding";
 import { isElectron } from "~/env";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
 import { STATIC_KEYBINDING_COMMANDS, type KeybindingCommand } from "@t3tools/contracts";
@@ -63,7 +62,6 @@ export interface SettingsSearchItem {
   readonly desktopOnly?: boolean;
   readonly macOnly?: boolean;
   readonly windowsOnly?: boolean;
-  readonly releaseChannelOnly?: boolean;
   readonly secretProvidersOnly?: boolean;
   readonly environmentOnly?: boolean;
   readonly providerSettingsOnly?: boolean;
@@ -436,7 +434,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "environment-identification",
     title: msg("Environment identification"),
     to: "/settings/appearance",
-    searchTerms: [msg("dev nightly latest channel artwork pill label hide none")],
+    searchTerms: [msg("dev artwork pill label hide none")],
     targetId: "appearance-interface",
   },
   {
@@ -1074,13 +1072,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Version"),
     to: "/settings/about",
     searchTerms: [msg("about check for updates download install upgrade release")],
-  },
-  {
-    id: "update-track",
-    title: msg("Update track"),
-    to: "/settings/about",
-    searchTerms: [msg("release channel stable latest nightly prerelease")],
-    releaseChannelOnly: true,
   },
   {
     id: "cli-command",
@@ -1888,7 +1879,7 @@ export function filterAvailableSettingsSearchItems(
   );
 }
 
-/** The settings that exist on this platform and app channel. */
+/** The settings that exist on this platform. */
 export function settingsForThisPlatform(
   items: ReadonlyArray<SettingsSearchItem>,
 ): ReadonlyArray<SettingsSearchItem> {
@@ -1896,7 +1887,6 @@ export function settingsForThisPlatform(
   return items.filter(
     (item) =>
       (isElectron || item.desktopOnly !== true) &&
-      (!item.releaseChannelOnly || isElectron || HOSTED_APP_CHANNEL !== null) &&
       (!item.macOnly || isMacPlatform(platform)) &&
       (!item.windowsOnly || isWindowsPlatform(platform)),
   );

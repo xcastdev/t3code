@@ -157,14 +157,7 @@ function summarizeLimits(
             ...(Object.keys(lockedInstanceFields).length === 0 ? {} : { lockedInstanceFields }),
           },
         }),
-    ...(updates === undefined
-      ? {}
-      : {
-          updates: {
-            mode: updates.mode,
-            ...(updates.allowNightly === undefined ? {} : { allowNightly: updates.allowNightly }),
-          },
-        }),
+    ...(updates === undefined ? {} : { updates: { mode: updates.mode } }),
   };
 }
 

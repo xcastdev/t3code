@@ -18,7 +18,6 @@ import {
   cliArchivePlatformKey,
   cliArchiveTarCommand,
   cliReleaseAssetUrl,
-  cliReleaseChannelOf,
   cliReleaseIndexPageUrl,
   type CliArchivePlatformKey,
   parseChecksums,
@@ -472,22 +471,18 @@ const publishedArchive = Effect.fn("cloud.pinned_runtime.published_archive")(fun
       releaseAssets,
     );
   });
-  // Preview releases stay GitHub drafts, so their public download URLs always 404.
-  const checksumsBytes =
-    canUseGithubApi && cliReleaseChannelOf(input.version) === "preview"
-      ? yield* fetchChecksumsFromApi
-      : yield* fetchNamedReleaseAsset(
-          input,
-          CLI_RELEASE_CHECKSUMS_FILE,
-          "downloading the t3 release checksums",
-          false,
-          undefined,
-        ).pipe(
-          Effect.catchIf(
-            (error) => canUseGithubApi && isUnpublishedRelease(error),
-            () => fetchChecksumsFromApi,
-          ),
-        );
+  const checksumsBytes = yield* fetchNamedReleaseAsset(
+    input,
+    CLI_RELEASE_CHECKSUMS_FILE,
+    "downloading the t3 release checksums",
+    false,
+    undefined,
+  ).pipe(
+    Effect.catchIf(
+      (error) => canUseGithubApi && isUnpublishedRelease(error),
+      () => fetchChecksumsFromApi,
+    ),
+  );
   const checksums = parseChecksums(new TextDecoder().decode(checksumsBytes));
   const expected = checksums.get(fileName);
   if (expected === undefined) {

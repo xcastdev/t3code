@@ -25,21 +25,14 @@ describe("cliRelease", () => {
     expect(cliArchiveTarCommand("win32", {})).toBe("C:\\Windows\\System32\\tar.exe");
   });
 
-  it("picks the newest non-draft release on the requested channel", () => {
+  it("picks the newest stable release, skipping drafts and prerelease tags", () => {
     const releases = [
-      { tag_name: "v1.2.4-preview.20260912.9", draft: true },
-      { tag_name: "v1.2.4-preview.20260912.8" },
+      { tag_name: "v1.2.5", draft: true },
       { tag_name: "v1.2.4-nightly.20260912.7" },
       { tag_name: "desktop-preview" },
       { tag_name: "v1.2.3" },
-      { tag_name: "v1.2.3-nightly.20260911.2" },
     ];
-    expect(newestCliReleaseVersion(releases, "preview")).toBe("1.2.4-preview.20260912.8");
-    expect(newestCliReleaseVersion(releases, "preview", { includeDrafts: true })).toBe(
-      "1.2.4-preview.20260912.9",
-    );
-    expect(newestCliReleaseVersion(releases, "nightly")).toBe("1.2.4-nightly.20260912.7");
-    expect(newestCliReleaseVersion(releases, "stable")).toBe("1.2.3");
-    expect(newestCliReleaseVersion([{ tag_name: "v1.2.3" }], "preview")).toBeUndefined();
+    expect(newestCliReleaseVersion(releases)).toBe("1.2.3");
+    expect(newestCliReleaseVersion([{ tag_name: "v1.2.3-beta.1" }])).toBeUndefined();
   });
 });

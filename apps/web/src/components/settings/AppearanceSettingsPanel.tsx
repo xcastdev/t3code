@@ -18,8 +18,8 @@ import {
 import {
   resolveSidebarStageBackdropVariant,
   type SidebarStageBackdropVariant,
-  useEnvironmentStageLabel,
 } from "../SidebarStageBackdrop";
+import { APP_STAGE_LABEL } from "../../branding";
 import { useCustomThemes } from "../../hooks/useCustomThemes";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { useTheme } from "../../hooks/useTheme";
@@ -42,36 +42,25 @@ import { SidebarRowLayoutRow } from "./SidebarRowLayoutRow";
 
 const ENVIRONMENT_IDENTIFICATION_LABELS: Record<EnvironmentIdentificationMode, string> = {
   artwork: msg("Artwork"),
-  "nightly-artwork": msg("Nightly artwork"),
   "dev-artwork": msg("Dev artwork"),
   pill: msg("Version pill"),
   none: msg("None"),
 };
 
-// The default "artwork" follows the running channel, so it is labeled as that channel's art,
-// or as "None" on Latest. The other channel's art is offered as a fixed choice.
+// The default "artwork" shows Dev art on dev builds and nothing on production builds, where
+// Dev art is offered as a fixed choice.
 function environmentIdentificationOptions(
   stageVariant: SidebarStageBackdropVariant | null,
 ): ReadonlyArray<readonly [EnvironmentIdentificationMode, string]> {
   if (stageVariant === "dev") {
     return [
       ["artwork", msg("Dev artwork")],
-      ["nightly-artwork", msg("Nightly artwork")],
-      ["pill", msg("Version pill")],
-      ["none", msg("None")],
-    ];
-  }
-  if (stageVariant === "nightly") {
-    return [
-      ["artwork", msg("Nightly artwork")],
-      ["dev-artwork", msg("Dev artwork")],
       ["pill", msg("Version pill")],
       ["none", msg("None")],
     ];
   }
   return [
     ["artwork", msg("None")],
-    ["nightly-artwork", msg("Nightly artwork")],
     ["dev-artwork", msg("Dev artwork")],
   ];
 }
@@ -111,8 +100,7 @@ export function AppearanceSettingsPanel() {
   const [isImportThemeOpen, setIsImportThemeOpen] = useState(false);
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
-  const environmentStageLabel = useEnvironmentStageLabel();
-  const environmentStageVariant = resolveSidebarStageBackdropVariant(environmentStageLabel);
+  const environmentStageVariant = resolveSidebarStageBackdropVariant(APP_STAGE_LABEL);
   const environmentIdentificationOptionList =
     environmentIdentificationOptions(environmentStageVariant);
   const environmentIdentificationLabel = m(
@@ -123,17 +111,15 @@ export function AppearanceSettingsPanel() {
   const effectiveEnvironmentIdentificationMode = useEnvironmentIdentificationMode();
   const themeHidesEnvironmentArtwork =
     effectiveEnvironmentIdentificationMode === "pill" &&
-    resolveSidebarStageBackdropVariant(
-      environmentStageLabel,
-      settings.environmentIdentificationMode,
-    ) !== null;
+    resolveSidebarStageBackdropVariant(APP_STAGE_LABEL, settings.environmentIdentificationMode) !==
+      null;
   const environmentIdentificationDescription = themeHidesEnvironmentArtwork
     ? environmentStageVariant
       ? gt("Only built-in themes show artwork, so this theme shows the version pill.")
       : gt("Only built-in themes show artwork.")
     : environmentStageVariant
-      ? gt("Choose how Dev and Nightly environments are identified.")
-      : gt("Show Dev or Nightly artwork in the sidebar header.");
+      ? gt("Choose how Dev environments are identified.")
+      : gt("Show Dev artwork in the sidebar header.");
   const glassOpacityRatio =
     (settings.glassOpacity - MIN_GLASS_OPACITY) / (MAX_GLASS_OPACITY - MIN_GLASS_OPACITY);
   const glassOpacitySliderStyle = {

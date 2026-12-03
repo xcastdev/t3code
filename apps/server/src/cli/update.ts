@@ -1,13 +1,10 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   CLI_RELEASE_BASE_URL_ENV,
-  CLI_RELEASE_CHANNELS,
   cliReleaseIndexPageUrl,
-  cliReleaseChannelOf,
   newestCliReleaseVersion,
   releaseAssetUrl,
   updateFeedFileName,
-  type CliReleaseChannel,
 } from "@t3tools/shared/cliRelease";
 import * as Console from "effect/Console";
 import * as Duration from "effect/Duration";
@@ -93,16 +90,11 @@ const resolveGithubToken = (
 
 const buildAuthenticatedUpdateCommand = (input: {
   readonly requestedVersion?: string | undefined;
-  readonly channel?: CliReleaseChannel | undefined;
   readonly allowDowngrade?: boolean;
   readonly assumeYes?: boolean;
 }): string => {
   const parts = ["t3", "update"];
-  if (input.requestedVersion !== undefined) {
-    parts.push(input.requestedVersion);
-  } else if (input.channel !== undefined) {
-    parts.push("--channel", input.channel);
-  }
+  if (input.requestedVersion !== undefined) parts.push(input.requestedVersion);
   if (input.allowDowngrade) parts.push("--allow-downgrade");
   if (input.assumeYes) parts.push("--yes");
   parts.push("--github-token", "$(gh auth token)");
@@ -110,9 +102,7 @@ const buildAuthenticatedUpdateCommand = (input: {
 };
 
 export const resolveNewestVersion = Effect.fn("cli.update.resolve_newest")(function* (
-  channel: CliReleaseChannel,
   explicitGithubToken?: string | undefined,
-  retryCommand?: string | undefined,
 ) {
   const httpClient = yield* HttpClient.HttpClient;
   const environment = yield* HostProcess.Environment;
@@ -152,40 +142,20 @@ export const resolveNewestVersion = Effect.fn("cli.update.resolve_newest")(funct
         () => new CliUpdateError({ reason: "The t3 release index had an unexpected shape." }),
       ),
     );
-    const version = newestCliReleaseVersion(releases, channel, {
-      includeDrafts: channel === "preview" && githubToken !== undefined,
-    });
+    const version = newestCliReleaseVersion(releases);
     if (version !== undefined) return version;
     if (releases.length === 0) break;
   }
-  if (channel === "preview") {
-    const command = retryCommand ?? buildAuthenticatedUpdateCommand({ channel: "preview" });
-    return yield* new CliUpdateError({
-      reason:
-        githubToken === undefined
-          ? `No published preview release was found. If it's behind auth, run \`${command}\`.`
-          : "No preview release was found. Make sure your GitHub token has access to pingdotgg/t3code.",
-    });
-  }
-  return yield* new CliUpdateError({ reason: `No published ${channel} release was found.` });
+  return yield* new CliUpdateError({ reason: "No published t3 release was found." });
 });
 
-/** The version an update mirror's feed file for this platform offers on `channel`. */
-export const resolveMirrorVersion = Effect.fn("cli.update.resolve_mirror")(function* (
-  mirror: { readonly organization: string; readonly feedUrl: string },
-  channel: CliReleaseChannel,
-) {
-  if (channel === "preview") {
-    return yield* new CliUpdateError({
-      reason: `${mirror.organization}'s update mirror has no preview builds.`,
-    });
-  }
+/** The version an update mirror's feed file for this platform offers. */
+export const resolveMirrorVersion = Effect.fn("cli.update.resolve_mirror")(function* (mirror: {
+  readonly organization: string;
+  readonly feedUrl: string;
+}) {
   const httpClient = yield* HttpClient.HttpClient;
-  const fileName = updateFeedFileName(
-    channel === "nightly" ? "nightly" : "latest",
-    yield* HostProcess.Platform,
-    yield* HostProcess.Architecture,
-  );
+  const fileName = updateFeedFileName(yield* HostProcess.Platform, yield* HostProcess.Architecture);
   const url = releaseAssetUrl(mirror.feedUrl, fileName);
   // Not the URL, whose query can hold the mirror's access token.
   const unreadable = new CliUpdateError({
@@ -201,13 +171,7 @@ export const resolveMirrorVersion = Effect.fn("cli.update.resolve_mirror")(funct
     }),
   );
   const version = /^version:\s*["']?([^"'\s]+)/m.exec(body)?.[1];
-  if (
-    version === undefined ||
-    !isExactServiceVersion(version) ||
-    cliReleaseChannelOf(version) !== channel
-  ) {
-    return yield* unreadable;
-  }
+  if (version === undefined || !isExactServiceVersion(version)) return yield* unreadable;
   return version;
 });
 
@@ -310,12 +274,6 @@ export const findWindowsShim = Effect.fn("cli.update.find_windows_shim")(functio
 
 const updateFlags = {
   ...projectLocationFlags,
-  channel: Flag.Literals("channel", CLI_RELEASE_CHANNELS).pipe(
-    Flag.withDescription(
-      "Release channel to follow. Defaults to the channel this t3 was published on.",
-    ),
-    Flag.optional,
-  ),
   allowDowngrade: Flag.Boolean("allow-downgrade").pipe(
     Flag.withDescription("Allow moving to an older version than the one running."),
     Flag.withDefault(false),
@@ -329,16 +287,14 @@ const updateFlags = {
   ),
   githubToken: Flag.String("github-token").pipe(
     Flag.withDescription(
-      "GitHub token for listing and downloading unlisted preview releases. Defaults to GH_TOKEN or GITHUB_TOKEN.",
+      "GitHub token for listing and downloading releases from a private repository. Defaults to GH_TOKEN or GITHUB_TOKEN.",
     ),
     Flag.optional,
   ),
 };
 
 const versionArgument = Argument.String("version").pipe(
-  Argument.withDescription(
-    "Exact version to install. Defaults to the newest release on the channel.",
-  ),
+  Argument.withDescription("Exact version to install. Defaults to the newest release."),
   Argument.optional,
 );
 
@@ -358,7 +314,6 @@ export const updateCommand = Command.make("update", {
         logsDir: config.logsDir,
         databasePath: config.dbPath,
         serverRuntimeStatePath: config.serverRuntimeStatePath,
-        channel: Option.getOrUndefined(flags.channel),
         requestedVersion: Option.getOrUndefined(flags.version),
         allowDowngrade: flags.allowDowngrade,
         assumeYes: flags.yes,
@@ -425,7 +380,6 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   readonly logsDir: string;
   readonly databasePath: string;
   readonly serverRuntimeStatePath: string;
-  readonly channel: CliReleaseChannel | undefined;
   readonly requestedVersion: string | undefined;
   readonly allowDowngrade: boolean;
   readonly assumeYes: boolean;
@@ -444,11 +398,7 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   const githubToken = resolveGithubToken(input.githubToken, environment);
 
   const currentVersion = packageJson.version;
-  const channel = input.channel ?? cliReleaseChannelOf(currentVersion);
-  const refusal = managedUpdateRefusal(
-    policy.document,
-    input.requestedVersion === undefined ? channel : cliReleaseChannelOf(input.requestedVersion),
-  );
+  const refusal = managedUpdateRefusal(policy.document);
   if (refusal !== undefined) {
     return yield* new CliUpdateError({ reason: refusal });
   }
@@ -459,7 +409,6 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   }
   const retryCommand = buildAuthenticatedUpdateCommand({
     requestedVersion: input.requestedVersion,
-    channel: input.channel,
     allowDowngrade: input.allowDowngrade,
     assumeYes: input.assumeYes,
   });
@@ -469,35 +418,9 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
     input.requestedVersion !== undefined
       ? Effect.succeed(input.requestedVersion)
       : mirror === undefined
-        ? resolveNewestVersion(channel, githubToken, retryCommand)
-        : resolveMirrorVersion(mirror, channel)
+        ? resolveNewestVersion(githubToken)
+        : resolveMirrorVersion(mirror)
   ).pipe(Effect.ensuring(Effect.sync(progress.finish)));
-  const targetChannel = cliReleaseChannelOf(targetVersion);
-
-  const currentChannel = cliReleaseChannelOf(currentVersion);
-  if (targetChannel === "preview" && currentChannel !== "preview") {
-    yield* Console.log(
-      [
-        `t3@${targetVersion} is a preview build.`,
-        "  Preview builds are cut by maintainers from unreleased branches to exercise the release",
-        "  pipeline. They can be broken, receive no fixes, and are never offered as updates; you",
-        `  will have to switch back to ${currentChannel} yourself with \`t3 update --channel ${currentChannel} --allow-downgrade\`.`,
-      ].join("\n"),
-    );
-    if (!(process.stdin.isTTY && process.stdout.isTTY)) {
-      return yield* new CliUpdateError({
-        reason:
-          "Refusing to install a preview build without confirmation. Run this from a terminal to confirm, or pass --channel preview from an interactive shell.",
-      });
-    }
-    const confirmed = yield* Prompt.run(
-      Prompt.Confirm({ message: "Install the preview build anyway?", initial: false }),
-    ).pipe(Effect.catchTags({ QuitError: () => Effect.succeed(false) }));
-    if (!confirmed) {
-      yield* Console.log("Left as is.");
-      return;
-    }
-  }
 
   const status = yield* service.status;
   // Service names are per user, so another home's unit belongs to a different install.
@@ -522,8 +445,8 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   if (executableCurrent && serviceCurrent) {
     yield* Console.log(
       serviceVersion !== undefined
-        ? `t3 and its background service are already on ${targetVersion} (${targetChannel}).`
-        : `t3 is already on ${targetVersion} (${targetChannel}).`,
+        ? `t3 and its background service are already on ${targetVersion}.`
+        : `t3 is already on ${targetVersion}.`,
     );
     return;
   }
@@ -542,15 +465,13 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
 
   progress.heading(
     executableCurrent && restartPending
-      ? `The background service is still running the version before ${targetVersion} (${targetChannel}).`
+      ? `The background service is still running the version before ${targetVersion}.`
       : executableCurrent
-        ? `Updating the background service ${serviceVersion ?? "(unknown version)"} -> ${targetVersion} (${targetChannel}).`
+        ? `Updating the background service ${serviceVersion ?? "(unknown version)"} -> ${targetVersion}.`
         : alreadyOnDisk
           ? "Switching X Code"
           : "Updating X Code",
-    executableCurrent
-      ? ""
-      : `${currentVersion} → ${targetVersion}${targetChannel === "stable" ? "" : ` (${targetChannel})`}`,
+    executableCurrent ? "" : `${currentVersion} → ${targetVersion}`,
   );
   let restartService = false;
   if (serviceInstalled && !serviceCurrent) {

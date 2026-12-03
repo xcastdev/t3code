@@ -1,6 +1,6 @@
 # Release Runbook
 
-There are two channels: **stable**, published by `.github/workflows/release.yml`, and **dev**, which is a local `vp run dev`. There are no nightly or preview builds.
+There are two flavors: **stable**, published by `.github/workflows/release.yml`, and **dev**, which is a local `vp run dev`.
 
 ## Cutting a release
 

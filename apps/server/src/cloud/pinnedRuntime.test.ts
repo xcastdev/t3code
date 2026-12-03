@@ -601,20 +601,25 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
     }),
   );
 
-  it.effect("downloads draft preview release assets via the GitHub API when authenticated", () =>
+  it.effect("downloads unpublished release assets via the GitHub API when authenticated", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pinned-preview-" });
-      const previewVersion = "1.2.4-preview.20261112.4603";
-      const previewArchive = `t3-${previewVersion}-linux-x64.tar.gz`;
-      const checksums = `${yield* archiveHex(archiveBytes)}  ${previewArchive}\n`;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pinned-draft-" });
+      const draftVersion = "1.2.4";
+      const draftArchive = `t3-${draftVersion}-linux-x64.tar.gz`;
+      const checksums = `${yield* archiveHex(archiveBytes)}  ${draftArchive}\n`;
       const requests: Array<{
         readonly url: string;
         readonly accept: string | undefined;
         readonly authorization: string | undefined;
       }> = [];
       const httpClient = HttpClient.make((request) => {
+        if (request.url.startsWith("https://github.com/")) {
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(request, new Response("Not Found", { status: 404 })),
+          );
+        }
         requests.push({
           url: request.url,
           accept: request.headers.accept,
@@ -629,7 +634,7 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
               request,
               Response.json([
                 {
-                  tag_name: `v${previewVersion}`,
+                  tag_name: `v${draftVersion}`,
                   draft: true,
                   assets: [
                     {
@@ -637,7 +642,7 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
                       url: "https://api.github.com/repos/pingdotgg/t3code/releases/assets/101",
                     },
                     {
-                      name: previewArchive,
+                      name: draftArchive,
                       url: "https://api.github.com/repos/pingdotgg/t3code/releases/assets/102",
                     },
                   ],
@@ -657,7 +662,7 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
 
       const paths = yield* ensurePinnedRuntimeInstalled({
         baseDir,
-        version: previewVersion,
+        version: draftVersion,
         fs,
         path,
         platform: "linux",
@@ -689,19 +694,26 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
     }),
   );
 
-  it.effect("treats a missing preview release in the GitHub API as unpublished", () =>
+  it.effect("treats a release missing from the GitHub API as unpublished", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pinned-preview-missing-" });
-      const previewVersion = "1.2.4-preview.20261112.9999";
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pinned-draft-missing-" });
+      const draftVersion = "1.2.4";
       const httpClient = HttpClient.make((request) =>
-        Effect.succeed(HttpClientResponse.fromWeb(request, Response.json([]))),
+        Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            request.url.startsWith("https://github.com/")
+              ? new Response("Not Found", { status: 404 })
+              : Response.json([]),
+          ),
+        ),
       );
 
       const error = yield* ensurePinnedRuntimeInstalled({
         baseDir,
-        version: previewVersion,
+        version: draftVersion,
         fs,
         path,
         platform: "linux",

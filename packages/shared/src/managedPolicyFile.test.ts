@@ -152,6 +152,14 @@ describe("readManagedPolicy", () => {
         yield* read("darwin", { [managedPolicyPath("darwin")]: typo }),
         '["limits"]["maxRuntimeMod"]',
       );
+      const retired = JSON.stringify({
+        ...settings,
+        limits: { updates: { mode: "auto", allowNightly: false } },
+      });
+      assert.equal(
+        yield* read("darwin", { [managedPolicyPath("darwin")]: retired }),
+        managedPolicyPath("darwin"),
+      );
       assert.isUndefined(yield* read("darwin", {}));
       assert.include(
         yield* read("darwin", { ...profile, ...file }, plutil),
@@ -234,6 +242,7 @@ describe("readManagedPolicy", () => {
               dword("Telemetry", 0),
               text("Settings", '{"enableAgentBrowserAccess": {"value": false, "locked": true}}'),
               text("UpdatesMode", "off"),
+              // Older templates wrote AllowNightly; it reads as nothing.
               dword("AllowNightly", 1),
               dword("Updates", 1),
               dword("Clients", 1),
@@ -253,7 +262,7 @@ describe("readManagedPolicy", () => {
           limits: {
             maxRuntimeMode: "auto-accept-edits",
             telemetry: false,
-            updates: { mode: "off", allowNightly: true },
+            updates: { mode: "off" },
             clients: ["desktop", "local-browser", "remote"],
             providers: { allowedDrivers: ["codex", "claudeAgent", "UnknownDriver"] },
           },

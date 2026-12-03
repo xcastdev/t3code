@@ -218,17 +218,31 @@ export const TerminalFontSize = Schema.Int.check(
 export type TerminalFontSize = typeof TerminalFontSize.Type;
 const DEFAULT_TERMINAL_FONT_SIZE: TerminalFontSize = 12;
 
-// "artwork" follows the running channel and shows nothing on Latest. The fixed artwork
-// modes let any channel opt into a specific channel's art.
+// "artwork" shows the dev art on dev builds and nothing on production; "dev-artwork" forces it.
 export const EnvironmentIdentificationMode = Schema.Literals([
   "artwork",
-  "nightly-artwork",
   "dev-artwork",
   "pill",
   "none",
 ]);
 export type EnvironmentIdentificationMode = typeof EnvironmentIdentificationMode.Type;
 export const DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE: EnvironmentIdentificationMode = "artwork";
+
+// Saved by releases that shipped a nightly channel.
+const LegacyNightlyArtwork = Schema.Literal("nightly-artwork").pipe(
+  Schema.decodeTo(
+    EnvironmentIdentificationMode,
+    SchemaTransformation.transform({
+      decode: (): EnvironmentIdentificationMode => "artwork",
+      encode: () => "nightly-artwork" as const,
+    }),
+  ),
+);
+
+const EnvironmentIdentificationModeSetting = Schema.Union([
+  EnvironmentIdentificationMode,
+  LegacyNightlyArtwork,
+]);
 
 export const SnapShotKeyChord = KeybindingShortcut.check(
   Schema.makeFilter(
@@ -512,7 +526,7 @@ export const ClientSettingsSchema = Schema.Struct({
   diffFilesCollapsed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   diffIgnoreWhitespace: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   diffLayout: DiffLayout.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_DIFF_LAYOUT))),
-  environmentIdentificationMode: EnvironmentIdentificationMode.pipe(
+  environmentIdentificationMode: EnvironmentIdentificationModeSetting.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE)),
   ),
   glassOpacity: GlassOpacity.pipe(

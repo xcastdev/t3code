@@ -105,7 +105,6 @@ jobs:
         name: Resolve previous release tag
         run: |
           node scripts/resolve-previous-release-tag.ts \
-            --channel stable \
             --current-tag "${{ steps.release_meta.outputs.tag }}" \
             --github-output
 

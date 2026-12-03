@@ -18,7 +18,6 @@ function makeState(overrides: Partial<DesktopUpdateState> = {}): DesktopUpdateSt
   return {
     enabled: true,
     status: "idle",
-    channel: "latest",
     currentVersion: "1.2.3",
     hostArch: "arm64",
     appArch: "arm64",
@@ -159,7 +158,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("desktop app upda
     }),
   );
 
-  it.effect("succeeds without an install when a track switch finds the host current", () =>
+  it.effect("fails when the desktop app is already up to date", () =>
     Effect.gen(function* () {
       const { service } = yield* makeHarness({
         reports: (requestId) => [
@@ -168,12 +167,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("desktop app upda
           }),
         ],
       });
-      const trackSwitch = { channel: "latest" as const, targetVersion: "1.2.3" };
 
-      expect(yield* service.run(() => Effect.void, trackSwitch)).toEqual({
-        targetVersion: "1.2.3",
-        method: "desktop-app",
-      });
+      expect((yield* service.run(() => Effect.void).pipe(Effect.flip)).reason).toBe(
+        "The X Code desktop app on this machine is already up to date on 1.2.3.",
+      );
     }),
   );
 
@@ -202,35 +199,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("desktop app upda
         (yield* service.commit(prepared.desktopUpdateToken ?? "missing").pipe(Effect.flip)).reason,
       ).toBe("installer refused");
     }),
-  );
-
-  it.effect.each([true, false])(
-    "carries the track mismatch only for its own failure (%s)",
-    (matchingReason) =>
-      Effect.gen(function* () {
-        const mismatch = "This Stable build can't update from the Nightly track on its own.";
-        const reason = matchingReason ? mismatch : "The desktop update was cancelled.";
-        const { service } = yield* makeHarness({
-          reports: (requestId) => [
-            report(
-              requestId,
-              makeState({
-                status: "error",
-                channel: "nightly",
-                message: mismatch,
-                errorContext: "check",
-                trackMismatch: { buildChannel: "latest" },
-              }),
-              { outcome: "failed", reason },
-            ),
-          ],
-        });
-        const error = yield* service.run(() => Effect.void).pipe(Effect.flip);
-        expect(error.reason).toBe(reason);
-        expect(error.trackMismatch).toEqual(
-          matchingReason ? { buildChannel: "latest", savedChannel: "nightly" } : undefined,
-        );
-      }),
   );
 
   it.effect("fails when the desktop stops reporting before a terminal outcome", () =>

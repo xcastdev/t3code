@@ -22,7 +22,7 @@ function elf(loads: Array<{ offset: bigint; address: bigint; size: bigint }>) {
 }
 
 describe("Linux ARM64 SEA page compatibility", () => {
-  it("rejects the relocated SEA note from nightly 3512", () => {
+  it("rejects the relocated SEA note from build 3512", () => {
     expect(() =>
       assertLinuxArm64PageCompatibility(
         elf([{ offset: 0x8faf000n, address: 0x1015d000n, size: 0x1003000n }]),

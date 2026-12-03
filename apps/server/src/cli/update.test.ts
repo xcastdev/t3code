@@ -52,7 +52,7 @@ const unrelatedLsof = ProcessRunner.ProcessRunner.of({
 
 afterEach(() => vi.restoreAllMocks());
 
-it.effect("authenticates each release page until the requested channel is found", () =>
+it.effect("authenticates each release page until a stable release is found", () =>
   Effect.gen(function* () {
     const pages: string[] = [];
     const httpClient = HttpClient.make((request) => {
@@ -63,10 +63,10 @@ it.effect("authenticates each release page until the requested channel is found"
       assert.equal(request.headers.authorization, "Bearer gh-token");
       const page = url.searchParams.get("page") ?? "";
       pages.push(page);
-      const tag_name = page === "1" ? "v1.2.4-preview.20260101.1" : "v1.2.3";
+      const tag_name = page === "1" ? "v1.2.4-beta.1" : "v1.2.3";
       return Effect.succeed(HttpClientResponse.fromWeb(request, Response.json([{ tag_name }])));
     });
-    const version = yield* resolveNewestVersion("stable").pipe(
+    const version = yield* resolveNewestVersion().pipe(
       Effect.provideService(HostProcess.Environment, { GH_TOKEN: "gh-token" }),
       Effect.provideService(HttpClient.HttpClient, httpClient),
     );
@@ -75,67 +75,52 @@ it.effect("authenticates each release page until the requested channel is found"
   }),
 );
 
-it.effect(
-  "uses --github-token to resolve draft preview releases and explains auth when missing",
-  () =>
-    Effect.gen(function* () {
-      const authHeaders: Array<string | undefined> = [];
-      const httpClient = HttpClient.make((request) => {
-        authHeaders.push(request.headers.authorization);
-        const releases =
-          request.headers.authorization === "Bearer cli-token"
-            ? [
-                { tag_name: "v1.2.5", draft: true },
-                { tag_name: "v1.2.5-preview.20261112.4603", draft: true },
-                { tag_name: "v1.2.4" },
-              ]
-            : [{ tag_name: "v1.2.4" }];
-        return Effect.succeed(HttpClientResponse.fromWeb(request, Response.json(releases)));
-      });
-
-      const previewVersion = yield* resolveNewestVersion("preview", "cli-token").pipe(
-        Effect.provideService(HostProcess.Environment, { GH_TOKEN: "env-token" }),
-        Effect.provideService(HttpClient.HttpClient, httpClient),
-      );
-      assert.equal(previewVersion, "1.2.5-preview.20261112.4603");
-      assert.deepStrictEqual(authHeaders, ["Bearer cli-token"]);
-
-      // Stable still ignores draft releases even when authenticated.
-      const stableVersion = yield* resolveNewestVersion("stable", "cli-token").pipe(
-        Effect.provideService(HostProcess.Environment, {}),
-        Effect.provideService(HttpClient.HttpClient, httpClient),
-      );
-      assert.equal(stableVersion, "1.2.4");
-
-      const unauthenticated = yield* resolveNewestVersion("preview").pipe(
-        Effect.flip,
-        Effect.provideService(HostProcess.Environment, {}),
-        Effect.provideService(
-          HttpClient.HttpClient,
-          HttpClient.make((request) =>
-            Effect.succeed(HttpClientResponse.fromWeb(request, Response.json([]))),
-          ),
+it.effect("prefers --github-token, skips drafts, and explains a rejected token", () =>
+  Effect.gen(function* () {
+    const authHeaders: Array<string | undefined> = [];
+    const httpClient = HttpClient.make((request) => {
+      authHeaders.push(request.headers.authorization);
+      return Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          Response.json([{ tag_name: "v1.2.5", draft: true }, { tag_name: "v1.2.4" }]),
         ),
       );
-      assert.equal(
-        unauthenticated.message,
-        "No published preview release was found. If it's behind auth, run `t3 update --channel preview --github-token $(gh auth token)`.",
-      );
+    });
 
-      const rejected = yield* resolveNewestVersion("preview", "bad-token").pipe(
-        Effect.flip,
-        Effect.provideService(HostProcess.Environment, {}),
-        Effect.provideService(
-          HttpClient.HttpClient,
-          HttpClient.make((request) =>
-            Effect.succeed(
-              HttpClientResponse.fromWeb(request, new Response("Unauthorized", { status: 401 })),
-            ),
+    const version = yield* resolveNewestVersion("cli-token").pipe(
+      Effect.provideService(HostProcess.Environment, { GH_TOKEN: "env-token" }),
+      Effect.provideService(HttpClient.HttpClient, httpClient),
+    );
+    assert.equal(version, "1.2.4");
+    assert.deepStrictEqual(authHeaders, ["Bearer cli-token"]);
+
+    const missing = yield* resolveNewestVersion().pipe(
+      Effect.flip,
+      Effect.provideService(HostProcess.Environment, {}),
+      Effect.provideService(
+        HttpClient.HttpClient,
+        HttpClient.make((request) =>
+          Effect.succeed(HttpClientResponse.fromWeb(request, Response.json([]))),
+        ),
+      ),
+    );
+    assert.equal(missing.message, "No published t3 release was found.");
+
+    const rejected = yield* resolveNewestVersion("bad-token").pipe(
+      Effect.flip,
+      Effect.provideService(HostProcess.Environment, {}),
+      Effect.provideService(
+        HttpClient.HttpClient,
+        HttpClient.make((request) =>
+          Effect.succeed(
+            HttpClientResponse.fromWeb(request, new Response("Unauthorized", { status: 401 })),
           ),
         ),
-      );
-      assert.include(rejected.message, "GitHub rejected the provided token");
-    }),
+      ),
+    );
+    assert.include(rejected.message, "GitHub rejected the provided token");
+  }),
 );
 
 it.effect("reads the newest version from the update feed file a mirror publishes", () =>
@@ -145,13 +130,8 @@ it.effect("reads the newest version from the update feed file a mirror publishes
       organization: "Example Corp",
       feedUrl: "https://updates.example.com/t3code/?token=abc",
     };
-    const resolve = (
-      channel: "stable" | "nightly" | "preview",
-      platform: NodeJS.Platform,
-      arch: string,
-      feed: string,
-    ) =>
-      resolveMirrorVersion(mirror, channel).pipe(
+    const resolve = (platform: NodeJS.Platform, arch: string, feed: string) =>
+      resolveMirrorVersion(mirror).pipe(
         Effect.map((version): string => version),
         Effect.catchTags({ CliUpdateError: (error) => Effect.succeed(`error: ${error.reason}`) }),
         Effect.provideService(HostProcess.Platform, platform),
@@ -165,31 +145,22 @@ it.effect("reads the newest version from the update feed file a mirror publishes
         ),
       );
 
-    assert.equal(
-      yield* resolve("stable", "darwin", "arm64", "version: 1.4.0\nfiles: []\n"),
-      "1.4.0",
-    );
-    assert.equal(
-      yield* resolve("nightly", "linux", "arm64", "version: '1.5.0-nightly.20261101.2'\n"),
-      "1.5.0-nightly.20261101.2",
-    );
+    assert.equal(yield* resolve("darwin", "arm64", "version: 1.4.0\nfiles: []\n"), "1.4.0");
+    assert.equal(yield* resolve("linux", "arm64", "version: '1.5.0'\n"), "1.5.0");
     assert.deepStrictEqual(requested, [
       "https://updates.example.com/t3code/latest-mac.yml?token=abc",
-      "https://updates.example.com/t3code/nightly-linux-arm64.yml?token=abc",
+      "https://updates.example.com/t3code/latest-linux-arm64.yml?token=abc",
     ]);
-    // A feed for the wrong track is not trusted to mean the requested one.
     assert.include(
-      yield* resolve("stable", "win32", "x64", "version: 1.5.0-nightly.20261101.2\n"),
+      yield* resolve("win32", "x64", "not a feed\n"),
       "Could not read latest.yml from Example Corp's update mirror.",
     );
-    assert.include(yield* resolve("preview", "win32", "x64", ""), "has no preview builds");
   }),
 );
 
 it.layer(NodeServices.layer)("t3 update under a managed policy", (it) => {
   const runWithPolicy = (
     updates: ManagedUpdatesPolicy,
-    input: { readonly channel?: "stable" | "nightly"; readonly requestedVersion?: string } = {},
     httpClient = HttpClient.make(() => Effect.die("unexpected release lookup")),
   ) =>
     runUpdate({
@@ -197,8 +168,7 @@ it.layer(NodeServices.layer)("t3 update under a managed policy", (it) => {
       logsDir: "/unused",
       databasePath: "/unused",
       serverRuntimeStatePath: "/unused",
-      channel: input.channel,
-      requestedVersion: input.requestedVersion,
+      requestedVersion: undefined,
       allowDowngrade: false,
       assumeYes: true,
     }).pipe(
@@ -225,31 +195,11 @@ it.layer(NodeServices.layer)("t3 update under a managed policy", (it) => {
     }),
   );
 
-  it.effect("refuses nightly releases when the policy disallows them", () =>
-    Effect.gen(function* () {
-      const byChannel = yield* runWithPolicy(
-        { mode: "auto", allowNightly: false },
-        { channel: "nightly" },
-      );
-      const byVersion = yield* runWithPolicy(
-        { mode: "auto", allowNightly: false },
-        { channel: "stable", requestedVersion: "1.2.0-nightly.20261028.1" },
-      );
-      for (const error of [byChannel, byVersion]) {
-        assert.equal(
-          error.message,
-          "Example Corp manages X Code updates. Only stable releases can be installed.",
-        );
-      }
-    }),
-  );
-
   it.effect("looks for updates on the policy's mirror, never the public releases", () =>
     Effect.gen(function* () {
       const requested: string[] = [];
       const error = yield* runWithPolicy(
         { mode: "auto", feedUrl: "https://updates.example.com/t3code" },
-        { channel: "stable" },
         HttpClient.make((request) => {
           requested.push(new URL(request.url).origin);
           return Effect.succeed(
@@ -675,7 +625,6 @@ it.layer(NodeServices.layer)("t3 update with a background service", (it) => {
         logsDir: baseDir,
         databasePath: path.join(baseDir, "statev2.sqlite"),
         serverRuntimeStatePath: path.join(baseDir, "server-runtime.json"),
-        channel: undefined,
         requestedVersion: version,
         allowDowngrade: false,
         assumeYes: false,
@@ -754,7 +703,6 @@ it.layer(NodeServices.layer)("t3 update with a service whose home it cannot read
         logsDir: baseDir,
         databasePath: path.join(baseDir, "statev2.sqlite"),
         serverRuntimeStatePath: path.join(baseDir, "server-runtime.json"),
-        channel: undefined,
         requestedVersion: targetVersion,
         allowDowngrade: false,
         assumeYes: true,
@@ -879,7 +827,6 @@ it.layer(NodeServices.layer)("t3 update checks the database before switching", (
         logsDir: baseDir,
         databasePath,
         serverRuntimeStatePath: path.join(baseDir, "server-runtime.json"),
-        channel: undefined,
         requestedVersion: targetVersion,
         allowDowngrade: true,
         assumeYes: true,
@@ -937,7 +884,6 @@ it.layer(NodeServices.layer)("t3 update checks the database before switching", (
         logsDir: baseDir,
         databasePath: path.join(baseDir, "userdata", "statev2.sqlite"),
         serverRuntimeStatePath: path.join(baseDir, "server-runtime.json"),
-        channel: undefined,
         requestedVersion: "99.0.0",
         allowDowngrade: false,
         assumeYes: true,
@@ -992,7 +938,6 @@ it.layer(NodeServices.layer)("t3 update checks the database before switching", (
         logsDir: baseDir,
         databasePath: path.join(baseDir, "userdata", "statev2.sqlite"),
         serverRuntimeStatePath: path.join(baseDir, "server-runtime.json"),
-        channel: undefined,
         requestedVersion: "99.0.0",
         allowDowngrade: false,
         assumeYes: true,

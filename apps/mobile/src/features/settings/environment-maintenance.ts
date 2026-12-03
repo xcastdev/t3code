@@ -7,7 +7,6 @@ import {
 } from "@t3tools/contracts";
 import {
   CLI_RELEASES_PAGE_URL,
-  cliReleaseChannelOf,
   cliReleaseIndexPageUrl,
   newestCliReleaseVersion,
 } from "@t3tools/shared/cliRelease";
@@ -67,25 +66,14 @@ async function fetchReleases(url: string, accept: string, signal: AbortSignal) {
 }
 
 export async function findEnvironmentUpdate(currentVersion: string, signal: AbortSignal) {
-  const channel = cliReleaseChannelOf(currentVersion);
-  // Public release pages avoid the anonymous API quota shared by devices on the same network.
+  // The public release page avoids the anonymous API quota shared by devices on the same network.
   const response = await fetchReleases(
-    channel === "stable" ? `${CLI_RELEASES_PAGE_URL}/latest` : `${CLI_RELEASES_PAGE_URL}.atom`,
-    channel === "stable" ? "application/json" : "application/atom+xml",
+    `${CLI_RELEASES_PAGE_URL}/latest`,
+    "application/json",
     signal,
   );
-  const releases =
-    channel === "stable"
-      ? [decodeRelease(await response.json())]
-      : Array.from(
-          (await response.text()).matchAll(
-            /<id>tag:github\.com,2008:Repository\/\d+\/([^<]+)<\/id>/g,
-          ),
-          ([, tag_name = ""]) => ({ tag_name }),
-        );
-  let version = newestCliReleaseVersion(releases, channel);
+  let version = newestCliReleaseVersion([decodeRelease(await response.json())]);
 
-  // The feed only includes ten releases, so later nightlies can displace a published preview.
   for (let page = 1; version === undefined; page++) {
     const response = await fetchReleases(
       cliReleaseIndexPageUrl(page),
@@ -93,11 +81,10 @@ export async function findEnvironmentUpdate(currentVersion: string, signal: Abor
       signal,
     );
     const releases = decodeReleases(await response.json());
-    version = newestCliReleaseVersion(releases, channel);
+    version = newestCliReleaseVersion(releases);
     if (releases.length < 100) break;
   }
 
-  if (version === undefined)
-    throw new Error(m(msg("No {channel} release was found.", { channel })));
+  if (version === undefined) throw new Error(m(msg("No release was found.")));
   return compareSemverVersions(version, currentVersion) > 0 ? version : null;
 }

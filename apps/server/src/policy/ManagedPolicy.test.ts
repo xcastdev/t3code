@@ -471,14 +471,14 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
     () =>
       Effect.gen(function* () {
         const base = { schemaVersion: 1, organization: "Example Corp" };
+        // Older policies may still carry the retired allowNightly key.
         const updates = {
           mode: "auto" as const,
           feedUrl: "https://updates.example/t3",
           allowNightly: false,
         };
         const policy = yield* loadFrom(JSON.stringify({ ...base, limits: { updates } }));
-        const { feedUrl: _feedUrl, ...clientUpdates } = updates;
-        assert.deepEqual(policy.summary?.limits, { updates: clientUpdates });
+        assert.deepEqual(policy.summary?.limits, { updates: { mode: "auto" } });
         for (const invalid of [
           { mode: "auto", feedUrl: "http://updates.example/t3" },
           { mode: "manual" },
