@@ -74,7 +74,7 @@ export const ConnectionBlockedReason = Schema.Literals([
 ]);
 export type ConnectionBlockedReason = typeof ConnectionBlockedReason.Type;
 
-/** A part of the path to an environment: this device, a relay, or T3 Code on the host. */
+/** A part of the path to an environment: this device, a relay, or X Code on the host. */
 export const ConnectionHop = Schema.Literals(["device", "relay", "server"]);
 export type ConnectionHop = typeof ConnectionHop.Type;
 
@@ -85,7 +85,7 @@ export type ConnectionFailureCause = typeof ConnectionFailureCause.Type;
 /**
  * Where and why a failure happened, when the code that saw it knows. See
  * `presentConnectionDiagnosis`. `via` names the route when the hop alone does
- * not: T3 Code on the host can fail behind a relay or on a direct route.
+ * not: X Code on the host can fail behind a relay or on a direct route.
  */
 const ConnectionFailureFields = {
   hop: Schema.optionalKey(ConnectionHop),

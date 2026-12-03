@@ -45,7 +45,7 @@ const make = Effect.gen(function* () {
       () =>
         new OrchestratorMcpFailure({
           code: "orchestration_error",
-          message: "T3 Code could not create a directory for the search.",
+          message: "X Code could not create a directory for the search.",
         }),
     ),
   );
@@ -56,7 +56,7 @@ const make = Effect.gen(function* () {
         () =>
           new OrchestratorMcpFailure({
             code: "orchestration_error",
-            message: "T3 Code could not read its settings.",
+            message: "X Code could not read its settings.",
           }),
       ),
     );

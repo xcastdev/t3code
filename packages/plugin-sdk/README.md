@@ -1,10 +1,10 @@
 # @t3tools/plugin-sdk
 
-Build trusted T3 Code plugins: panels that live beside chat, an optional backend that runs in the environment, and operations that both panels and agents can call.
+Build trusted X Code plugins: panels that live beside chat, an optional backend that runs in the environment, and operations that both panels and agents can call.
 
 ## Trust
 
-A plugin with a backend runs with the ordinary privileges of the OS account that runs T3 Code. T3 runs it in its own process to contain crashes, not to sandbox it. Installing a backend asks the user to confirm they trust its author. Only install plugins you would run as a script.
+A plugin with a backend runs with the ordinary privileges of the OS account that runs X Code. T3 runs it in its own process to contain crashes, not to sandbox it. Installing a backend asks the user to confirm they trust its author. Only install plugins you would run as a script.
 
 Panels run in a sandboxed frame. They get no T3 credentials, no filesystem access, and no network path to your backend. Everything goes through the T3 bridge.
 

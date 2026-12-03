@@ -90,10 +90,10 @@ export default function ThreadDetailsMcpSection(props: {
         >
           <PlugIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-sm font-medium text-foreground/80">T3 Code</span>
+            <span className="truncate text-sm font-medium text-foreground/80">X Code</span>
             <span className="truncate text-2xs text-muted-foreground">Built in</span>
           </span>
-          <Switch checked disabled aria-label="T3 Code is always on" />
+          <Switch checked disabled aria-label="X Code is always on" />
         </li>
         {rows.map((row) => (
           <li

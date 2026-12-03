@@ -47,7 +47,7 @@ const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
 
 it("reserves the built-in catalog gateway's MCP server name", () => {
   expect(() => decodeServerSettingsPatch({ mcpServers: { t3_catalog: null } })).toThrow(
-    /"t3_catalog" is reserved for T3 Code/,
+    /"t3_catalog" is reserved for X Code/,
   );
   expect(decodeServerSettingsPatch({ mcpServers: { linear: null } }).mcpServers).toEqual({
     linear: null,

@@ -16,7 +16,7 @@ function describeReadFailure(error: unknown): string {
     if (error._tag === "EnvironmentAuthorizationError")
       return "This connection lacks permission to read Work on this environment.";
   }
-  return "Work isn't available on this environment. It may need a newer T3 Code server.";
+  return "Work isn't available on this environment. It may need a newer X Code server.";
 }
 
 /** One bounded Work read. The shared atom owns caching, stream refresh and cleanup. */

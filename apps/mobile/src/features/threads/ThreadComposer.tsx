@@ -459,7 +459,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           ? gt("Reconnect to change this chat's {setting}. An agent may own it.", { setting })
           : gt(
               "{product} is still confirming whether an agent owns this chat's {setting}. Try again in a moment.",
-              { product: "T3 Code", setting },
+              { product: "X Code", setting },
             ),
       );
       return true;

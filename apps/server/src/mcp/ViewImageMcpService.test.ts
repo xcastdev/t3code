@@ -111,7 +111,7 @@ it.effect("refuses paths outside the workspace, T3's own data, and files that ar
       "../outside/secret.png": "outside this thread's workspace",
       [`${outside}/secret.png`]: "outside this thread's workspace",
       "docs/link.png": "outside this thread's workspace",
-      [internal]: "T3 Code's own data",
+      [internal]: "X Code's own data",
       "missing.png": "No file at",
       docs: "is not a file",
       "notes.txt": "is not a PNG, JPEG, WebP or GIF image",

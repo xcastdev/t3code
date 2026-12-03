@@ -79,7 +79,7 @@ const makeHarness = (input: {
           ClientCapabilities.ClientPresentation,
           ClientCapabilities.ClientPresentation.of({
             metadata: {
-              label: "T3 Code Test",
+              label: "X Code Test",
               deviceType: "mobile",
               os: "test",
             },

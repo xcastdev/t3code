@@ -88,7 +88,7 @@ function ConnectRelayForm() {
       description={
         !available ? (
           gt(
-            "This browser cannot keep a relay account on this page. Open T3 Code over HTTPS or use the desktop app.",
+            "This browser cannot keep a relay account on this page. Open X Code over HTTPS or use the desktop app.",
           )
         ) : problem === null ? (
           gt(

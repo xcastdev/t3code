@@ -64,7 +64,7 @@ export interface VerifiedSession {
   readonly proofKeyThumbprint?: string;
   readonly runtimeModeCeiling?: RuntimeMode;
   readonly mcpResource?: string;
-  /** An MCP client that is another T3 Code environment's peer link. */
+  /** An MCP client that is another X Code environment's peer link. */
   readonly peerLink?: true;
 }
 

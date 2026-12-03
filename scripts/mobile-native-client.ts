@@ -736,16 +736,27 @@ const build = Effect.fn("nativeClient.build")(function* (
       yield* buildIosOnEas(staging);
     } else if (platform === "ios") {
       const output = yield* fs.makeTempDirectoryScoped({ prefix: "t3-native-client-" });
-      yield* command("pod", ["install"], true, path.join(mobile, "ios"));
+      const ios = path.join(mobile, "ios");
+      yield* command("pod", ["install"], true, ios);
+      const workspaces = (yield* fs.readDirectory(ios)).filter((name) =>
+        name.endsWith(".xcworkspace"),
+      );
+      const [workspace] = workspaces;
+      if (workspaces.length !== 1 || workspace === undefined) {
+        return yield* new NativeClientError({
+          message: "Expected one iOS workspace after Expo prebuild and pod install.",
+        });
+      }
+      const scheme = path.basename(workspace, ".xcworkspace");
       // One device-independent arm64 simulator build installs on every iPhone and iPad simulator.
       yield* command(
         "xcrun",
         [
           "xcodebuild",
           "-workspace",
-          path.join(mobile, "ios/T3CodeDev.xcworkspace"),
+          path.join(ios, workspace),
           "-scheme",
-          "T3CodeDev",
+          scheme,
           "-configuration",
           "Debug",
           "-destination",
@@ -759,7 +770,7 @@ const build = Effect.fn("nativeClient.build")(function* (
         true,
       );
       yield* command("ditto", [
-        path.join(output, "Build/Products/Debug-iphonesimulator", artifactNames.ios),
+        path.join(output, "Build/Products/Debug-iphonesimulator", `${scheme}.app`),
         path.join(staging, artifactNames.ios),
       ]);
     } else {
@@ -1139,7 +1150,7 @@ const installIntoSession = Effect.fn("nativeClient.installIntoSession")(function
   // A session behind a gateway (a device pool) is reachable only with the config that opened it.
   const target = ["--session", session, ...(config ? ["--config", config] : [])];
   // Daemon variables in the shell (a device-pool login) override the config and authenticate
-  // as someone who does not hold this lease; T3 Code's own launcher drops them the same way.
+  // as someone who does not hold this lease; X Code's own launcher drops them the same way.
   const agentDeviceEnvironment = config
     ? ["AGENT_DEVICE_DAEMON_BASE_URL", "AGENT_DEVICE_DAEMON_AUTH_TOKEN", "AGENT_DEVICE_CONFIG"]
     : [];
@@ -1244,7 +1255,7 @@ const main = Command.make(
     ),
     config: Flag.String("config").pipe(
       Flag.withDescription(
-        "With --session, the agent-device config the session was opened with (T3 Code's device_open returns it in targetArgs). Needed for a device pool behind a gateway.",
+        "With --session, the agent-device config the session was opened with (X Code's device_open returns it in targetArgs). Needed for a device pool behind a gateway.",
       ),
       Flag.optional,
     ),

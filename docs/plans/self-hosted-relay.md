@@ -1,6 +1,6 @@
 Github Tracked: false
 
-# T3 Code self-hosted relay implementation plan
+# X Code self-hosted relay implementation plan
 
 Baseline: 09b04a5d49. Slug: self-hosted-relay. Plan for the agreed specification and subsequent revisions in the parent conversation. No application code, commit, PR, or deployment is part of this planning task.
 

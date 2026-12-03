@@ -219,7 +219,7 @@ export function describeResourceFailure(error: unknown): string {
     case "McpCatalogProviderLimitExceededError":
       return "That provider already has the most MCP servers it can expose.";
     case "McpCatalogUnsupportedProviderError":
-      return "That provider can't receive MCP servers from T3 Code.";
+      return "That provider can't receive MCP servers from X Code.";
     case "McpCatalogOperationError":
       return field(error, "message") ?? "The environment rejected this change.";
     default:
@@ -312,9 +312,9 @@ export type SkillDeploymentAction = "install" | "update" | "uninstall";
 
 /**
  * What one install folder allows. For a skill (`skillKey`), an empty folder
- * can receive it and its own T3 Code copy can be updated or removed. Without a
- * skill, any T3 Code copy can be removed, including one whose skill was
- * renamed or deleted. A copy edited outside T3 Code is never touched.
+ * can receive it and its own X Code copy can be updated or removed. Without a
+ * skill, any X Code copy can be removed, including one whose skill was
+ * renamed or deleted. A copy edited outside X Code is never touched.
  */
 export function skillDeploymentActions(
   item: Pick<SkillDeploymentTargetSummary, "status" | "key">,

@@ -353,7 +353,7 @@ const authenticateDesktopSshEnvironment = Effect.fn(
         reason: "configuration",
         detail: m(
           msg(
-            "{label} runs T3 Code {serverVersion}, but this desktop is {appVersion}, and that server could not accept its pairing. Restart the T3 server on {label} so it runs {appVersion}, then retry.",
+            "{label} runs X Code {serverVersion}, but this desktop is {appVersion}, and that server could not accept its pairing. Restart the T3 server on {label} so it runs {appVersion}, then retry.",
             {
               label: descriptor.label,
               serverVersion: descriptor.serverVersion,
@@ -479,7 +479,7 @@ const layerCapabilities = Layer.effectContext(
                     error: new ConnectionBlockedError({
                       reason: "configuration",
                       detail: m(
-                        msg("The attached T3 Code server needs a pinned connection target."),
+                        msg("The attached X Code server needs a pinned connection target."),
                       ),
                     }),
                   },
@@ -600,7 +600,7 @@ export function attachedPrimaryIdentityError(
   return new ConnectionBlockedError({
     reason: "configuration",
     detail:
-      "A different T3 Code server is answering at the attached address. Open Settings → Connections to refresh the attachment or switch back to the bundled server.",
+      "A different X Code server is answering at the attached address. Open Settings → Connections to refresh the attachment or switch back to the bundled server.",
   });
 }
 
@@ -641,7 +641,7 @@ export function primaryCredentialPinFor(
     _tag: "Refused",
     error: new ConnectionBlockedError({
       reason: "configuration",
-      detail: "The primary T3 Code server changed. Reload the window to connect to it.",
+      detail: "The primary X Code server changed. Reload the window to connect to it.",
     }),
   };
 }

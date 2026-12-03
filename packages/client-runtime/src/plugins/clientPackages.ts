@@ -42,7 +42,7 @@ async function readArchive(bytes: ArrayBuffer) {
   try {
     files = await boundedZip(bytes, ARCHIVE_ENTRY_MAX_BYTES);
   } catch (cause) {
-    throw new Error("This file is not a valid T3 Code plugin package.", { cause });
+    throw new Error("This file is not a valid X Code plugin package.", { cause });
   }
 
   const manifestFile = files.get(MANIFEST_FILE);
@@ -75,7 +75,7 @@ export async function readClientPluginArchive(bytes: ArrayBuffer): Promise<Clien
   }
   if (!isHostApiCompatible(manifest.hostApi)) {
     throw new Error(
-      `${manifest.name} needs host API ${manifest.hostApi}, which needs a newer or different version of T3 Code.`,
+      `${manifest.name} needs host API ${manifest.hostApi}, which needs a newer or different version of X Code.`,
     );
   }
   const panels = manifest.ui?.panels ?? [];

@@ -81,7 +81,7 @@ void connectT3().then(async (client) => {
   const notices = createNotices($("notices"));
   if (!hasHostTools(client.hostApi)) {
     document.documentElement.dataset.oldHost = "";
-    notices.set("host", "warn", "Update T3 Code to copy, download, or link chats.");
+    notices.set("host", "warn", "Update X Code to copy, download, or link chats.");
   }
   const persistence = createPersistence(client, stored?.value);
   const app: App = {

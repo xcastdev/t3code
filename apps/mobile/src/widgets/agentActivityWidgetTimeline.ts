@@ -71,7 +71,7 @@ export function agentActivityWidgetTimeline(
   if (source.kind !== "snapshot" || !source.aggregate) {
     const props: AgentActivityProps = {
       text: agentActivityText(0, resolve),
-      title: "T3 Code",
+      title: "X Code",
       subtitle:
         source.kind === "unavailable"
           ? resolve(msg("Couldn't refresh agents"))

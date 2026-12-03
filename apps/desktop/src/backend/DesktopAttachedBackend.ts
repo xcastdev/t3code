@@ -262,7 +262,7 @@ const make = Effect.gen(function* () {
           credential,
           scopes: AuthStandardClientScopes,
           clientMetadata: {
-            label: "T3 Code Desktop",
+            label: "X Code Desktop",
             deviceType: "desktop",
             os: environment.platform,
             appVersion: environment.appVersion,

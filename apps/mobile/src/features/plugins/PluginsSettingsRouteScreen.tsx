@@ -340,12 +340,12 @@ function EnvironmentPlugins(props: { readonly environment: EnvironmentPresentati
       }
       confirm({
         title: `Trust ${manifest.author}?`,
-        message: `${manifest.name} runs a backend on ${label} with the same access as T3 Code there: your files, network, and credentials. Install it only if you trust its author.`,
+        message: `${manifest.name} runs a backend on ${label} with the same access as X Code there: your files, network, and credentials. Install it only if you trust its author.`,
         confirmText: "I trust this author",
         onConfirm: () => void send(true),
       });
     })().catch((error: unknown) =>
-      Dialog.alert("This is not a T3 Code plugin package", errorText(error)),
+      Dialog.alert("This is not an X Code plugin package", errorText(error)),
     );
   };
 
@@ -387,7 +387,7 @@ function EnvironmentPlugins(props: { readonly environment: EnvironmentPresentati
         title={`On ${label}`}
         footer={
           AsyncResult.isFailure(snapshot)
-            ? `Plugins are unavailable here. Update T3 Code on ${label} to install plugins there.`
+            ? `Plugins are unavailable here. Update X Code on ${label} to install plugins there.`
             : "Packages with a backend run on this environment and reach agents as tools."
         }
       >

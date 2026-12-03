@@ -58,7 +58,7 @@ function declaresIssuer(domains: readonly string[] | undefined, issuer: string |
   return domains?.some((domain) => domain === origin || domain === `${origin}/`) === true;
 }
 
-const PRODUCT_NAME = "T3 Code";
+const PRODUCT_NAME = "X Code";
 
 const ROW_BOTTOM_MARGIN = 8;
 

@@ -35,7 +35,7 @@ and desktop.
 
 ## Skills
 
-Managed skills are instructions T3 Code delivers to providers that support them. **History**
+Managed skills are instructions X Code delivers to providers that support them. **History**
 restores an earlier revision as a new one. **Install to provider** copies a revision into a
 provider's own skills folder and never overwrites a copy someone edited there. **Installed
 copies** lists those folders, so you can remove a copy whose skill was renamed or deleted. In a

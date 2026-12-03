@@ -191,8 +191,8 @@ export function MediaActions({
         return gt("The prepared download expired. Choose Save again.");
       case "Finish the current download before starting another.":
         return gt("Finish the current download before starting another.");
-      case "Open T3 Code in its own tab to save this video.":
-        return gt("Open T3 Code in its own tab to save this video.");
+      case "Open X Code in its own tab to save this video.":
+        return gt("Open X Code in its own tab to save this video.");
       case "This connection cannot read host files.":
         return gt("This connection cannot read host files.");
       default:

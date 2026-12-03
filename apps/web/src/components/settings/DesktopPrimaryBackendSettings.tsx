@@ -135,8 +135,8 @@ function UseManagedBackendButton(props: {
             <AlertDialogTitle>Switch to the bundled server?</AlertDialogTitle>
             <AlertDialogDescription>
               {props.attached
-                ? "T3 Code will restart and run its own server on this computer. The attached server keeps running, along with its agents and terminals; reattach it any time with a new pairing link."
-                : "T3 Code will forget the unusable attachment, restart and run its own server on this computer."}
+                ? "X Code will restart and run its own server on this computer. The attached server keeps running, along with its agents and terminals; reattach it any time with a new pairing link."
+                : "X Code will forget the unusable attachment, restart and run its own server on this computer."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {error ? <p className="px-6 pb-4 text-sm text-destructive">{error}</p> : null}
@@ -289,7 +289,7 @@ export function DesktopPrimaryBackendSettings() {
       ) : current ? (
         <SettingsRow
           title="Attach a running server"
-          description="Use a T3 Code server already running on this computer instead of the bundled one. Paste its owner pairing link; the app restarts to connect."
+          description="Use an X Code server already running on this computer instead of the bundled one. Paste its owner pairing link; the app restarts to connect."
         >
           <AttachmentCredentialForm bridge={bridge} state={current} />
         </SettingsRow>

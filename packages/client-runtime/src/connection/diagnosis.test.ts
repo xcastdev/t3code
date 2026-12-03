@@ -33,9 +33,9 @@ const unreachable = () =>
   );
 
 describe("presentConnectionDiagnosis", () => {
-  it("names T3 Code on the host when a direct route does not answer", () => {
+  it("names X Code on the host when a direct route does not answer", () => {
     const diagnosis = diagnose(backoff(unreachable()));
-    expect(diagnosis?.headline).toBe("T3 Code on Mac mini did not answer");
+    expect(diagnosis?.headline).toBe("X Code on Mac mini did not answer");
     expect(results(backoff(unreachable()))).toEqual(["device:ok", "server:failed"]);
   });
 
@@ -53,11 +53,11 @@ describe("presentConnectionDiagnosis", () => {
     expect(diagnosis?.hops.map((hop) => `${hop.label}:${hop.result}`)).toEqual([
       "This device:ok",
       "Relay:failed",
-      "T3 Code on Mac mini:unchecked",
+      "X Code on Mac mini:unchecked",
     ]);
   });
 
-  it("tells a host that refused this device's login to sign in again, not to start T3 Code", () => {
+  it("tells a host that refused this device's login to sign in again, not to start X Code", () => {
     const failure = mapRemoteEnvironmentError(
       new EnvironmentAuthInvalidError({
         code: "auth_invalid",
@@ -66,7 +66,7 @@ describe("presentConnectionDiagnosis", () => {
       }),
     );
     const steps = diagnose(backoff(failure))?.steps.join(" ");
-    expect(steps).not.toContain("Make sure T3 Code is running");
+    expect(steps).not.toContain("Make sure X Code is running");
     expect(steps).toMatch(/pair|sign in/i);
   });
 

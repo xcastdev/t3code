@@ -521,7 +521,7 @@
       {
         "name": "import_flows",
         "title": "Import flow file",
-        "description": "Imports a saved flow file (a mitmproxy .mitm dump, or HAR) into a new recording named after the file, so search_requests, get_request, export_requests and replays work on its requests. path is a file on the machine running T3 Code: absolute, or starting with ~/. The import runs in the background: this returns the recordingId with state running; call get_import with waitMs to wait for it. Only HTTP and WebSocket flows are kept, with bodies cut at maxBodyBytes as in a live recording. Omit proxyId to file the recording under the default proxy. Needs mitmdump on PATH.",
+        "description": "Imports a saved flow file (a mitmproxy .mitm dump, or HAR) into a new recording named after the file, so search_requests, get_request, export_requests and replays work on its requests. path is a file on the machine running X Code: absolute, or starting with ~/. The import runs in the background: this returns the recordingId with state running; call get_import with waitMs to wait for it. Only HTTP and WebSocket flows are kept, with bodies cut at maxBodyBytes as in a live recording. Omit proxyId to file the recording under the default proxy. Needs mitmdump on PATH.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1064,7 +1064,7 @@
       {
         "name": "certificate_info",
         "title": "Certificate info",
-        "description": "Describes the inspector's CA certificate, which every proxy uses to intercept HTTPS: the cert file paths (never the private key), a bundle of system CAs plus this CA, env vars that make common clients trust it (NODE_EXTRA_CA_CERTS, SSL_CERT_FILE, REQUESTS_CA_BUNDLE, and more, plus the proxy URL when the proxy runs), and browser NSS databases with whether each trusts it. systemTrust lists the commands that add the CA to this machine's system trust store; they need sudo, so give them to the user to run and never run them yourself. Creates the CA on first use. Paths are on the machine running T3 Code.",
+        "description": "Describes the inspector's CA certificate, which every proxy uses to intercept HTTPS: the cert file paths (never the private key), a bundle of system CAs plus this CA, env vars that make common clients trust it (NODE_EXTRA_CA_CERTS, SSL_CERT_FILE, REQUESTS_CA_BUNDLE, and more, plus the proxy URL when the proxy runs), and browser NSS databases with whether each trusts it. systemTrust lists the commands that add the CA to this machine's system trust store; they need sudo, so give them to the user to run and never run them yourself. Creates the CA on first use. Paths are on the machine running X Code.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1083,7 +1083,7 @@
       {
         "name": "install_certificate_nss",
         "title": "Install certificate in browsers",
-        "description": "Adds the inspector's CA to the Chrome/Chromium and Firefox NSS databases of the user running T3 Code (Linux only, needs certutil), so those browsers trust intercepted HTTPS. Ask the user before installing. Returns one result per database. uninstall_certificate_nss removes it again.",
+        "description": "Adds the inspector's CA to the Chrome/Chromium and Firefox NSS databases of the user running X Code (Linux only, needs certutil), so those browsers trust intercepted HTTPS. Ask the user before installing. Returns one result per database. uninstall_certificate_nss removes it again.",
         "inputSchema": {
           "type": "object",
           "properties": {

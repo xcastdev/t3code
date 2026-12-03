@@ -669,7 +669,7 @@ function SkillsSection({ target }: { target: MobileResourceTarget }) {
       {native.length > 0 ? (
         <ListSection
           title="Provider skills"
-          footer="Discovered by each provider. Import or edit them from T3 Code on web or desktop."
+          footer="Discovered by each provider. Import or edit them from X Code on web or desktop."
         >
           {native.map((entry) => (
             <ListRowLayout
@@ -694,7 +694,7 @@ function SkillsSection({ target }: { target: MobileResourceTarget }) {
 }
 
 /**
- * Copies T3 Code wrote into provider skill folders, by folder, so a copy whose
+ * Copies X Code wrote into provider skill folders, by folder, so a copy whose
  * skill was renamed or deleted can still be removed. Edited copies are left alone.
  */
 function InstalledCopiesSection({
@@ -731,7 +731,7 @@ function InstalledCopiesSection({
   return (
     <ListSection
       title="Installed copies"
-      footer="Skill folders T3 Code wrote for providers that read skills from disk."
+      footer="Skill folders X Code wrote for providers that read skills from disk."
     >
       {providers.length > 1 ? (
         <WorkBlock>
@@ -804,8 +804,8 @@ function InstalledCopiesSection({
 
 const DEPLOYMENT_LABELS: Record<SkillDeploymentTargetSummary["status"], string> = {
   absent: "Not installed",
-  owned: "Installed by T3 Code",
-  drifted: "Edited outside T3 Code, left in place",
+  owned: "Installed by X Code",
+  drifted: "Edited outside X Code, left in place",
   blocked: "Blocked",
 };
 
@@ -1214,7 +1214,7 @@ export function SettingsSkillInstallRouteScreen({ route }: SkillInstallProps) {
         ) : (
           <>
             <WorkText muted>
-              Copies this revision into a provider's own skills folder. T3 Code never overwrites a
+              Copies this revision into a provider's own skills folder. X Code never overwrites a
               copy someone edited.
             </WorkText>
             {providers.length > 1 ? (

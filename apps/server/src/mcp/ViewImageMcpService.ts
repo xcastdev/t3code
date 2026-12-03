@@ -72,7 +72,7 @@ const make = Effect.gen(function* () {
       (yield* isServerInternalPath(file.value)) ||
       (Option.isSome(stateDir) && isWithinRoot(path, file.value, stateDir.value))
     ) {
-      return yield* refuse(`${requested} is T3 Code's own data, which this tool does not read.`);
+      return yield* refuse(`${requested} is X Code's own data, which this tool does not read.`);
     }
     const info = yield* fileSystem.stat(file.value).pipe(Effect.option);
     if (Option.isNone(info) || info.value.type !== "File") {
@@ -102,7 +102,7 @@ const make = Effect.gen(function* () {
         () =>
           new OrchestratorMcpFailure({
             code: "orchestration_error",
-            message: "T3 Code could not read its settings.",
+            message: "X Code could not read its settings.",
           }),
       ),
     );

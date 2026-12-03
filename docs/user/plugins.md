@@ -1,8 +1,8 @@
 # Plugins
 
-Plugins add panels, commands, and agent tools to T3 Code. A plugin can run on your device,
+Plugins add panels, commands, and agent tools to X Code. A plugin can run on your device,
 in an environment, or both. Install only plugins from authors you trust: an environment plugin
-runs with the same access as T3 Code on that machine, including its files, network, and
+runs with the same access as X Code on that machine, including its files, network, and
 credentials.
 
 ## Install and manage

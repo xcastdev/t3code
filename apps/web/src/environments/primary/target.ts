@@ -71,7 +71,7 @@ export class DesktopAttachedBootstrapIncompleteError extends Schema.TaggedError<
   {},
 ) {
   override get message(): string {
-    return "The attached T3 Code server is missing its identity. Open Settings → Connections to refresh or detach it.";
+    return "The attached X Code server is missing its identity. Open Settings → Connections to refresh or detach it.";
   }
 }
 

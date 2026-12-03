@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Add trusted T3 Code plugins. A plugin can supply a client UI, an environment backend, or both. Its panels persist beside chat and stay reachable from the sidebar. They work remotely on web, desktop, and mobile. Two example plugins prove the design: a client-only converter and a mitmproxy request inspector.
+**Goal:** Add trusted X Code plugins. A plugin can supply a client UI, an environment backend, or both. Its panels persist beside chat and stay reachable from the sidebar. They work remotely on web, desktop, and mobile. Two example plugins prove the design: a client-only converter and a mitmproxy request inspector.
 
 **Architecture:** A plugin is a zip-packaged `t3-plugin.json` manifest. It can carry self-contained HTML panels and an optional backend, packed as one self-contained CommonJS file that imports only Node builtins. Panels run in sandboxed frames that talk only to a versioned host bridge (`packages/client-runtime/src/plugins/`). An environment-owned `PluginService` (`apps/server/src/plugins/`) manages installed packages and one supervised worker process per enabled backend. One operation surface serves UI calls (new `plugins.*` WebSocket RPCs) and agent calls, which reach providers through the existing `McpCatalogGateway`. Panels are scoped by environment, not by thread or provider session. On web and desktop they open as a standalone page that needs no chat (`/plugins/<scope>/<pluginId>/<panelId>`), or docked in the right panel beside a chat. On mobile they open in their own screen.
 

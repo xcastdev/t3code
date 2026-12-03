@@ -245,11 +245,11 @@ export class PluginRequestError extends Schema.TaggedError<PluginRequestError>()
           ? "The plugin operation failed."
           : `The plugin operation failed: ${this.detail}`;
       case "incompatible-host-api":
-        return "This plugin needs a newer or different version of T3 Code.";
+        return "This plugin needs a newer or different version of X Code.";
       case "invalid-package":
         return this.detail === undefined
-          ? "This file is not a valid T3 Code plugin package."
-          : `This file is not a valid T3 Code plugin package: ${this.detail}`;
+          ? "This file is not a valid X Code plugin package."
+          : `This file is not a valid X Code plugin package: ${this.detail}`;
       case "too-large":
         return "The plugin request or response is too large.";
       case "worker-failed":

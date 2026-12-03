@@ -1056,8 +1056,8 @@ const DEPLOYMENT_STATUS: Record<
   { label: string; variant: "secondary" | "success" | "warning" | "error" }
 > = {
   absent: { label: "Not installed", variant: "secondary" },
-  owned: { label: "Installed by T3 Code", variant: "success" },
-  drifted: { label: "Edited outside T3 Code", variant: "warning" },
+  owned: { label: "Installed by X Code", variant: "success" },
+  drifted: { label: "Edited outside X Code", variant: "warning" },
   blocked: { label: "Blocked", variant: "error" },
 };
 
@@ -1122,7 +1122,7 @@ function SkillInstallPanel({
         <DialogTitle>Install {entry.name}</DialogTitle>
         <DialogDescription>
           Copies this revision into a provider's own skills folder, for providers or tools that read
-          skills from disk. T3 Code never overwrites a copy someone edited.
+          skills from disk. X Code never overwrites a copy someone edited.
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
@@ -1221,7 +1221,7 @@ function SkillInstallPanel({
 /**
  * Copies installed into provider skill folders, listed by folder rather than
  * by catalog entry, so a copy whose managed skill was renamed or deleted can
- * still be found and removed. Copies edited outside T3 Code are never deleted.
+ * still be found and removed. Copies edited outside X Code are never deleted.
  */
 function InstalledSkillCopies({
   target,
@@ -1268,7 +1268,7 @@ function InstalledSkillCopies({
     <div className="border-t border-border/60">
       <ResourceRow
         title={<span className="font-medium">Installed copies</span>}
-        meta="Skill folders T3 Code wrote for providers that read skills from disk."
+        meta="Skill folders X Code wrote for providers that read skills from disk."
         actions={
           providers.length > 1 ? (
             <Select
@@ -1331,7 +1331,7 @@ function InstalledSkillCopies({
             meta={
               <>
                 {item.status === "drifted"
-                  ? "Someone changed this copy, so T3 Code leaves it in place."
+                  ? "Someone changed this copy, so X Code leaves it in place."
                   : orphaned
                     ? "Its managed skill was renamed or deleted; the copy is still read by the provider."
                     : null}
@@ -1410,7 +1410,7 @@ function NativeSkillPanel({
       <DialogHeader>
         <DialogTitle>{entry.name}</DialogTitle>
         <DialogDescription>
-          {providerName(entry.providerInstanceId)} discovered this skill. T3 Code shows it as the
+          {providerName(entry.providerInstanceId)} discovered this skill. X Code shows it as the
           provider reports it and does not change the original.
         </DialogDescription>
       </DialogHeader>

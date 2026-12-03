@@ -95,10 +95,10 @@ describe("readDesktopPrimaryBearerToken", () => {
     });
 
     await expect(readDesktopPrimaryBearerToken(ATTACHED)).rejects.toThrow(
-      "The attached T3 Code server changed",
+      "The attached X Code server changed",
     );
     expect(() => attachedTargetForRequestUrl("http://127.0.0.1:4773/api/auth/session")).toThrow(
-      "The attached T3 Code server changed",
+      "The attached X Code server changed",
     );
     expect(desktop.getLocalEnvironmentBearerToken).not.toHaveBeenCalled();
   });
@@ -110,7 +110,7 @@ describe("readDesktopPrimaryBearerToken", () => {
     });
 
     await expect(readDesktopPrimaryBearerToken("managed")).rejects.toThrow(
-      "The attached T3 Code server changed",
+      "The attached X Code server changed",
     );
     expect(desktop.getLocalEnvironmentBearerToken).not.toHaveBeenCalled();
   });

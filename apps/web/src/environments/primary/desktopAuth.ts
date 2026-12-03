@@ -10,7 +10,7 @@ export class DesktopAttachedCredentialTargetMismatchError extends Schema.TaggedE
   {},
 ) {
   override get message(): string {
-    return "The attached T3 Code server changed while a request was being prepared. Reconnect, or open Settings → Connections to refresh it.";
+    return "The attached X Code server changed while a request was being prepared. Reconnect, or open Settings → Connections to refresh it.";
   }
 }
 

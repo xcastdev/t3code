@@ -83,7 +83,7 @@ export function HomeAgentsRouteScreen(props: {
     <>
       <WorkspaceListHeader
         tab="agents"
-        accessibilityLabel="T3 Code, Agents"
+        accessibilityLabel="X Code, Agents"
         onOpenEnvironments={() => openSettings(navigation, "SettingsEnvironments")}
         onOpenSettings={() => selectTab("settings")}
         search={{

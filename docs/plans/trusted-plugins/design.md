@@ -4,7 +4,7 @@ Status: proposed design for approval. No product code has been changed.
 
 ## Intent and agreed decisions
 
-Extend T3 Code with trusted plugins that may contribute a client UI, an environment backend, or both. Plugins must work with remote environments. The first substantial example is a mitmproxy request inspector with viewing, searching, replay, chat references, and agent tools.
+Extend X Code with trusted plugins that may contribute a client UI, an environment backend, or both. Plugins must work with remote environments. The first substantial example is a mitmproxy request inspector with viewing, searching, replay, chat references, and agent tools.
 
 The user selected trusted plugins and web UI bundles communicating through a T3 bridge. Plugin interfaces can occupy persistent sidebar-accessible panels; they do not have to originate from chat tool calls. On mobile the interface opens in its own screen.
 

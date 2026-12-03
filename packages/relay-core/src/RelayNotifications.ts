@@ -440,7 +440,7 @@ const make = Effect.gen(function* () {
       eventType: "test",
       occurrenceId: NodeCrypto.randomUUID(),
       timestamp: DateTime.formatIso(yield* DateTime.now),
-      title: "T3 Code test notification",
+      title: "X Code test notification",
     });
     yield* diagnose({
       kind: `external.test.${result.status}`,

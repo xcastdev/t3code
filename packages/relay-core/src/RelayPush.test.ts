@@ -448,7 +448,7 @@ it.effect("starts by push-to-start with a generation and redacted, entitled cont
       );
       // The start banner is generic; thread titles stay in the content state.
       assert.deepEqual(start!.payload.aps?.alert, {
-        title: "T3 Code",
+        title: "X Code",
         body: "Agent work in progress",
       });
       const body = new TextDecoder().decode(start!.request.body);

@@ -213,7 +213,7 @@ export function ThreadMcpSection(props: { readonly target: LiveDetailsTarget }) 
     <LiveSection
       id="mcp"
       title="MCP servers"
-      // T3 Code's own server is injected into every session; the catalog doesn't list it.
+      // X Code's own server is injected into every session; the catalog doesn't list it.
       actions={`${enabledCount + 1} of ${mcp.rows.length + 1} on`}
       footer={
         mcp.rows.length > 0 && !mcp.hasSession
@@ -225,7 +225,7 @@ export function ThreadMcpSection(props: { readonly target: LiveDetailsTarget }) 
     >
       <ListToggleRow
         icon="cable.connector"
-        label="T3 Code"
+        label="X Code"
         description="Built in"
         value
         disabled

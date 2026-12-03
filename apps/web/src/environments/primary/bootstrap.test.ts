@@ -128,7 +128,7 @@ describe("environmentBootstrap", () => {
     expect(error).toBeInstanceOf(ConnectionBlockedError);
     expect(error?.reason).toBe("configuration");
     expect(error?.message).toContain(
-      "A different T3 Code server is answering at the attached address",
+      "A different X Code server is answering at the attached address",
     );
   });
 
@@ -136,7 +136,7 @@ describe("environmentBootstrap", () => {
     installAttachedDesktop({});
 
     expect(() => readPrimaryEnvironmentTarget()).toThrow(
-      "The attached T3 Code server is missing its identity",
+      "The attached X Code server is missing its identity",
     );
   });
 });

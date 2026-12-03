@@ -210,7 +210,7 @@ it.effect("explicit test sends to a configured disabled destination", () => {
     expect(payloads).toEqual([
       expect.objectContaining({
         eventType: "test",
-        title: "T3 Code test notification",
+        title: "X Code test notification",
         environmentId: "test-environment",
         environmentName: "test-environment",
       }),

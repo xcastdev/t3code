@@ -3,7 +3,7 @@
 A relay is a small service you run for yourself. It lists your environments for
 your phones and browsers, forwards traffic to environments they cannot reach
 directly, sends push notifications, and gives webhook tasks a public URL. It
-serves one owner. T3 Code still prefers a direct route when one answers, and
+serves one owner. X Code still prefers a direct route when one answers, and
 saved direct routes keep working while the relay is down.
 
 The relay sees the traffic it forwards, so run it on a machine you trust.
@@ -283,7 +283,7 @@ each environment as well. **Grants** lists issued pairings and sessions, and
 direct session to an environment keeps working until you revoke it there.
 
 A browser keeps its relay account only on an HTTPS page, so use the desktop app
-or open T3 Code over HTTPS.
+or open X Code over HTTPS.
 
 ## Guest links
 
@@ -324,7 +324,7 @@ phone gets, see [mobile notifications](./mobile-notifications.md).
 A phone paired as a device sends its JavaScript errors to this relay: the error
 message, stack trace, app version and OS version. The relay keeps the newest 50
 reports per phone, and 200 in all, for 30 days in its own database and lists
-each upload as `crash_report.received` in **Relay history**. Nothing goes to the T3 Code team,
+each upload as `crash_report.received` in **Relay history**. Nothing goes to the X Code team,
 and native crashes are not captured. To stop sending, turn off **Send crash
 reports** in the app's **Settings → Diagnostics**; unpairing the phone stops it
 too.
@@ -409,7 +409,7 @@ work the destination accepted, so nothing is dropped or run twice.
 
 ## Upgrading from T3 Connect
 
-T3 Connect, its sign-in and its managed tunnel are gone. Updating T3 Code keeps
+T3 Connect, its sign-in and its managed tunnel are gone. Updating X Code keeps
 every saved environment:
 
 - Environments with a direct route keep using it.

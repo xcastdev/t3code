@@ -112,7 +112,7 @@ describe("readClientPluginArchive", () => {
   it("refuses incompatible hostApi", async () => {
     await expect(
       readClientPluginArchive(await archive(converterManifest({ hostApi: "2.0" }))),
-    ).rejects.toThrow("newer or different version of T3 Code");
+    ).rejects.toThrow("newer or different version of X Code");
   });
 
   it("refuses a panel html over 5 MiB", async () => {

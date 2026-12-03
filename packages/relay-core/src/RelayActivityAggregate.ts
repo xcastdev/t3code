@@ -133,7 +133,7 @@ export function makeAggregateState(input: {
   if (activeStates.length === 0) {
     if (input.terminalState !== null) {
       return sanitizeAggregate({
-        title: "T3 Code",
+        title: "X Code",
         subtitle: terminalSubtitle(input.terminalState),
         activeCount: 0,
         updatedAt: input.terminalState.updatedAt,
@@ -144,7 +144,7 @@ export function makeAggregateState(input: {
     const newest = recentTerminal[0];
     if (!newest) return null;
     return sanitizeAggregate({
-      title: "T3 Code",
+      title: "X Code",
       subtitle: terminalSubtitle(newest),
       activeCount: 0,
       updatedAt: newest.updatedAt,
@@ -161,7 +161,7 @@ export function makeAggregateState(input: {
     state.updatedAt.localeCompare(latest.updatedAt) > 0 ? state : latest,
   ).updatedAt;
   return sanitizeAggregate({
-    title: "T3 Code",
+    title: "X Code",
     subtitle: "Agent work in progress",
     activeCount: activeStates.length,
     updatedAt,

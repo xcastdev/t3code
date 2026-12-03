@@ -6,7 +6,7 @@ Github Issue: none
 
 ## Problem and desired outcome
 
-Use OMP as a first-party T3 Code provider without ACP. Preserve OMP's foreground coding tools, native conversation history and foreground Python/JavaScript eval. T3 owns detached agents and persistent shell work through its existing delegation and PTY tools.
+Use OMP as a first-party X Code provider without ACP. Preserve OMP's foreground coding tools, native conversation history and foreground Python/JavaScript eval. T3 owns detached agents and persistent shell work through its existing delegation and PTY tools.
 
 Use Pi's native integration as the implementation reference where behavior matches. OMP needs a separate provider identity and protocol handling. This spec replaces the earlier proposal for native OMP background-job controls and an upstream OMP extension API addition.
 

@@ -496,7 +496,7 @@ function EnvironmentPlugins(props: { readonly environment: EnvironmentPresentati
         manifest = await readPluginArchiveManifest(bytes);
       } catch (error) {
         reportError(
-          "This is not a T3 Code plugin package",
+          "This is not an X Code plugin package",
           error instanceof Error ? error.message : String(error),
         );
         return;
@@ -539,7 +539,7 @@ function EnvironmentPlugins(props: { readonly environment: EnvironmentPresentati
       }
       setConfirm({
         title: `Trust ${manifest.author}?`,
-        description: `${manifest.name} runs a backend on ${label} with the same access as T3 Code there: your files, network, and credentials. Install it only if you trust its author.`,
+        description: `${manifest.name} runs a backend on ${label} with the same access as X Code there: your files, network, and credentials. Install it only if you trust its author.`,
         confirmLabel: "I trust this author",
         onConfirm: () => void send(true),
       });
@@ -598,7 +598,7 @@ function EnvironmentPlugins(props: { readonly environment: EnvironmentPresentati
       {AsyncResult.isFailure(snapshot) ? (
         <SettingsRow
           title="Plugins are unavailable here."
-          description={`Update T3 Code on ${label} to install plugins there.`}
+          description={`Update X Code on ${label} to install plugins there.`}
         />
       ) : installed.length === 0 ? (
         <SettingsRow

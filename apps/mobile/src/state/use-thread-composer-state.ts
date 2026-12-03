@@ -699,13 +699,13 @@ export function useThreadComposerState(input: {
           ? m(
               msg(
                 "Reconnect so {product} can confirm whether an agent owns this chat's model and mode, then send again. Your message is kept.",
-                { product: "T3 Code" },
+                { product: "X Code" },
               ),
             )
           : m(
               msg(
                 "{product} is still confirming whether an agent owns this chat's model and mode. Send again in a moment. Your message is kept.",
-                { product: "T3 Code" },
+                { product: "X Code" },
               ),
             ),
       );
@@ -999,7 +999,7 @@ export function useThreadComposerState(input: {
     if (serverConfig.environment.capabilities.sideChats !== true) {
       return resolve(
         msg("Update this environment's {product} server to use side chats.", {
-          product: "T3 Code",
+          product: "X Code",
         }),
       );
     }

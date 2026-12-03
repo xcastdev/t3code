@@ -334,7 +334,7 @@ describe("editor baselines", () => {
 });
 
 describe("skill deployment actions", () => {
-  it("installs, updates or removes only T3 Code's own copy and never an edited one", () => {
+  it("installs, updates or removes only X Code's own copy and never an edited one", () => {
     expect(skillDeploymentActions({ status: "absent" }, "review")).toEqual(["install"]);
     expect(
       skillDeploymentActions({ status: "owned", key: ManagedSkillKey.make("review") }, "review"),

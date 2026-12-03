@@ -1,6 +1,6 @@
 # Trusted plugins
 
-> For maintainers. Using T3 Code? See [docs/user/plugins.md](../user/plugins.md).
+> For maintainers. Using X Code? See [docs/user/plugins.md](../user/plugins.md).
 
 A plugin is a `.t3plugin` zip with a manifest, optional panel HTML, and an optional
 single-file CommonJS backend. Contracts: [`plugins.ts`](../../packages/contracts/src/plugins.ts).

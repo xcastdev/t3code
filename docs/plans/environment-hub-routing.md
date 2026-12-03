@@ -6,9 +6,9 @@ Github Issue: none
 
 ## Problem and desired outcome
 
-Connecting a MacBook or phone to several T3 Code environments currently requires configuring each environment separately on each device.
+Connecting a MacBook or phone to several X Code environments currently requires configuring each environment separately on each device.
 
-An ordinary T3 Code server should also act as a hub. Devices pair with it once and receive access to an explicit set of linked environments, with separate permissions for each. The hub continues hosting its own projects and agents in the same process.
+An ordinary X Code server should also act as a hub. Devices pair with it once and receive access to an explicit set of linked environments, with separate permissions for each. The hub continues hosting its own projects and agents in the same process.
 
 An authorized client should also be able to create pairing links issued by the server it is connected to. For example, a MacBook creates a link for the main server, then a phone redeems it and connects independently.
 
@@ -56,7 +56,7 @@ Out of scope:
 
 ### Hub connections
 
-- [ ] AC-1: A normal T3 Code server routes linked environments while continuing to serve its own coding workloads. No separate service is required.
+- [ ] AC-1: A normal X Code server routes linked environments while continuing to serve its own coding workloads. No separate service is required.
 - [ ] AC-2: An authorized administrator can add a downstream environment using its address and token or existing pairing link. The hub initiates the connection.
 - [ ] AC-3: Linking verifies the downstream environment's identity, credential validity, and explicit routing permission. Missing permission produces an actionable error.
 - [ ] AC-4: Link configuration and credentials survive hub restarts.
@@ -133,7 +133,7 @@ t3 pair --preset coding --environment main --environment linux
 
 The hub becomes a trusted credential holder and a required network path for routed access. Proxying must preserve streaming, cancellation, authorization, and environment isolation without duplicating unnecessary data.
 
-Existing T3 Code semantics also matter: terminal access and full-access agents execute as the server's OS user and can obtain that server's credentials. Therefore, `coding` versus `admin`, or withholding routing permission, cannot create a hard security boundary against someone with arbitrary execution on that machine.
+Existing X Code semantics also matter: terminal access and full-access agents execute as the server's OS user and can obtain that server's credentials. Therefore, `coding` versus `admin`, or withholding routing permission, cannot create a hard security boundary against someone with arbitrary execution on that machine.
 
 ## Open questions
 

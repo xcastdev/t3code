@@ -239,7 +239,7 @@ export function PluginPanelView(props: {
   if (!isHostApiCompatible(manifest.hostApi)) {
     return (
       <PluginPanelState
-        title="Update T3 Code to use this plugin"
+        title="Update X Code to use this plugin"
         description={`${manifest.name} needs a newer version of this app.`}
       />
     );

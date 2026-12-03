@@ -238,7 +238,7 @@ function PluginPanelSurface(props: {
   if (!isHostApiCompatible(manifest.hostApi)) {
     return (
       <PanelState
-        title="Update T3 Code to use this plugin"
+        title="Update X Code to use this plugin"
         detail={`${manifest.name} needs a newer version of this app.`}
       />
     );

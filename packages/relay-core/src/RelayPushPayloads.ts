@@ -140,7 +140,7 @@ export interface LiveActivityPayload {
 }
 
 // A redacted start banner: push-to-start needs an alert, which must not name a thread.
-const START_ALERT = { title: "T3 Code", body: "Agent work in progress" } as const;
+const START_ALERT = { title: "X Code", body: "Agent work in progress" } as const;
 
 function buildLiveActivityPayload(input: LiveActivityPayloadInput): LiveActivityPayload {
   const timestamp = input.nowEpochSeconds;

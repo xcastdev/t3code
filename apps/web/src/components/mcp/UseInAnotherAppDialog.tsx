@@ -68,7 +68,7 @@ export function UseInAnotherAppDialogHost() {
 function UseInAnotherAppDialog({ requested }: { readonly requested: EnvironmentId | null }) {
   const { environment, label } = useAccessEnvironment(requested);
   const gt = useGT();
-  const title = `${gt("Use T3 Code in another app (MCP)")} · ${label ?? "T3 Code"}`;
+  const title = `${gt("Use X Code in another app (MCP)")} · ${label ?? "X Code"}`;
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : close())}>
       <WizardPopup>
@@ -267,8 +267,8 @@ function GateScreen({
     case "update":
       return (
         <GateMessage
-          title={gt("Update T3 Code on {environment}.", { environment: name })}
-          lines={[gt("This version of T3 Code does not support MCP approval codes yet.")]}
+          title={gt("Update X Code on {environment}.", { environment: name })}
+          lines={[gt("This version of X Code does not support MCP approval codes yet.")]}
         />
       );
     case "needs-relay":

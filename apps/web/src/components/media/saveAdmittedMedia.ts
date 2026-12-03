@@ -59,7 +59,7 @@ export async function saveAdmittedMedia(
 ): Promise<PreparedMediaDownload | undefined> {
   cancel.throwIfAborted();
   if (window.top !== window)
-    throw new Error(m(msg("Open T3 Code in its own tab to save this video.")));
+    throw new Error(m(msg("Open X Code in its own tab to save this video.")));
   const url = await verifyPreviewIssuer(environmentId, issuedUrl);
   cancel.throwIfAborted();
   url.hash = "";

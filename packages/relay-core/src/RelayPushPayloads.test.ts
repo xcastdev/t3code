@@ -29,7 +29,7 @@ const baseRow = {
   deepLink: "/threads/env/thread",
 };
 const state: RelayAgentActivityAggregateState = {
-  title: "T3 Code",
+  title: "X Code",
   subtitle: "Agent work in progress",
   activeCount: 1,
   updatedAt,
@@ -59,7 +59,7 @@ describe("Live Activity payloads", () => {
       "attributes-type": "LiveActivityAttributes",
       attributes: { generation: "6f1c1a52-0f43-4f43-9d52-6f7f0d1b1a01" },
       "stale-date": 700,
-      alert: { title: "T3 Code", body: "Agent work in progress" },
+      alert: { title: "X Code", body: "Agent work in progress" },
     });
     expect(sentState(payload)).toEqual(state);
   });

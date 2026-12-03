@@ -49,7 +49,7 @@ export const handleProjectMcpOAuthClientMetadataRequest = Effect.fn(
     new Response(
       encodeJson({
         client_id: clientId,
-        client_name: "T3 Code",
+        client_name: "X Code",
         redirect_uris: [redirectUri],
         response_types: ["code"],
         grant_types: ["authorization_code", "refresh_token"],

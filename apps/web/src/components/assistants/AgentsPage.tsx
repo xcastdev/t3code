@@ -162,7 +162,7 @@ function EnvironmentRoster({
                 : "Offline"
           }
           {...(roster.error !== null
-            ? { detail: "This environment may need a newer T3 Code server." }
+            ? { detail: "This environment may need a newer X Code server." }
             : {})}
         />
       ) : assistants.length === 0 ? (

@@ -4,7 +4,7 @@ import type { AppBarMenuItem } from "../../../components/ui/AppBar.types";
 export interface WorkspaceListHeaderProps {
   /** The tab the list belongs to. Defaults to Chats. */
   readonly tab?: "threads" | "agents";
-  /** Spoken for the brand title, such as "T3 Code, Threads". */
+  /** Spoken for the brand title, such as "X Code, Threads". */
   readonly accessibilityLabel: string;
   /** The connection status beside the brand opens environment settings. */
   readonly onOpenEnvironments: () => void;
