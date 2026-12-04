@@ -1,6 +1,6 @@
 # Security
 
-Report vulnerabilities to [security@t3.codes](mailto:security@t3.codes). The
+Report vulnerabilities through [private vulnerability reporting](https://github.com/xdevhq/xcode/security/advisories/new). The
 [security policy](.github/SECURITY.md) covers disclosure and safe harbor.
 
 The rest of this file is for agents and maintainers auditing X Code or triaging
@@ -165,7 +165,7 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
 - Check the reported commit against `main`. Reports often trail fixes.
 - Prove a finding with a failing test at the lowest layer that shows it, as
   [Verifying](AGENTS.md#verifying) describes. Do not run a PoC against
-  `~/.t3/userdata` or any live environment; use a dev server on seeded data.
+  `~/.xcode/userdata` or any live environment; use a dev server on seeded data.
 - Treat report attachments as untrusted. Extract them into an empty directory
   outside the worktree and read PoCs before running anything.
 - Fix confirmed findings rather than filing them. Keep advisory details out of

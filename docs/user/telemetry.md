@@ -1,12 +1,14 @@
 # Product usage data and diagnostics
 
-X Code sends lightweight product usage events (and relay connection traces, in builds with relay tracing configured) to keep the app reliable and fast. Prompts, responses, file contents, and credentials are never included (unless you explicitly approve an [agent feedback](#agent-feedback) card with conversation text attached).
+X Code has no analytics service of its own. Product usage events and relay connection traces are sent only when whoever runs or builds X Code configures an endpoint for them. Prompts, responses, file contents, and credentials are never included (unless you explicitly approve an [agent feedback](#agent-feedback) card with conversation text attached).
 
 ## Product usage events
 
-The server sends usage events to `ingest.t3.codes` under a hashed random install ID (plus random client device IDs). Events contain provider, catalog model name (non-catalog models report as custom), reasoning effort, permission mode, turn/request outcome, duration, release channel, and token counts.
+Usage events are off unless the server starts with both `T3CODE_TELEMETRY_KEY` and `T3CODE_TELEMETRY_HOST` set (a PostHog-compatible `/batch/` ingest). When configured, the server sends events under a hashed random install ID (plus random client device IDs). Events contain provider, catalog model name (non-catalog models report as custom), reasoning effort, permission mode, turn/request outcome, duration, release channel, and token counts.
 
 ## Disable telemetry
+
+These switches turn off a configured ingest:
 
 - **Server / CLI**: Set `T3CODE_TELEMETRY_ENABLED=false` or `DO_NOT_TRACK=1` before starting (`DO_NOT_TRACK=1` takes precedence). CI environments (`CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `JENKINS_URL`) disable telemetry by default unless `T3CODE_TELEMETRY_ENABLED=true`.
 - **Desktop app**: Export `T3CODE_TELEMETRY_ENABLED=false` or `DO_NOT_TRACK=1` in your shell profile (macOS/Linux) or user environment variables (Windows) and restart.
@@ -15,17 +17,17 @@ The server sends usage events to `ingest.t3.codes` under a hashed random install
 
 ## Relay connection diagnostics
 
-When a build has relay tracing configured, X Code sends connection timings, request paths, environment/thread IDs, and error types (no addresses, logs, or stack frames) to Axiom. Disabled by the server telemetry opt-outs above or by `T3CODE_OTEL_SDK_DISABLED` / `OTEL_SDK_DISABLED`.
+When a build has relay tracing configured, X Code sends connection timings, request paths, environment/thread IDs, and error types (no addresses, logs, or stack frames) to the traces endpoint the build was configured with. Disabled by the server telemetry opt-outs above or by `T3CODE_OTEL_SDK_DISABLED` / `OTEL_SDK_DISABLED`.
 
 ## Agent feedback
 
 Optional tool for agents to report X Code bugs or missing capabilities. Configure in **Settings → Labs → Agent feedback**:
 
-- **Off** (default): Feedback tools and `t3 feedback` are disabled.
+- **Off** (default): Feedback tools and `xcode-cli feedback` are disabled.
 - **When I ask**: Agents submit a report only when you ask, shown as an interactive approval card before anything leaves your machine.
-- **Automatic**: Also sends minimal automated reports (problem kind + tool/command name only—no text or conversation) when an agent hits a T3 tool failure; enables `t3 feedback` CLI reporting (up to 10/hour).
+- **Automatic**: Also sends minimal automated reports (problem kind + tool/command name only—no text or conversation) when an agent hits a T3 tool failure; enables `xcode-cli feedback` CLI reporting (up to 10/hour).
 
-Approval cards show exact payloads (expected/actual/workaround, turn outline with no text, and optional **Include the conversation** up to 16 KB). File paths, usernames, hostnames, git remotes, and secret-like strings are scrubbed before saving, and reports use one-off random IDs. Inspect local reports with `t3 feedback list [--json]`.
+Approval cards show exact payloads (expected/actual/workaround, turn outline with no text, and optional **Include the conversation** up to 16 KB). File paths, usernames, hostnames, git remotes, and secret-like strings are scrubbed before saving, and reports use one-off random IDs. Inspect local reports with `xcode-cli feedback list [--json]`.
 
 ## Agent activity for mobile notifications
 

@@ -2,11 +2,18 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ComposerContextId } from "@t3tools/contracts";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { parseNewThreadLink } from "@t3tools/shared/promptLinks";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { useComposerDraftStore } from "~/composerDraftStore";
 
 import { composerPromptLink, promptLinkFor } from "./copyPromptLink";
+
+beforeEach(() => {
+  vi.stubGlobal("window", { location: { href: "https://xcode.example.com/env-1/thread-1" } });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("composerPromptLink", () => {
   it("shares a draft's context chips as their labels, as a sent message's link does", () => {
@@ -27,7 +34,7 @@ describe("composerPromptLink", () => {
       withContext: false,
     });
 
-    expect(link).not.toBeNull();
+    expect(link?.startsWith("https://xcode.example.com/new?")).toBe(true);
     const parsed = parseNewThreadLink(new URL(link!).search);
     expect(parsed).toMatchObject({
       ok: true,

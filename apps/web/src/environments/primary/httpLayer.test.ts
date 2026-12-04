@@ -73,7 +73,7 @@ describe("primary environment HTTP layer", { concurrent: false }, () => {
     );
     vi.stubGlobal("fetch", fetchMock);
     vi.stubGlobal("window", {
-      location: { origin: "t3code://app" },
+      location: { origin: "xcodeapp://app" },
       desktopBridge: {
         getLocalEnvironmentEnabled: () => true,
         getLocalEnvironmentBootstraps: () => [
@@ -113,7 +113,7 @@ describe("primary environment HTTP layer", { concurrent: false }, () => {
     Object.defineProperty(globalThis, "window", {
       configurable: true,
       value: {
-        location: { origin: "t3code://app" },
+        location: { origin: "xcodeapp://app" },
         desktopBridge: {
           getLocalEnvironmentEnabled: () => true,
           getLocalEnvironmentBootstraps: () => [

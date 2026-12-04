@@ -14,8 +14,8 @@ import * as Electron from "electron";
 import { DESKTOP_RELAY_MEDIA_SCHEME } from "./DesktopRelayMedia.ts";
 
 const DESKTOP_HOST = "app";
-const DESKTOP_PRODUCTION_SCHEME = "t3code";
-const DESKTOP_DEVELOPMENT_SCHEME = "t3code-dev";
+const DESKTOP_PRODUCTION_SCHEME = "xcodeapp";
+const DESKTOP_DEVELOPMENT_SCHEME = "xcodeapp-dev";
 
 export function getDesktopScheme(isDevelopment: boolean): string {
   return isDevelopment ? DESKTOP_DEVELOPMENT_SCHEME : DESKTOP_PRODUCTION_SCHEME;

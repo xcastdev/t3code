@@ -167,7 +167,6 @@ import * as AssistantRuntime from "./assistants/AssistantRuntime.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
-import * as NpmRelease from "./cloud/npmRelease.ts";
 import * as SessionStore from "./auth/SessionStore.ts";
 import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.ts";
 import * as SourceControlRepositoryService from "./sourceControl/SourceControlRepositoryService.ts";
@@ -1016,7 +1015,6 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
     Layer.mock(ServerLifecycleEvents.ServerLifecycleEvents)({}),
     Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({}),
     Layer.mock(ServerSelfUpdate.ServerSelfUpdate)({}),
-    Layer.mock(NpmRelease.NpmRelease)({}),
     Layer.mock(SessionStore.SessionStore)({
       cookieName: "config-test",
       legacyCookieName: undefined,
@@ -1245,7 +1243,7 @@ it.live.each([
             new WebSocket(
               `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}${framed ? `&${SOCKET_FRAME_PARTS_QUERY_PARAM}=1` : ""}`,
               {
-                origin: "t3code://app",
+                origin: "xcodeapp://app",
               },
             ),
         ),

@@ -1,4 +1,3 @@
-import { readHostedPairingRequest } from "@t3tools/shared/remote";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
 
@@ -57,14 +56,6 @@ export function parsePairingUrl(url: string): { host: string; code: string } {
     const parsed = new URL(trimmed);
     const fragment = new URLSearchParams(parsed.hash.slice(1));
     const hasVerification = fragment.has("leafSpkiSha256") || fragment.has("environmentId");
-    const hostedPairingRequest = hasVerification ? null : readHostedPairingRequest(parsed);
-    if (hostedPairingRequest) {
-      return {
-        host: hostedPairingRequest.host.replace(/\/$/, ""),
-        code: hostedPairingRequest.token,
-      };
-    }
-
     const hashParams = fragment;
     const hashToken = hashParams.get("token");
     const queryToken = parsed.searchParams.get("token");
@@ -91,7 +82,7 @@ export function extractPairingUrlFromQrPayload(payload: string): string {
 
   try {
     const url = new URL(trimmed);
-    if (url.protocol === "t3code:") {
+    if (url.protocol === "xcodeapp:") {
       const pairingUrl = url.searchParams.get(MOBILE_PAIRING_URL_PARAM)?.trim() ?? "";
       if (pairingUrl.length > 0) {
         return pairingUrl;

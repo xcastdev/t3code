@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The fixture is a directory of files copied into a temporary T3 home.
+// @effect-diagnostics nodeBuiltinImport:off -- The fixture is a directory of files copied into a temporary X Code home.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

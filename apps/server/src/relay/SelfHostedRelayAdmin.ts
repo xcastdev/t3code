@@ -318,7 +318,7 @@ const make = Effect.gen(function* () {
 
   const unlink = Effect.fn("SelfHostedRelayAdmin.unlink")(function* () {
     const stored = yield* requireLink;
-    // Only an offline `t3 relay recover-owner` could replace this owner, so keep it while its
+    // Only an offline `xcode-cli relay recover-owner` could replace this owner, so keep it while its
     // relay runs here; an owner of a relay that is gone may be forgotten.
     if (stored.bootstrapped && liveEmbedded?.relayId === stored.relayId) {
       return yield* fail("conflict");

@@ -564,7 +564,7 @@ it.live("moves, backs up and recovers a relay home with passphrases kept off arg
       "--home-dir",
       recovered,
     ]);
-    assert.include(pending.stderr, "t3 relay recovery activate");
+    assert.include(pending.stderr, "xcode-cli relay recovery activate");
     const fresh = decodeOwner(yield* ok(["recovery", "activate", "--home-dir", recovered]));
     assert.equal(fresh.relayId, owner.relayId);
     yield* withServer(environmentHome, recovered, async (origin, signal) => {

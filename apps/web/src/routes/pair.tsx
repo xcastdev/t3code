@@ -1,7 +1,7 @@
 import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 
 import {
-  HostedPairingRouteSurface,
+  HostedRelayPairingRouteSurface,
   PairingPendingSurface,
   PairingRouteSurface,
 } from "../components/auth/PairingRouteSurface";
@@ -39,7 +39,7 @@ function PairRouteView() {
   }
 
   if (authGateState.status === "hosted-pairing") {
-    return <HostedPairingRouteSurface />;
+    return <HostedRelayPairingRouteSurface />;
   }
 
   return (

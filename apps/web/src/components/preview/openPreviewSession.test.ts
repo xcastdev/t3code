@@ -372,7 +372,7 @@ describe("openUrlInPreview from a link", () => {
       const sideChatRef = { ...threadRef, threadId: "side-chat" as ScopedThreadRef["threadId"] };
       const unhost = unmount === "never" ? undefined : hostRightPanel(sideChatRef, threadRef);
       vi.stubGlobal("window", {
-        location: { href: "t3code://app/" },
+        location: { href: "xcodeapp://app/" },
         desktopBridge: {
           relayTransport: { origins: [issuer] },
           getVerifiedRouteBinding: async () => {

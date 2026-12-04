@@ -103,7 +103,7 @@ describe("verified desktop route", () => {
     expect(response("https://other.example.com/media", 307)).toEqual({ cancel: false });
     const document = {
       resourceType: "subFrame",
-      initiatorOrigin: "t3code://app",
+      initiatorOrigin: "xcodeapp://app",
       responseHeaders: {
         "Content-Type": ["text/html; charset=utf-8"],
         "Content-Security-Policy": ["sandbox allow-scripts"],
@@ -114,7 +114,7 @@ describe("verified desktop route", () => {
     ).toMatchObject({
       cancel: false,
       responseHeaders: {
-        "Allow-CSP-From": ["t3code://app"],
+        "Allow-CSP-From": ["xcodeapp://app"],
         "Content-Security-Policy": ["sandbox allow-scripts"],
       },
     });

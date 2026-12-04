@@ -37,7 +37,7 @@ it is never exposed publicly.
 From the repository root:
 
 ```bash
-export REMOTE_METRO_BACKEND_HOME=.t3/sidebar-preview  # optional: test data for a droplet backend
+export REMOTE_METRO_BACKEND_HOME=.xcode/sidebar-preview  # optional: test data for a droplet backend
 export REMOTE_METRO_MIRRORS="macbook-pro:Projects/t3code"  # optional: Mac checkout for iOS builds
 export REMOTE_METRO_DEVICE_HOSTS=macbook-pro          # optional: Mac whose simulator needs the ports
 
@@ -47,13 +47,13 @@ scripts/remote-metro.sh logs     # follow Metro (`logs backend` for the backend)
 scripts/remote-metro.sh watch    # optional, in another terminal: push local edits every 2s
 ```
 
-`REMOTE_METRO_BACKEND_HOME` must be a disposable T3 home, such as a worktree's `.t3/<name>`,
-never `~/.t3` or other live state. Stop any local server using it before `up` copies it.
+`REMOTE_METRO_BACKEND_HOME` must be a disposable X Code home, such as a worktree's `.xcode/<name>`,
+never `~/.xcode`, `~/.t3`, or other live state. Stop any local server using it before `up` copies it.
 
 Then open the dev client against the forwarded Metro, on the emulator or the simulator:
 
 ```
-t3code-dev://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081&disableAutoLaunch=1&disableFab=1
+xcodeapp-dev://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081&disableAutoLaunch=1&disableFab=1
 ```
 
 Pair it with the backend at `http://localhost:13773`. For the droplet backend, create the
@@ -64,7 +64,7 @@ ssh root@<droplet-ip> 'cd /opt/t3code && T3CODE_PORT=13773 node apps/server/src/
   create --base-dir /opt/t3-home --base-url http://localhost:13773 --ttl 15m --label mobile'
 ```
 
-Open the printed pair URL through the app's `t3code-dev://connections/new?pairingUrl=…&autoConnect=1`
+Open the printed pair URL through the app's `xcodeapp-dev://connections/new?pairingUrl=…&autoConnect=1`
 route, as the `test-t3-mobile` skill's `pair-client.sh` does for a local backend.
 
 `start` runs Metro and the backend as the `t3-metro` and `t3-backend` systemd units on the

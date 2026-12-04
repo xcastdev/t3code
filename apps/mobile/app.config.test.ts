@@ -2,11 +2,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/hostedAppUrl";
 import { afterEach, expect, it, vi } from "vite-plus/test";
-
-import appleAppSiteAssociation from "../web/public/.well-known/apple-app-site-association.json";
-import assetLinks from "../web/public/.well-known/assetlinks.json";
 
 // Keep config parsing independent of local env files and build credentials.
 const CONFIG_ENV_KEYS = [
@@ -20,6 +16,9 @@ const CONFIG_ENV_KEYS = [
   "T3CODE_ANDROID_FIREBASE_PROJECT_ID",
   "T3CODE_ANDROID_GOOGLE_SERVICES_FILE",
   "T3CODE_MOBILE_UPDATES_URL",
+  "T3CODE_EXPO_OWNER",
+  "T3CODE_EAS_PROJECT_ID",
+  "EXPO_PUBLIC_OTLP_TRACES_URL",
 ] as const;
 
 vi.mock("../../scripts/lib/public-config.ts", () => ({
@@ -74,31 +73,39 @@ it.each(["prod", ""])("rejects APP_VARIANT=%j before selecting production IDs", 
 });
 
 it.each([
-  [undefined, "com.t3tools.t3code"],
-  ["development", "com.t3tools.t3code.dev"],
-  ["production", "com.t3tools.t3code"],
-])("keeps the iOS and Android identifiers for APP_VARIANT=%j", async (value, identifier) => {
-  const config = await loadConfig(value);
-  expect(config.ios?.bundleIdentifier).toBe(identifier);
-  expect(config.android?.package).toBe(identifier);
-  // Copied thread links open this app only while app.t3.codes lists it.
-  const host = new URL(DEFAULT_HOSTED_APP_URL).host;
-  expect(config.ios?.associatedDomains).toContain(`applinks:${host}`);
-  expect(appleAppSiteAssociation.applinks.details[0]?.appIDs).toContain(
-    `${config.ios?.appleTeamId}.${identifier}`,
-  );
-  expect(config.android?.intentFilters?.[0]?.data).toEqual([
-    { scheme: "https", host, pathPrefix: "/threads/" },
-  ]);
-  expect(assetLinks.map((link) => link.target.package_name)).toContain(identifier);
-});
+  [undefined, "com.xcode.xcode", "xcodeapp"],
+  ["development", "com.xcode.xcode.dev", "xcodeapp-dev"],
+  ["production", "com.xcode.xcode", "xcodeapp"],
+])(
+  "keeps the iOS and Android identifiers for APP_VARIANT=%j",
+  async (value, identifier, scheme) => {
+    const config = await loadConfig(value);
+    expect(config.ios?.bundleIdentifier).toBe(identifier);
+    expect(config.android?.package).toBe(identifier);
+    expect(config.scheme).toBe(scheme);
+    expect(config.ios?.associatedDomains).toBeUndefined();
+    expect(config.android?.intentFilters).toBeUndefined();
+  },
+);
 
-it("keeps the upstream identity and update channel without owner inputs", async () => {
+it("names no third-party account, update channel or trace sink without owner inputs", async () => {
   const config = await loadConfig("production");
-  expect(config.ios?.appleTeamId).toBe("ARK85ZXQ4Z");
-  expect(config.updates?.url).toMatch(/^https:\/\/u\.expo\.dev\//);
+  expect(config.ios?.appleTeamId).toBeUndefined();
+  expect(config.owner).toBeUndefined();
+  expect(config.extra?.eas?.projectId).toBeUndefined();
+  expect(config.updates).toEqual({ enabled: false });
+  expect(config.extra?.observability?.tracesUrl).toBeNull();
   expect(notificationsMode(config)).toBe("production");
   expect(config.extra?.apsEnvironment).toBe("production");
+});
+
+it("takes the Expo account and project from the owner's env", async () => {
+  const config = await loadConfig("production", {
+    T3CODE_EXPO_OWNER: "owner",
+    T3CODE_EAS_PROJECT_ID: "00000000-0000-4000-8000-000000000000",
+  });
+  expect(config.owner).toBe("owner");
+  expect(config.extra?.eas?.projectId).toBe("00000000-0000-4000-8000-000000000000");
 });
 
 it("builds a private artifact from the owner's Apple team and Firebase app", async () => {
@@ -136,7 +143,7 @@ it("uses only the owner's update channel in a private artifact", async () => {
   expect(config.updates?.url).toBe("https://updates.example.com/manifest");
 });
 
-it("drops the upstream update channel from Personal Team builds", async () => {
+it("leaves updates off in Personal Team builds", async () => {
   const config = await loadConfig("development", {
     T3CODE_IOS_PERSONAL_TEAM: "1",
     T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID: "com.example.t3code.dev",
@@ -165,7 +172,7 @@ it.each<[Record<string, string>, string, { projectId: string; packageName: strin
   [
     { T3CODE_ANDROID_FIREBASE_PROJECT_ID: "owner-push" },
     "belongs to Firebase project upstream",
-    { projectId: "upstream", packageName: "com.t3tools.t3code" },
+    { projectId: "upstream", packageName: "com.xcode.xcode" },
   ],
   [
     {
@@ -173,7 +180,7 @@ it.each<[Record<string, string>, string, { projectId: string; packageName: strin
       T3CODE_ANDROID_FIREBASE_PROJECT_ID: "owner-push",
     },
     "has no Android app registered for com.example.t3code",
-    { projectId: "owner-push", packageName: "com.t3tools.t3code" },
+    { projectId: "owner-push", packageName: "com.xcode.xcode" },
   ],
 ])("rejects inconsistent private build inputs %#", async (env, message, googleServices) => {
   await expect(loadConfig("production", env, googleServices)).rejects.toThrow(message);

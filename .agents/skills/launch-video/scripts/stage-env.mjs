@@ -302,7 +302,7 @@ export async function openBrowser({ width = 1440, height = 720, args = [] } = {}
 }
 
 /**
- * Writes link rows straight into a stopped server's database, as if `t3 environment link` had
+ * Writes link rows straight into a stopped server's database, as if `xcode-cli environment link` had
  * made them. The server must have started once (migrations). The map probes each row's URLs
  * live: a row is "reachable" only while something there answers as that environment.
  * Rows: { environmentId, label, urls, access = "full-access", lastError = null }.

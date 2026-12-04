@@ -31,7 +31,7 @@ There are three ways to build one:
 2. **Write the story** before any code: who the user is, what they want, and two or three
    beats that get them there. Show it to the maintainer if the angle is a guess.
 3. **Stage it.** Copy `stagings/linked-environments/` to `stagings/<slug>/`.
-   - `serve.mjs` builds fresh homes under `.t3/launch/<slug>/` with `scripts/stage-env.mjs`.
+   - `serve.mjs` builds fresh homes under `.xcode/launch/<slug>/` with `scripts/stage-env.mjs`.
      Each home gets a fictional machine label, the replay agent, and no paid provider.
      It starts the servers, creates projects, writes `<out>/stage.json` and keeps running.
      Run it in the background.
@@ -142,7 +142,7 @@ Steps:
 3. **Devices.** Use the device tools (`device_list`, `device_open`); the local iPhone 18 Pro
    simulator and the `Pixel_Tablet_T3` emulator fit the 3D model and tablet frame. Install
    and pair with the `test-t3-mobile` skill: `vp run mobile:install`, Metro from
-   `apps/mobile` (`APP_VARIANT=development npx expo start --dev-client --scheme t3code-dev
+   `apps/mobile` (`APP_VARIANT=development npx expo start --dev-client --scheme xcodeapp-dev
    --port <p> --localhost`), then its `pair-client.sh` with `--base-dir <out>/home`. Android
    also needs `adb reverse tcp:<port> tcp:<port>` for the server and Metro. Seed threads the
    beat needs by sending their prompts from the device before you record.
@@ -183,7 +183,7 @@ Steps:
 - **Retakes leave debris.** Each failed attempt adds threads and links. Archive them from the
   sidebar's long-press menu; archived threads drop out of an issue's Linked threads. Subagent
   children of a looping attempt can't be archived from the UI; in the staging home only
-  (never `~/.t3`), set `deleted_at` on their `orchestration_v2_projection_threads` rows.
+  (never `~/.xcode` or `~/.t3`), set `deleted_at` on their `orchestration_v2_projection_threads` rows.
 - **Keep `edit` steps idempotent.** A replayed turn finds its `edit` already applied and the
   turn fails; use `write` with the whole file.
 - **Side chats on the fake CLI** show "Could not fork the source conversation natively".
@@ -272,7 +272,7 @@ seeks every animation (in the story and inside each beat) to each frame's time.
 - **Pacing**: `Kit.timeline([[realSeconds, animFrom, animTo], ...])` maps video time to
   animation time; `animFrom == animTo` holds a frame. It also sets the video length.
 - **Outro** `.outro`: logo, a two-line headline, "Available now in **X Code** `<version>`",
-  `t3.codes`. Change the headline and version, keep the rest. Hold it about 3 s.
+  `github.com/xdevhq/xcode`. Change the headline and version, keep the rest. Hold it about 3 s.
 
 Two animations on one property of one element fight (the later one wins for its whole
 fill). Give an element one animation per property, as `Kit.beats` does for visibility.

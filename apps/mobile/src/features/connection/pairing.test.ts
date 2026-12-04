@@ -42,7 +42,7 @@ describe("extractPairingUrlFromQrPayload", () => {
   it("unwraps mobile deep links that carry an encoded pairing url", () => {
     expect(
       extractPairingUrlFromQrPayload(
-        "t3code://pair?pairingUrl=https%3A%2F%2Fremote.example.com%2Fpair%23token%3Dpairing-token",
+        "xcodeapp://pair?pairingUrl=https%3A%2F%2Fremote.example.com%2Fpair%23token%3Dpairing-token",
       ),
     ).toBe("https://remote.example.com/pair#token=pairing-token");
   });
@@ -57,7 +57,7 @@ describe("parsePairingUrl", () => {
       leafSpkiSha256: pin,
     })}`;
     const decoded = parsePairingUrl(
-      extractPairingUrlFromQrPayload(`t3code://pair?${new URLSearchParams({ pairingUrl: url })}`),
+      extractPairingUrlFromQrPayload(`xcodeapp://pair?${new URLSearchParams({ pairingUrl: url })}`),
     );
     expect(decoded.code).toBe("only-once");
     expect(readVerifiedPairing(buildPairingUrl(decoded.host, decoded.code))).toEqual({
@@ -67,10 +67,10 @@ describe("parsePairingUrl", () => {
     });
   });
 
-  it("reads hosted pairing links into backend host fields", () => {
+  it("pairs with the link's own host, never one named in its query", () => {
     expect(
       parsePairingUrl(
-        "https://app.t3.codes/pair?host=https%3A%2F%2Fdesktop.tailnet.ts.net%2F#token=pairing-token",
+        "https://desktop.tailnet.ts.net/pair?host=https%3A%2F%2Fother.example.com%2F#token=pairing-token",
       ),
     ).toEqual({
       host: "https://desktop.tailnet.ts.net",

@@ -12,7 +12,7 @@ The run checks, typechecks, and tests the commit, builds the JS bundle once, the
 
 The release needs no secrets. Everything below is optional and only adds polish:
 
-- **macOS signing and notarization:** secrets `CSC_LINK` (base64 `.p12`), `CSC_KEY_PASSWORD`, `APPLE_API_KEY` (raw `.p8`), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, `MACOS_PROVISIONING_PROFILE` (base64, for `com.t3tools.t3code`), plus the `APPLE_TEAM_ID` variable. Without them the app and CLI are signed ad hoc and Gatekeeper warns on first launch. In-app browser passkeys need the entitlements in that provisioning profile.
+- **macOS signing and notarization:** secrets `CSC_LINK` (base64 `.p12`), `CSC_KEY_PASSWORD`, `APPLE_API_KEY` (raw `.p8`), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, `MACOS_PROVISIONING_PROFILE` (base64, for `com.xcode.xcode`), plus the `APPLE_TEAM_ID` variable. Without them the app and CLI are signed ad hoc and Gatekeeper warns on first launch. In-app browser passkeys need the entitlements in that provisioning profile.
 - **Windows signing:** `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_TRUSTED_SIGNING_ENDPOINT`, `AZURE_TRUSTED_SIGNING_ACCOUNT_NAME`, `AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME`, `AZURE_TRUSTED_SIGNING_PUBLISHER_NAME`. Without them the installers are unsigned and SmartScreen warns.
 - **Release notes:** `OPENAI_API_KEY` writes a short summary; without it GitHub's generated notes are used.
 

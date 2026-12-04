@@ -13,15 +13,14 @@ Settings that `t3.json` can declare resolve in this order (first non-inherited v
 
 ## Schema reference
 
-Add `"$schema": "https://t3.codes/schema/t3.json"` for editor autocomplete and validation:
+An example using every field:
 
 ```json
 {
-  "$schema": "https://t3.codes/schema/t3.json",
   "iconPath": "assets/logo.svg",
   "defaultThreadEnvMode": "worktree",
   "worktreeSubmodules": "top-level",
-  "worktreeSparsePatternsPath": ".t3/sparse-checkout",
+  "worktreeSparsePatternsPath": ".xcode/sparse-checkout",
   "ignoreRepositories": ["vendor/big"],
   "scripts": [
     {

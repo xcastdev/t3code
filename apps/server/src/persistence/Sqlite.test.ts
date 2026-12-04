@@ -220,7 +220,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig",
     { pending: "an upstream", behind: 1 },
     { pending: "a feature", behind: 0 },
   ])(
-    "does not migrate a T3 home a running server owns while $pending migration is pending",
+    "does not migrate an X Code home a running server owns while $pending migration is pending",
     ({ behind }) =>
       Effect.gen(function* () {
         const recorded = Math.max(...migrationManifest.map(([id]) => id)) - behind;
@@ -240,7 +240,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig",
       }).pipe(Effect.scoped, Effect.provide(layerT3Home)),
   );
 
-  it.effect("opens a current T3 home while a running server owns it", () =>
+  it.effect("opens a current X Code home while a running server owns it", () =>
     Effect.gen(function* () {
       yield* migrateTo();
       yield* ownT3Home();

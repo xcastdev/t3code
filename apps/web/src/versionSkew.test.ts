@@ -21,26 +21,24 @@ const MISMATCH_HINT =
 
 describe("versionSkew", () => {
   it("updates only the proven install and safely quotes its paths", () => {
+    expect(manualServerUpdateCommand("0.0.45")).toBe("xcode-cli update 0.0.45");
     expect(manualServerUpdateCommand("0.0.45", { kind: "npm-global", prefix: "/opt/node" })).toBe(
-      "npm install --global --prefix '/opt/node' t3@0.0.45",
+      "xcode-cli update 0.0.45",
     );
     expect(
-      manualServerUpdateCommand("0.0.45", { kind: "npm-global", prefix: "/opt/maria's node" }),
-    ).toBe("npm install --global --prefix '/opt/maria'\\''s node' t3@0.0.45");
+      manualServerUpdateCommand("0.0.45", {
+        kind: "t3-launcher",
+        launcher: "xcode-cli",
+        baseDir: "/home/u/.xcode",
+      }),
+    ).toBe("'xcode-cli' update --base-dir '/home/u/.xcode' 0.0.45");
     expect(
       manualServerUpdateCommand("0.0.45", {
         kind: "t3-launcher",
-        launcher: "t3",
-        baseDir: "/home/u/.t3",
+        launcher: "/opt/maria's bin/xcode-cli",
+        baseDir: "/data/xcode home",
       }),
-    ).toBe("'t3' update --base-dir '/home/u/.t3' 0.0.45");
-    expect(
-      manualServerUpdateCommand("0.0.45", {
-        kind: "t3-launcher",
-        launcher: "/opt/maria's bin/t3",
-        baseDir: "/data/t3 home",
-      }),
-    ).toBe("'/opt/maria'\\''s bin/t3' update --base-dir '/data/t3 home' 0.0.45");
+    ).toBe("'/opt/maria'\\''s bin/xcode-cli' update --base-dir '/data/xcode home' 0.0.45");
   });
   beforeEach(() => {
     branding.APP_VERSION = "0.0.34";

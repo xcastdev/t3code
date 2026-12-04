@@ -56,7 +56,7 @@ describe("environment maintenance access", () => {
 
 describe("environment release checks", () => {
   const signal = new AbortController().signal;
-  const LATEST = "https://github.com/pingdotgg/t3code/releases/latest";
+  const LATEST = "https://github.com/xdevhq/xcode/releases/latest";
 
   it("reads the latest release from the public page without using the anonymous API quota", async () => {
     vi.stubGlobal(
@@ -76,7 +76,7 @@ describe("environment release checks", () => {
       "fetch",
       vi.fn(async (url: string) => {
         if (url === LATEST) return Response.json({ tag_name: "desktop-preview" });
-        if (url === "https://api.github.com/repos/pingdotgg/t3code/releases?per_page=100&page=1") {
+        if (url === "https://api.github.com/repos/xdevhq/xcode/releases?per_page=100&page=1") {
           return Response.json([{ tag_name: "v1.0.2", draft: true }, { tag_name: "v1.0.1" }]);
         }
         throw new Error(`Unexpected release request: ${url}`);

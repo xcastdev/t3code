@@ -149,10 +149,10 @@ export function installVerifiedRoute(
       return;
     }
     const embedder =
-      initiatorOrigin === "t3code://app" || initiatorOrigin === "t3code-dev://app"
+      initiatorOrigin === "xcodeapp://app" || initiatorOrigin === "xcodeapp-dev://app"
         ? initiatorOrigin
         : initiatorOrigin === "null" &&
-            /^t3code(?:-dev)?:\/\/app(?:\/|$)/.test(details.webContents?.getURL() ?? "")
+            /^xcodeapp(?:-dev)?:\/\/app(?:\/|$)/.test(details.webContents?.getURL() ?? "")
           ? "*"
           : undefined;
     if (

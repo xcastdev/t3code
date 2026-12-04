@@ -322,7 +322,7 @@ jobs:
       # repository report "dev" telemetry.
       - name: Build JS bundle
         env:
-          T3CODE_TELEMETRY_CHANNEL: ${{ github.repository == 'pingdotgg/t3code' && 'stable' || 'dev' }}
+          T3CODE_TELEMETRY_CHANNEL: ${{ github.repository == 'xdevhq/xcode' && 'stable' || 'dev' }}
         run: vp run build:desktop:bundle
 
       # Upload only the expected hidden file, without opting all build outputs into hidden uploads.
@@ -541,7 +541,7 @@ jobs:
           set -euo pipefail
           cd release-assets
           shopt -s nullglob
-          archives=(t3-*.tar.gz t3-*.zip)
+          archives=(xcode-cli-*.tar.gz xcode-cli-*.zip)
           if [[ ${#archives[@]} -eq 0 ]]; then
             echo "No CLI archives were produced." >&2
             exit 1

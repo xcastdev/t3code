@@ -12,21 +12,24 @@ import {
 } from "./appLinking";
 
 describe("shouldHandleAppLink", () => {
-  it.each(["t3code://", "t3code:///", "t3code-dev://"])("ignores scheme-only URL %s", (url) => {
-    expect(shouldHandleAppLink(url)).toBe(false);
-  });
+  it.each(["xcodeapp://", "xcodeapp:///", "xcodeapp-dev://"])(
+    "ignores scheme-only URL %s",
+    (url) => {
+      expect(shouldHandleAppLink(url)).toBe(false);
+    },
+  );
 
   it.each([
-    "t3code://threads/env-1/thread-1",
-    "t3code-dev://threads/env-1/thread-1/files/packages/expo-development-client.ts",
-    "t3code://pair?pairingUrl=x",
-    "t3code-dev://settings/usage?tab=limits",
-    "https://app.t3.codes/threads/env/thread?prompt=Fix%20expo-development-client%20and%20t3code://expo-sharing",
+    "xcodeapp://threads/env-1/thread-1",
+    "xcodeapp-dev://threads/env-1/thread-1/files/packages/expo-development-client.ts",
+    "xcodeapp://pair?pairingUrl=x",
+    "xcodeapp-dev://settings/usage?tab=limits",
+    "xcodeapp://threads/env/thread?prompt=Fix%20expo-development-client%20and%20xcodeapp://expo-sharing",
   ])("handles path-bearing URL %s", (url) => {
     expect(shouldHandleAppLink(url)).toBe(true);
   });
 
-  it.each(["t3code://expo-development-client/?url=x", "t3code://expo-sharing/anything"])(
+  it.each(["xcodeapp://expo-development-client/?url=x", "xcodeapp://expo-sharing/anything"])(
     "ignores lifecycle URL %s",
     (url) => {
       expect(shouldHandleAppLink(url)).toBe(false);
@@ -67,21 +70,21 @@ describe("file deep links", () => {
 
 describe("retired T3 Connect deep links", () => {
   it.each([
-    "t3code://connect-onboarding",
-    "t3code-dev://connect-onboarding/?source=x",
-    "t3code://settings/waitlist",
-    "t3code://settings/auth",
+    "xcodeapp://connect-onboarding",
+    "xcodeapp-dev://connect-onboarding/?source=x",
+    "xcodeapp://settings/waitlist",
+    "xcodeapp://settings/auth",
     "exp://192.168.1.2:8081/--/settings/auth",
   ])("ignores %s", (url) => {
     expect(shouldHandleAppLink(url)).toBe(false);
   });
 
   it.each([
-    "t3code://settings",
-    "t3code://settings/authors",
-    "t3code://pair?next=settings/auth",
-    "t3code://threads/env/thread/files/scripts/connect-onboarding",
-    "t3code://new/draft/files/settings/auth",
+    "xcodeapp://settings",
+    "xcodeapp://settings/authors",
+    "xcodeapp://pair?next=settings/auth",
+    "xcodeapp://threads/env/thread/files/scripts/connect-onboarding",
+    "xcodeapp://new/draft/files/settings/auth",
     "exp://192.168.1.2:8081/--/threads/env/thread/files/settings/waitlist",
   ])("still handles %s", (url) => {
     expect(shouldHandleAppLink(url)).toBe(true);

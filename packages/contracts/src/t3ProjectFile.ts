@@ -7,8 +7,6 @@ import type { ProjectScopedServerSettingKey, ServerSettings } from "./settings.t
 
 export const T3_PROJECT_FILE_NAME = "t3.json";
 
-const T3_PROJECT_FILE_SCHEMA_URL = "https://t3.codes/schema/t3.json";
-
 const T3_PROJECT_FILE_PATH_MAX_LENGTH = 512;
 const T3_PROJECT_FILE_COMMAND_MAX_LENGTH = 4096;
 const T3_PROJECT_FILE_MAX_SCRIPTS = 50;
@@ -79,7 +77,7 @@ export type T3ProjectFileScript = typeof T3ProjectFileScript.Type;
 export const T3ProjectFile = Schema.Struct({
   $schema: Schema.optionalKey(
     Schema.String.annotate({
-      description: `URL of the JSON Schema for this file, typically "${T3_PROJECT_FILE_SCHEMA_URL}".`,
+      description: "URL of a JSON Schema for this file, for editors. X Code ignores it.",
     }),
   ),
   iconPath: Schema.optionalKey(
@@ -136,7 +134,7 @@ export const T3ProjectFile = Schema.Struct({
     trimmedNonEmpty(
       {
         description:
-          'Repository-relative path to a git sparse-checkout pattern file in non-cone syntax (e.g. ".t3/sparse-checkout"). New worktrees check out only the files it matches. Both files are read from the branch being checked out; a missing pattern file fails the worktree instead of checking out everything.',
+          'Repository-relative path to a git sparse-checkout pattern file in non-cone syntax (e.g. ".xcode/sparse-checkout"). New worktrees check out only the files it matches. Both files are read from the branch being checked out; a missing pattern file fails the worktree instead of checking out everything.',
       },
       T3_PROJECT_FILE_PATH_MAX_LENGTH,
     ),
@@ -151,7 +149,7 @@ export const T3ProjectFile = Schema.Struct({
 }).annotate({
   title: "T3 project file",
   description:
-    "Checked-in project configuration for X Code (t3.json at the repository root). See https://t3.codes for documentation.",
+    "Checked-in project configuration for X Code (t3.json at the repository root). See https://github.com/xdevhq/xcode/blob/main/docs/user/t3-json.md for documentation.",
 });
 export type T3ProjectFile = typeof T3ProjectFile.Type;
 

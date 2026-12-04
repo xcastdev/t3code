@@ -11,6 +11,7 @@ import { resolveThreadReferenceCopyTarget } from "./threadReference.ts";
 const thread = {
   threadRef: { environmentId: EnvironmentId.make("env-1"), threadId: ThreadId.make("thread-1") },
   title: "Fix the login flow",
+  origin: "https://xcode.example.com",
 };
 
 const crossRepositoryPullRequest: ThreadPullRequestLink = {
@@ -98,18 +99,17 @@ describe("resolveThreadReferenceCopyTarget", () => {
         }),
       ],
     });
-    // The plain text opens the thread anywhere and pastes back as the copied record's chip.
-    expect(target!.value).toBe("https://app.t3.codes/threads/env-1/thread-1");
+    // The plain text opens the thread where it was copied and pastes back as the record's chip.
+    expect(target!.value).toBe("https://xcode.example.com/threads/env-1/thread-1");
     expect(threadLinkContextReferences(target!.value, pasted!.records, () => undefined)).toEqual({
       text: `[Fix the login flow](t3-context://v1/thread/${pasted!.records[0]!.contextId})`,
       records: pasted!.records,
     });
   });
 
-  it("links through the build's hosted app", () => {
+  it("links through the app's deep link when copied from the desktop or mobile app", () => {
     expect(
-      resolveThreadReferenceCopyTarget({ ...thread, hostedAppUrl: "https://preview.t3.codes" })
-        ?.value,
-    ).toBe("https://preview.t3.codes/threads/env-1/thread-1");
+      resolveThreadReferenceCopyTarget({ ...thread, origin: "xcodeapp://app/index.html" })?.value,
+    ).toBe("xcodeapp://threads/env-1/thread-1");
   });
 });

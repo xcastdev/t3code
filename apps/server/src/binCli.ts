@@ -46,7 +46,7 @@ import { statusCommand, upCommand } from "./cli/up.ts";
 const layerCliRuntime = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer);
 
 const connectRemovedMessage =
-  "T3 Connect was removed. Pair devices with `t3 pair`, or reach this machine through a self-hosted relay (`t3 relay`).";
+  "T3 Connect was removed. Pair devices with `xcode-cli pair`, or reach this machine through a self-hosted relay (`xcode-cli relay`).";
 
 class ConnectRemovedError extends CliError.UserError {
   override get message() {
@@ -54,7 +54,7 @@ class ConnectRemovedError extends CliError.UserError {
   }
 }
 
-// Old docs and scripts still run `t3 connect ...`; tell them what replaced it.
+// Old docs and scripts still run `xcode-cli connect ...`; tell them what replaced it.
 const connectRemovedCommand = Command.make("connect", {
   command: Argument.String("command").pipe(Argument.variadic),
 }).pipe(
@@ -63,7 +63,7 @@ const connectRemovedCommand = Command.make("connect", {
   Command.withHandler(() =>
     Effect.fail(
       new CliError.ShowHelp({
-        commandPath: ["t3", "connect"],
+        commandPath: ["xcode-cli", "connect"],
         errors: [new ConnectRemovedError({ cause: connectRemovedMessage })],
       }),
     ),
@@ -71,16 +71,16 @@ const connectRemovedCommand = Command.make("connect", {
 );
 
 export const makeCli = () =>
-  Command.make("t3", { ...sharedServerCommandFlags }).pipe(
+  Command.make("xcode-cli", { ...sharedServerCommandFlags }).pipe(
     Command.withDescription(
-      "Run X Code in this terminal and open it in your browser. To use it from your other devices, run `t3 up`.",
+      "Run X Code in this terminal and open it in your browser. To use it from your other devices, run `xcode-cli up`.",
     ),
     Command.withHandler((flags) => runDefaultServerCommand(flags)),
     Command.withSubcommands([
       Command.make("help").pipe(
         Command.withDescription("Show command help."),
         Command.withHandler(() =>
-          Effect.fail(new CliError.ShowHelp({ commandPath: ["t3"], errors: [] })),
+          Effect.fail(new CliError.ShowHelp({ commandPath: ["xcode-cli"], errors: [] })),
         ),
       ),
       acpMcpBridgeCommand,

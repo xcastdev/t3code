@@ -4,7 +4,7 @@ Welcome to X Code. This guide explains how X Code works, what you need before st
 
 ## How X Code works
 
-X Code is an open-source control plane for coding agents. It gives the coding agents already installed on your computer (or server) one fast, unified interface across **desktop**, **web** (`app.t3.codes` or local), and **mobile** (iOS and Android).
+X Code is an open-source control plane for coding agents. It gives the coding agents already installed on your computer (or server) one fast, unified interface across **desktop**, **web** (served by your X Code server), and **mobile** (iOS and Android).
 
 ### Core concepts
 
@@ -18,7 +18,7 @@ X Code is an open-source control plane for coding agents. It gives the coding ag
 
 - **Bring your own subscription or API keys**: X Code is free and does not resell tokens. You need at least **one installed, authenticated provider** on the host machine before starting a thread (Codex via ChatGPT and Google Antigravity can install and sign in directly from X Code).
 - **Code stays on your machine**: Your code and prompts go directly from your host machine to your chosen provider—never through X Code servers.
-- **Your host must stay awake**: Your phone and `app.t3.codes` are remote controls. If the host machine sleeps or shuts down, agents pause until it wakes. Use the [background service](./background-service.md) for always-on hosts.
+- **Your host must stay awake**: Your phone and browser are remote controls. If the host machine sleeps or shuts down, agents pause until it wakes. Use the [background service](./background-service.md) for always-on hosts.
 - **Git is optional but unlocks the best features**: Branching, isolated worktrees, turn diffs, and one-click PRs require a Git repository (and a signed-in host CLI or token for PRs/issues).
 - **No local-model focus**: X Code is designed for frontier coding agents (though OpenAI-compatible local endpoints like Ollama can be used for lightweight [text generation](./text-generation.md) like thread titles).
 - **Device vs. server settings**: Appearance, keybinding preferences, and saved PR views live per device; provider configs, thread rules, worktree cleanup, and scheduled tasks live on each server environment (with per-project overrides).
@@ -28,7 +28,7 @@ X Code is an open-source control plane for coding agents. It gives the coding ag
 1. **Install X Code** on the machine where your agents will run ([Install X Code](./install.md)).
 2. **Set up at least one agent** via the [Welcome page](./welcome-page.md) or **Settings → Providers** (for example, `claude auth login` or `codex login`).
 3. **Open or clone a project** and start a thread ([Working with threads](./thread-sidebar.md)).
-4. **Optional — connect your phone or another computer**: Run `t3 up` on the host or enable **Network access** in **Settings → Sharing & access**, then pair the device ([Remote access](./remote-access.md)).
+4. **Optional — connect your phone or another computer**: Run `xcode-cli up` on the host or enable **Network access** in **Settings → Sharing & access**, then pair the device ([Remote access](./remote-access.md)).
 
 ---
 
@@ -36,7 +36,7 @@ X Code is an open-source control plane for coding agents. It gives the coding ag
 
 ### Getting started
 
-- [Install X Code](./install.md) — Desktop app, `t3` CLI, mobile app, WSL, and provider setup.
+- [Install X Code](./install.md) — Desktop app, `xcode-cli`, mobile app, WSL, and provider setup.
 - [Welcome page](./welcome-page.md) — First-run setup and importing existing Claude, Codex, and Pi sessions.
 - [FAQ](./faq.md) — Common questions on pricing, subscriptions, privacy, limits, and troubleshooting.
 - [Threads from older X Code versions](./thread-migration.md) — V1 → V2 database migration and recovery backups.
@@ -96,18 +96,18 @@ X Code is an open-source control plane for coding agents. It gives the coding ag
 - [Self-hosted relay](./self-hosted-relay.md) — Running your own relay for discovery, relayed access, guest links, push notifications, and public webhooks.
 - [Mobile notifications](./mobile-notifications.md) — Push alerts, iOS Live Activities/widgets, and Android Live Updates.
 - [Guest links](./guest-links.md) — Sharing a live thread with a teammate in their browser (no account needed).
-- [Outside agents](./outside-agents.md) — Connecting Claude Code, Codex, ChatGPT, or bots to X Code over MCP, plus `t3 thread` host scripting.
+- [Outside agents](./outside-agents.md) — Connecting Claude Code, Codex, ChatGPT, or bots to X Code over MCP, plus `xcode-cli thread` host scripting.
 - [Secrets](./secrets.md) — 1Password CLI references and private in-thread agent secret cards.
 - [1Password service account](./secrets-1password-service-account.md) — Headless 1Password setup with a service account token.
 - [1Password Connect](./secrets-1password-connect.md) — Headless 1Password setup with a Connect server.
 
 ### Operations, monitoring & admin
 
-- [Running X Code in the background](./background-service.md) — Background user service, `service.env`, Linux OOM protection, and `t3 doctor`.
+- [Running X Code in the background](./background-service.md) — Background user service, `service.env`, Linux OOM protection, and `xcode-cli doctor`.
 - [Updating X Code](./updating.md) — Updating desktop, servers, providers, and restart continuation.
 - [Usage and limits](./usage.md) — Token/cost tracking, custom model pricing, pooled subscription quotas, CLIProxyAPI hubs, and HTTP quota sources.
-- [Maintenance, power, and diagnostics](./diagnostics.md) — Background activity profiles, keep awake, Diagnostics UI, and `t3 trace`.
-- [CLI reference (`t3`)](./cli.md) — Complete overview of `t3` subcommands.
+- [Maintenance, power, and diagnostics](./diagnostics.md) — Background activity profiles, keep awake, Diagnostics UI, and `xcode-cli trace`.
+- [CLI reference (`xcode-cli`)](./cli.md) — Complete overview of `xcode-cli` subcommands.
 - [Product usage data and diagnostics](./telemetry.md) — Telemetry opt-outs, agent feedback, mobile diagnostics, and OTLP export.
 - [Triage an issue](./triage.md) — Letting an agent investigate an X Code bug and draft an issue.
 - [Managed policy](./managed-policy.md) — Machine-wide enterprise configuration via JSON, macOS profiles, and Windows GPO/registry.

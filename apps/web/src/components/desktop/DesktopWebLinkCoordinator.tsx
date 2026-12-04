@@ -211,7 +211,7 @@ export function DesktopWebLinkCoordinator() {
       await pairFromLink(pairingUrl);
       return;
     }
-    const appPath = promptLinkAppPath(url);
+    const appPath = promptLinkAppPath(url, httpBaseUrl);
     if (appPath !== null) {
       await router.navigate({ href: appPath });
       return;

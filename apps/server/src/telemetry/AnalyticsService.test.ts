@@ -124,19 +124,17 @@ const analyticsLayerWith = (
   telemetryEnv: { readonly T3CODE_TELEMETRY_ENABLED?: boolean } = {
     T3CODE_TELEMETRY_ENABLED: true,
   },
+  ingestEnv: Readonly<Record<string, string>> = {
+    T3CODE_TELEMETRY_KEY: "phc_test_key",
+    T3CODE_TELEMETRY_HOST: "http://localhost",
+  },
 ) =>
   AnalyticsService.layer.pipe(
     Layer.provideMerge(
       ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "t3-telemetry-retry-" }),
     ),
     Layer.provide(
-      ConfigProvider.layer(
-        ConfigProvider.fromUnknown({
-          ...telemetryEnv,
-          T3CODE_TELEMETRY_KEY: "phc_test_key",
-          T3CODE_TELEMETRY_HOST: "http://localhost",
-        }),
-      ),
+      ConfigProvider.layer(ConfigProvider.fromUnknown({ ...telemetryEnv, ...ingestEnv })),
     ),
     Layer.provide(
       Layer.mergeAll(
@@ -466,6 +464,26 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         true,
       );
       assert.equal(JSON.stringify(batchRequests).includes("Acme-Client-Secret-Ubuntu"), false);
+    }),
+  );
+
+  it.effect("records nothing until an ingest key and host are configured", () =>
+    Effect.gen(function* () {
+      const requests: Array<string> = [];
+      const client = HttpClient.make((request) => {
+        requests.push(request.url);
+        return Effect.die("no ingest is configured");
+      });
+      for (const ingestEnv of [{}, { T3CODE_TELEMETRY_KEY: "phc_test_key" }]) {
+        const recorded = yield* Effect.gen(function* () {
+          const analytics = yield* AnalyticsService.AnalyticsService;
+          const queued = yield* analytics.record("test.unconfigured");
+          yield* analytics.flush;
+          return queued;
+        }).pipe(Effect.provide(analyticsLayerWith(client, undefined, undefined, ingestEnv)));
+        assert.isFalse(recorded);
+      }
+      assert.deepEqual(requests, []);
     }),
   );
 

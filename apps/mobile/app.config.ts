@@ -45,15 +45,10 @@ const ownerIdentity = {
   androidPackage: repoEnv.T3CODE_ANDROID_APPLICATION_ID?.trim() || undefined,
   firebaseProjectId: repoEnv.T3CODE_ANDROID_FIREBASE_PROJECT_ID?.trim() || undefined,
   updatesUrl: repoEnv.T3CODE_MOBILE_UPDATES_URL?.trim() || undefined,
+  expoOwner: repoEnv.T3CODE_EXPO_OWNER?.trim() || undefined,
+  easProjectId: repoEnv.T3CODE_EAS_PROJECT_ID?.trim() || undefined,
 };
 const androidGoogleServicesFile = repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE?.trim() || undefined;
-// Private artifacts never point at the maintainers' update channel.
-const isPrivateBuild =
-  isIosPersonalTeamBuild ||
-  Boolean(
-    ownerIdentity.iosTeamId || ownerIdentity.iosBundleIdentifier || ownerIdentity.androidPackage,
-  );
-
 if (
   isIosPersonalTeamBuild &&
   (ownerIdentity.iosTeamId || ownerIdentity.iosBundleIdentifier || ownerIdentity.apsEnvironment)
@@ -121,16 +116,16 @@ const RELEASE_ASSETS = {
 const VARIANT_CONFIG = {
   development: {
     appName: "X Code Dev",
-    scheme: "t3code-dev",
-    iosBundleIdentifier: "com.t3tools.t3code.dev",
-    androidPackage: "com.t3tools.t3code.dev",
+    scheme: "xcodeapp-dev",
+    iosBundleIdentifier: "com.xcode.xcode.dev",
+    androidPackage: "com.xcode.xcode.dev",
     assets: DEVELOPMENT_ASSETS,
   },
   production: {
     appName: "X Code",
-    scheme: "t3code",
-    iosBundleIdentifier: "com.t3tools.t3code",
-    androidPackage: "com.t3tools.t3code",
+    scheme: "xcodeapp",
+    iosBundleIdentifier: "com.xcode.xcode",
+    androidPackage: "com.xcode.xcode",
     assets: RELEASE_ASSETS,
   },
 } as const;
@@ -148,14 +143,11 @@ function resolveAppVariant(value: string | undefined): AppVariant {
 }
 
 const variant = VARIANT_CONFIG[APP_VARIANT];
-// Copied thread links open the app. app.t3.codes/.well-known lists every variant's identifiers.
-const HOSTED_APP_HOST = "app.t3.codes";
 const iosBundleIdentifier = isIosPersonalTeamBuild
   ? personalTeamBundleIdentifier!
   : (ownerIdentity.iosBundleIdentifier ?? variant.iosBundleIdentifier);
 const androidPackage = ownerIdentity.androidPackage ?? variant.androidPackage;
-const UPSTREAM_UPDATES_URL = "https://u.expo.dev/d763fcb8-d37c-41ea-a773-b54a0ab4a454";
-const updatesUrl = ownerIdentity.updatesUrl ?? (isPrivateBuild ? undefined : UPSTREAM_UPDATES_URL);
+const updatesUrl = ownerIdentity.updatesUrl;
 
 if (ownerIdentity.firebaseProjectId) {
   assertGoogleServicesFile(
@@ -311,7 +303,7 @@ const sharingPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
 
 const config: ExpoConfig = {
   name: variant.appName,
-  slug: "t3-code",
+  slug: "x-code",
   platforms: ["ios", "android"],
   scheme: variant.scheme,
   version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.4.0",
@@ -335,9 +327,7 @@ const config: ExpoConfig = {
     supportsTablet: true,
     requireFullScreen: process.env.T3_SHOWCASE_CAPTURE_BUILD === "1",
     bundleIdentifier: iosBundleIdentifier,
-    // Avoid Personal Team fallback: it cannot sign App Groups or push entitlements.
-    appleTeamId: ownerIdentity.iosTeamId ?? "ARK85ZXQ4Z",
-    associatedDomains: [`applinks:${HOSTED_APP_HOST}`],
+    ...(ownerIdentity.iosTeamId ? { appleTeamId: ownerIdentity.iosTeamId } : {}),
     entitlements: {
       "keychain-access-groups": [`$(AppIdentifierPrefix)${variant.iosBundleIdentifier}`],
     },
@@ -387,14 +377,6 @@ const config: ExpoConfig = {
     predictiveBackGestureEnabled: true,
     // expo-sensors declares this for its pedometer, which the app does not use.
     blockedPermissions: ["android.permission.ACTIVITY_RECOGNITION"],
-    intentFilters: [
-      {
-        action: "VIEW",
-        autoVerify: true,
-        data: [{ scheme: "https", host: HOSTED_APP_HOST, pathPrefix: "/threads/" }],
-        category: ["BROWSABLE", "DEFAULT"],
-      },
-    ],
   },
   web: {
     favicon: variant.assets.appIcon,
@@ -560,18 +542,18 @@ const config: ExpoConfig = {
     apsEnvironment: apnsEntitlement === "development" ? "sandbox" : "production",
     iosPersonalTeamBuild: isIosPersonalTeamBuild,
     observability: {
-      tracesUrl: repoEnv.EXPO_PUBLIC_OTLP_TRACES_URL ?? "https://api.axiom.co/v1/traces",
+      tracesUrl: repoEnv.EXPO_PUBLIC_OTLP_TRACES_URL ?? null,
       tracesDataset: repoEnv.EXPO_PUBLIC_OTLP_TRACES_DATASET ?? null,
       tracesToken: repoEnv.EXPO_PUBLIC_OTLP_TRACES_TOKEN ?? null,
     },
     eas: {
-      projectId: "d763fcb8-d37c-41ea-a773-b54a0ab4a454",
+      ...(ownerIdentity.easProjectId ? { projectId: ownerIdentity.easProjectId } : {}),
       // Compiled into the native project. There is no crash report ingest, and without an
       // endpoint Observe could dispatch to Expo's own; `.invalid` never resolves (RFC 6761).
       observe: { endpointUrl: "https://observe.invalid" },
     },
   },
-  owner: "pingdotgg",
+  ...(ownerIdentity.expoOwner ? { owner: ownerIdentity.expoOwner } : {}),
   experiments: {
     // Metro only runs babel-plugin-react-compiler when this is set; see src/reactCompilerCoverage.test.ts.
     reactCompiler: true,

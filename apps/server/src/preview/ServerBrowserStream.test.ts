@@ -406,23 +406,23 @@ const decodeHostSetup = Schema.decodeUnknownEffect(Schema.fromJsonString(Preview
 it.effect.each([
   {
     error: new PreviewBrowserHost.PreviewBrowserSandboxError({
-      setupCommand: "sudo t3 browser setup",
+      setupCommand: "sudo xcode-cli browser setup",
     }),
     need: "sandbox",
-    command: "sudo t3 browser setup",
+    command: "sudo xcode-cli browser setup",
   },
   {
     error: new PreviewBrowserHost.PreviewBrowserLibrariesError({
-      setupCommand: "sudo t3 browser setup",
+      setupCommand: "sudo xcode-cli browser setup",
       libraries: ["libnss3.so"],
     }),
     need: "libraries",
-    command: "sudo t3 browser setup",
+    command: "sudo xcode-cli browser setup",
   },
   {
     error: new PreviewBrowserHost.PreviewBrowserRootError(),
     need: "root",
-    command: "T3CODE_SERVER_BROWSER_SANDBOX=0 t3 serve",
+    command: "T3CODE_SERVER_BROWSER_SANDBOX=0 xcode-cli serve",
   },
 ])("tells viewers the command that sets up the host ($need)", ({ error, need, command }) =>
   Effect.gen(function* () {

@@ -8,9 +8,9 @@ Pod::Spec.new do |s|
   s.version = package["version"]
   s.summary = "Native selectable source text for X Code mobile."
   s.description = "Fabric-backed styled source text with whole-document selection."
-  s.homepage = "https://t3tools.com"
+  s.homepage = "https://github.com/xdevhq/xcode"
   s.license = { :type => "MIT", :file => "LICENSE" }
-  s.author = { "T3 Tools" => "hello@t3tools.com" }
+  s.author = "xcastdev"
   s.platforms = { :ios => min_ios_version_supported }
   s.source = { :path => "." }
   s.source_files = "ios/**/*.{h,m,mm,cpp}"

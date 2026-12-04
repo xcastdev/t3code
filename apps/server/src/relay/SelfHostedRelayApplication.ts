@@ -387,7 +387,7 @@ export const layerHosted = (options: Parameters<typeof layer>[0]) =>
             Effect.logWarning(
               error.reason === "moved"
                 ? "Self-hosted relay disabled: it moved to another installation"
-                : "Self-hosted relay disabled: run `t3 relay recovery activate` to finish its restore",
+                : "Self-hosted relay disabled: run `xcode-cli relay recovery activate` to finish its restore",
             ),
           )
         : Layer.effectDiscard(Effect.fail(error)),

@@ -27,7 +27,15 @@ const MAX_TOTAL_BYTES = 64 * 1024 * 1024;
 const MAX_DISCOVERY_DIRECTORIES = 2_000;
 const MAX_REPOSITORIES = 100;
 const MAX_DEPTH = 6;
-const OMIT_DIRECTORIES = new Set([".git", "node_modules", ".t3", "dist", "build", ".cache"]);
+const OMIT_DIRECTORIES = new Set([
+  ".git",
+  "node_modules",
+  ".t3",
+  ".xcode",
+  "dist",
+  "build",
+  ".cache",
+]);
 const digest = (value: string | Uint8Array) =>
   NodeCrypto.createHash("sha256").update(value).digest("hex");
 const failure = (cwd: string, detail: string, cause?: unknown) =>

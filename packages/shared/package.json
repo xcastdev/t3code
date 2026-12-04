@@ -351,10 +351,6 @@
       "types": "./src/terminalLabels.ts",
       "import": "./src/terminalLabels.ts"
     },
-    "./hostedAppUrl": {
-      "types": "./src/hostedAppUrl.ts",
-      "import": "./src/hostedAppUrl.ts"
-    },
     "./relayTracing": {
       "types": "./src/relayTracing.ts",
       "import": "./src/relayTracing.ts"
@@ -434,6 +430,10 @@
     "./devHome": {
       "types": "./src/devHome.ts",
       "import": "./src/devHome.ts"
+    },
+    "./dataHome": {
+      "types": "./src/dataHome.ts",
+      "import": "./src/dataHome.ts"
     },
     "./devProxy": {
       "types": "./src/devProxy.ts",

@@ -20,12 +20,11 @@ Click the **Update** button at the bottom of the sidebar (web or desktop) to upd
 
 ## Update a connected server manually
 
-| Situation                           | Action                                                                                                |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Background service / desktop server | Click **Update server** in **Settings → Environments** (desktop hosts relaunch automatically).        |
-| Installed `t3` CLI                  | Run `t3 update <version>` on the host (then `t3 service restart` if you declined the restart prompt). |
-| `npx` server                        | Stop the server and relaunch with `npx t3@<version>` and your usual flags.                            |
-| Package manager (Nix, AUR)          | Update via your package manager.                                                                      |
+| Situation                           | Action                                                                                                              |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Background service / desktop server | Click **Update server** in **Settings → Environments** (desktop hosts relaunch automatically).                      |
+| Installed `xcode-cli`               | Run `xcode-cli update <version>` on the host (then `xcode-cli service restart` if you declined the restart prompt). |
+| Package manager (Nix, AUR)          | Update via your package manager.                                                                                    |
 
 Each server checks npm/Homebrew/pnpm using its own local registry and proxy settings.
 
@@ -36,11 +35,11 @@ Open **Settings → Providers** and click **Update now** on individual providers
 ## Mobile updates
 
 - Update connected environments and providers from **Settings → Environments** on mobile.
-- Update the mobile app via the App Store or Google Play (background over-the-air updates apply on next app switch and preserve drafts/queued messages).
+- Update the mobile app by installing a newer build. Builds configured with an update URL also apply over-the-air updates on the next app switch, preserving drafts and queued messages.
 
 ## Troubleshooting
 
 - **Version mismatch**: Update whichever side (app or server) the connection notice names.
-- **Failed update**: Retry once; confirm you updated the host machine (not just the client) and that only one server owns the T3 home directory.
+- **Failed update**: Retry once; confirm you updated the host machine (not just the client) and that only one server owns the X Code home directory.
 - **macOS Alpha → Beta**: Open `/Applications/X Code (Beta).app` manually and re-pin it to the Dock.
 - **Desktop won't start**: Use the recovery window's **Update** button, install the linked last-working version, or **Copy details** for a bug report.

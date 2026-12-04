@@ -15,7 +15,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { copyThreadReference } from "../../lib/copyThreadReference";
+import { appLinkOrigin, copyThreadReference } from "../../lib/copyThreadReference";
 import { m } from "../../i18n/messages";
 import {
   firstWorkspaceDetailOpen,
@@ -71,6 +71,7 @@ export function HardwareKeyboardCommandProvider({
               pullRequests: activeThread?.pullRequests,
               linkedPullRequestUrl:
                 (activeThread?.linkedPullRequest ?? activeThread?.branchPullRequest)?.url ?? null,
+              origin: appLinkOrigin(),
             },
             messages,
           ),

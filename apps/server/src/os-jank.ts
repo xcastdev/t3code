@@ -1,3 +1,4 @@
+import { DATA_HOME_DIRECTORY, startWithLegacyDataHome } from "@t3tools/shared/dataHome";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   buildEnvironmentCaptureCommand,
@@ -293,7 +294,9 @@ export const expandHomePath = Effect.fn(function* (input: string) {
 export const resolveBaseDir = Effect.fn(function* (raw: string | undefined) {
   const { join, resolve } = yield* Path.Path;
   if (!raw || raw.trim().length === 0) {
-    return join(yield* HostProcess.HomeDirectory, ".t3");
+    const home = yield* HostProcess.HomeDirectory;
+    yield* startWithLegacyDataHome(home);
+    return join(home, DATA_HOME_DIRECTORY);
   }
   return resolve(yield* expandHomePath(raw.trim()));
 });

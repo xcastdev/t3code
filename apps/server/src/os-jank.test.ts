@@ -17,6 +17,7 @@ import {
   hydratePosixHome,
   refreshPathFromLoginShell,
   refreshWindowsPath,
+  resolveBaseDir,
 } from "./os-jank.ts";
 
 vi.mock("node:child_process", { spy: true });
@@ -278,4 +279,42 @@ effectIt.effect("adds a directory an installer wrote to the registry after launc
 
     assert.deepEqual(env, { PATH: `C:\\Tools;C:\\Windows;${installed}` });
   }),
+);
+
+const withLegacyHome = <A, E, R>(use: (home: string) => Effect.Effect<A, E, R>) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "xcode-basedir-"));
+      NodeFS.mkdirSync(NodePath.join(home, ".t3", "userdata"), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(home, ".t3", "userdata", "statev2.sqlite"), "db");
+      return home;
+    }),
+    (home) => use(home).pipe(Effect.provideService(HostProcess.HomeDirectory, home)),
+    (home) => Effect.sync(() => NodeFS.rmSync(home, { recursive: true, force: true })),
+  );
+
+effectIt.effect("copies the legacy home into the default data directory", () =>
+  withLegacyHome((home) =>
+    Effect.gen(function* () {
+      const baseDir = yield* resolveBaseDir(undefined);
+
+      assert.equal(baseDir, NodePath.join(home, ".xcode"));
+      assert.equal(
+        NodeFS.readFileSync(NodePath.join(baseDir, "userdata", "statev2.sqlite"), "utf8"),
+        "db",
+      );
+      assert.isTrue(NodeFS.existsSync(NodePath.join(home, ".t3", "userdata", "statev2.sqlite")));
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+effectIt.effect("leaves an explicit data directory alone", () =>
+  withLegacyHome((home) =>
+    Effect.gen(function* () {
+      const explicit = NodePath.join(home, "explicit");
+
+      assert.equal(yield* resolveBaseDir(explicit), explicit);
+      assert.isFalse(NodeFS.existsSync(NodePath.join(home, ".xcode")));
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
 );

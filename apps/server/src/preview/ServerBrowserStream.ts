@@ -323,7 +323,7 @@ const hostSetup = (cause: unknown): PreviewStreamHostSetup | undefined =>
     : isLibrariesError(cause)
       ? { need: "libraries", command: cause.setupCommand }
       : isRootError(cause)
-        ? { need: "root", command: "T3CODE_SERVER_BROWSER_SANDBOX=0 t3 serve" }
+        ? { need: "root", command: "T3CODE_SERVER_BROWSER_SANDBOX=0 xcode-cli serve" }
         : undefined;
 const isSandboxError = Schema.is(PreviewBrowserHost.PreviewBrowserSandboxError);
 const isLibrariesError = Schema.is(PreviewBrowserHost.PreviewBrowserLibrariesError);

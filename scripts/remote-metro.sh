@@ -12,7 +12,7 @@ IMAGE=${REMOTE_METRO_IMAGE:-ubuntu-24-04-x64}
 SSH_KEY_NAME=${REMOTE_METRO_SSH_KEY:-Arch}
 SERIAL=${ANDROID_SERIAL:-emulator-5554}
 BACKEND_PORT=${REMOTE_METRO_BACKEND_PORT:-13773}
-# A local T3 home (such as a worktree's .t3/<name>) to copy up and serve; never ~/.t3 or live state.
+# A local T3 home (such as a worktree's .xcode/<name>) to copy up and serve; never ~/.xcode, ~/.t3 or live state.
 BACKEND_HOME=${REMOTE_METRO_BACKEND_HOME:-}
 REMOTE_HOME=/opt/t3-home
 # SSH hosts whose simulators reach Metro and the backend on their own localhost, such as a Mac.
@@ -99,7 +99,7 @@ TUNNEL_UNIT=t3-metro-tunnel
 cmd_start() {
   remote "systemctl is-active --quiet t3-metro || systemd-run --unit=t3-metro --collect \
     -p WorkingDirectory=$REMOTE_DIR/apps/mobile -E APP_VARIANT=development \
-    /usr/local/bin/pnpm exec expo start --dev-client --scheme t3code-dev --localhost --port 8081 \
+    /usr/local/bin/pnpm exec expo start --dev-client --scheme xcodeapp-dev --localhost --port 8081 \
     --max-workers ${REMOTE_METRO_WORKERS:-\$(nproc)}"
   remote "[ ! -d $REMOTE_HOME ] || systemctl is-active --quiet t3-backend || systemd-run \
     --unit=t3-backend --collect -p WorkingDirectory=$REMOTE_DIR/apps/server -E T3CODE_HOME=$REMOTE_HOME \

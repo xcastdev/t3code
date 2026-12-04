@@ -62,7 +62,7 @@ Native code is an external prerequisite (the inspector needs `mitmdump` on PATH)
 are embedded as text and materialized by the SDK to `dataDir/runtime/` at start, because
 mitmproxy puts a script's directory on `sys.path` and that directory must hold nothing else. The
 archive therefore holds only the manifest, panel HTML, and the backend entry. The worker starts
-through `t3 plugin-worker`, so it runs on whichever runtime the server uses.
+through `xcode-cli plugin-worker`, so it runs on whichever runtime the server uses.
 
 ## Call context
 

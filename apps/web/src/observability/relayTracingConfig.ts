@@ -1,5 +1,3 @@
-import { isHostedStaticApp } from "../hostedPairing";
-
 let desktopRelayTelemetry: boolean | null = null;
 let serverRelayTelemetry: boolean | null = null;
 
@@ -27,7 +25,7 @@ export function relayTelemetryEnabled(): boolean | null {
     desktopRelayTelemetry ??= window.desktopBridge.getRelayTelemetryEnabled();
     return desktopRelayTelemetry;
   }
-  return serverRelayTelemetry ?? (isHostedStaticApp() ? true : null);
+  return serverRelayTelemetry;
 }
 
 export function resolveRelayTracingConfig() {

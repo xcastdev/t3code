@@ -29,10 +29,10 @@ const encodeCredential = Schema.encodeEffect(
 const storageMessages: Readonly<Record<string, string>> = {
   "ownership-conflict": "This relay home is in use. Stop its relay before opening it again.",
   moving:
-    "This relay is frozen for a move. Finish it with `t3 relay move finalize`, or cancel it with `t3 relay move abort`.",
+    "This relay is frozen for a move. Finish it with `xcode-cli relay move finalize`, or cancel it with `xcode-cli relay move abort`.",
   moved: "This relay moved to another installation and must stay stopped.",
   "recovery-pending":
-    "This relay was restored from a backup. Run `t3 relay recovery activate` to issue a new owner credential.",
+    "This relay was restored from a backup. Run `xcode-cli relay recovery activate` to issue a new owner credential.",
 };
 
 const storageUnavailable = (error: { readonly reason: string }) =>
@@ -51,7 +51,7 @@ const archiveMessages: Readonly<Record<string, string>> = {
   "target-in-use": "The target already holds a relay. Restore into a new, empty relay home.",
   permissions: "The relay home is accessible to other users. Restrict it to its owner (chmod 700).",
   "move-archive":
-    "This is a move archive. Open it with `t3 relay move stage` and `t3 relay move activate`.",
+    "This is a move archive. Open it with `xcode-cli relay move stage` and `xcode-cli relay move activate`.",
   io: "Could not read or write the archive files.",
 };
 const moveMessages: Readonly<Record<string, string>> = {
@@ -59,7 +59,7 @@ const moveMessages: Readonly<Record<string, string>> = {
   finalized: "This relay already finalized its move.",
   mismatch: "The move request or receipt does not match this relay, archive, or installation.",
   "other-destination": "This move was finalized for a different installation.",
-  "not-staged": "No move archive is staged here. Run `t3 relay move stage` first.",
+  "not-staged": "No move archive is staged here. Run `xcode-cli relay move stage` first.",
 };
 const relayOperationError = (error: { readonly _tag: string; readonly reason?: string }) => {
   const reason = error.reason ?? error._tag;
@@ -409,7 +409,7 @@ const restoreCommand = Command.make("restore", {
   passphraseFile,
 }).pipe(
   Command.withDescription(
-    "Restore a backup into a new relay home. It stays inactive until `t3 relay recovery activate`.",
+    "Restore a backup into a new relay home. It stays inactive until `xcode-cli relay recovery activate`.",
   ),
   Command.withHandler(
     Effect.fn("RelayCli.restore")(function* (flags) {

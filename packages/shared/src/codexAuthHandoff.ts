@@ -65,7 +65,7 @@ export function codexCallbackUrl(value: string, redirectUri: string, state: stri
 }
 
 export function codexAuthHandoffUrl(input: CodexAuthHandoff, development = false) {
-  const url = new URL(`${development ? "t3code-dev" : "t3code"}://auth/codex`);
+  const url = new URL(`${development ? "xcodeapp-dev" : "xcodeapp"}://auth/codex`);
   url.searchParams.set("request", encodeHandoff(input));
   return url.toString();
 }
@@ -75,7 +75,7 @@ export function readCodexAuthHandoff(value: string, development: boolean) {
     const url = new URL(value);
     if (
       value.length > 32_768 ||
-      url.protocol !== (development ? "t3code-dev:" : "t3code:") ||
+      url.protocol !== (development ? "xcodeapp-dev:" : "xcodeapp:") ||
       url.host !== "auth" ||
       url.pathname !== "/codex" ||
       url.username ||
@@ -93,7 +93,7 @@ export function readCodexAuthHandoff(value: string, development: boolean) {
   }
 }
 
-/** Codes travel in a fragment, never in hosted web requests or a token store on the helper. */
+/** Codes travel in a fragment, never in web requests or a token store on the helper. */
 export function codexAuthDeliveryUrl(input: CodexAuthHandoff, callbackUrl: string) {
   const request = codexAuthorizationRequest(input.authorizationUrl);
   codexCallbackUrl(callbackUrl, request.redirectUri, request.state);

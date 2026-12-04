@@ -79,7 +79,7 @@ import { newProjectId, randomUUID } from "../../lib/utils";
 import { agentSessionImport } from "../../state/agentSessions";
 import { readProjects, useProjects, waitForProject } from "../../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
-import { managedTelemetryOffMessage, useManagedPolicy } from "../../state/managedPolicy";
+import { useManagedPolicy } from "../../state/managedPolicy";
 import { useProjectScans } from "../../onboarding/useProjectScans";
 import { projectEnvironment } from "../../state/projects";
 import { serverEnvironment } from "../../state/server";
@@ -102,7 +102,6 @@ import { ACPRegistryIcon } from "../Icons";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
-import { QRCodeSvg } from "../ui/qr-code";
 import { ScrollArea } from "../ui/scroll-area";
 import { SidebarInset } from "../ui/sidebar";
 import { toastManager } from "../ui/toast";
@@ -137,7 +136,7 @@ export function WelcomePage({
   const label = currentEnvironment?.label ?? gt("this computer");
   const relayPublicOrigin = currentEnvironment?.serverConfig?.relayPublicOrigin ?? null;
   const agentReady = useWelcomeAgents(environmentId).readyCount > 0;
-  // The phone and `t3` on PATH belong to the primary computer, so only it offers them.
+  // The phone and `xcode-cli` on PATH belong to the primary computer, so only it offers them.
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
   const managedPolicy = useManagedPolicy(environmentId);
   const showPhone =
@@ -343,26 +342,10 @@ export function WelcomePage({
                 </Button>
               </div>
             </div>
-            <TelemetryNotice environmentId={environmentId} />
           </div>
         </div>
       </div>
     </SidebarInset>
-  );
-}
-
-function TelemetryNotice({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  const messages = useMessages();
-  const telemetryOff = managedTelemetryOffMessage(useManagedPolicy(environmentId), messages);
-  return (
-    <p className="mt-auto pt-12 text-2xs leading-relaxed text-muted-foreground/70">
-      {telemetryOff ?? (
-        <T>
-          X Code collects pseudonymous product usage data to improve the app. To opt out, set{" "}
-          <code>T3CODE_TELEMETRY_ENABLED=false</code> where X Code runs and restart it.
-        </T>
-      )}
-    </p>
   );
 }
 
@@ -405,8 +388,15 @@ function PhoneSection({ relayPublicOrigin }: { readonly relayPublicOrigin: strin
             <ol className="min-w-0 flex-1 space-y-5">
               <PhoneStep step={1}>
                 <p className="text-sm text-foreground">
-                  <T>Scan with your phone to get the app.</T>
+                  <T>Build the X Code app from source and install it on your phone.</T>
                 </p>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  render={<a href={MOBILE_APP_URL} target="_blank" rel="noreferrer noopener" />}
+                >
+                  <T>Open build guide</T>
+                </Button>
               </PhoneStep>
               <PhoneStep step={2}>
                 {relayPublicOrigin !== null ? (
@@ -442,16 +432,6 @@ function PhoneSection({ relayPublicOrigin }: { readonly relayPublicOrigin: strin
                 )}
               </PhoneStep>
             </ol>
-            {/* One code for both stores: the link opens the store that matches the phone. */}
-            <div className="shrink-0 rounded-lg bg-white p-1.5">
-              <QRCodeSvg
-                value={MOBILE_APP_URL}
-                size={124}
-                level="M"
-                marginSize={2}
-                title={gt("X Code app for iPhone and Android")}
-              />
-            </div>
           </div>
         </CollapsiblePanel>
       </Collapsible>
@@ -2010,7 +1990,7 @@ function ImportRowMeta({
   );
 }
 
-/** The desktop app links `t3` on a fresh install; this puts its folder on PATH when it is not. */
+/** The desktop app links `xcode-cli` on a fresh install; this puts its folder on PATH when it is not. */
 function CliPathSetup() {
   const { state, busy, run } = useDesktopCliCommand();
   const setup = state?.pathSetup;

@@ -9,7 +9,7 @@ Bring your own: Claude Code, Codex, Grok Build, OpenCode, Google Antigravity, Ki
 ## Why use X Code instead of Claude Code or the Codex app?
 
 - **Bring your own subscription**: Use Claude, Codex, and every other agent you already have installed in one place.
-- **Remote-first**: Run `t3 up` on any box and drive it from anywhere.
+- **Remote-first**: Run `xcode-cli up` on any box and drive it from anywhere.
 - **Native mobile app**: Approve steps, review PRs, and steer threads from iOS and Android.
 - **Open source (MIT)**: Fork the source code under your own branding if you ever want something different.
 
@@ -31,11 +31,11 @@ Since v0.1.7, Claude in X Code drains your 5-hour limit at the same rate as Clau
 
 ## How do I use X Code remotely?
 
-Your agents run wherever the X Code server runs (desktop, server, or VPS). Run `t3 up` on that machine and connect via LAN, Tailscale, a [self-hosted relay](./self-hosted-relay.md), or [app.t3.codes](https://app.t3.codes). See [Remote access](./remote-access.md).
+Your agents run wherever the X Code server runs (desktop, server, or VPS). Run `xcode-cli up` on that machine and connect via LAN, Tailscale, or a [self-hosted relay](./self-hosted-relay.md). See [Remote access](./remote-access.md).
 
 ## How do I use X Code on my phone?
 
-Install the [iOS](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) or [Android](https://play.google.com/store/apps/details?id=com.t3tools.t3code) app and connect it to your computer with a pairing link. The phone is a remote control—your host computer runs the agents and must stay on. See [Mobile app](./install.md#mobile-app) and [Remote access](./remote-access.md).
+Build the iOS or Android app from source (there is no store listing) and connect it to your computer with a pairing link. The phone is a remote control—your host computer runs the agents and must stay on. See [Mobile app](./install.md#mobile-app) and [Remote access](./remote-access.md).
 
 ## Where did T3 Connect go?
 
@@ -69,7 +69,7 @@ No. X Code focuses on frontier coding agents.
 
 No. Code and prompts go directly from your machine to your chosen provider. Remote connections go directly to your machine or through a relay you run yourself.
 
-X Code sends basic product usage events (provider, model, token totals—no prompts or file contents). Disable with `T3CODE_TELEMETRY_ENABLED=false` or `DO_NOT_TRACK=1`. See [Product usage data](./telemetry.md).
+X Code sends no product usage events unless whoever runs the server configures an ingest for them. See [Product usage data](./telemetry.md).
 
 ## Worktrees are eating my disk. How do I clean them up?
 
@@ -81,7 +81,7 @@ Yes—on-device speech on iOS, Android, and macOS 26+ desktop, or via a paired e
 
 ## Does it work on Windows, Mac, and Linux?
 
-Yes, all three (desktop app and CLI). Note: there is no standalone `t3` binary for Intel Macs (use the desktop app there), and Windows users can also run agents inside WSL. See [Install](./install.md).
+Yes, all three (desktop app and CLI). Note: there is no standalone `xcode-cli` binary for Intel Macs (use the desktop app there), and Windows users can also run agents inside WSL. See [Install](./install.md).
 
 ## Why is my provider not showing up?
 

@@ -3,7 +3,7 @@
 The relay is a single-owner service in
 [relay-core](../../packages/relay-core/src/RelayRuntime.ts). One runtime serves
 both shapes: embedded in a T3 server (`--relay`) and standalone
-(`t3 relay serve`), which opens no environment database and starts no
+(`xcode-cli relay serve`), which opens no environment database and starts no
 providers. Setup lives in the [user guide](../user/self-hosted-relay.md).
 
 ## A relay grant is never environment authority

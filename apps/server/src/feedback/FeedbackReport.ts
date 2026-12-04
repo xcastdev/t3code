@@ -12,7 +12,9 @@ export const FEEDBACK_TRACE_TURNS = 5;
 
 const reportFields = {
   kind: AgentFeedbackKind,
-  subject: Schema.String.annotate({ description: "T3 tool name, `t3` command, or `general`." }),
+  subject: Schema.String.annotate({
+    description: "T3 tool name, `xcode-cli` command, or `general`.",
+  }),
   expected: FeedbackText,
   actual: FeedbackText,
   workaround: FeedbackText.annotate({ description: "What you did instead, or empty." }),
@@ -81,7 +83,7 @@ export type FeedbackSource = "mcp" | "cli";
 
 // Requested reports count when their card is shown, unprompted ones when stored.
 export const MAX_REPORTS_PER_TURN = 3;
-// Reports from no turn, such as `t3 feedback`, have no turn to count in.
+// Reports from no turn, such as `xcode-cli feedback`, have no turn to count in.
 export const MAX_REPORTS_OUTSIDE_TURNS_PER_HOUR = 10;
 
 // One machine sends a problem (a subject and the failed call it follows) once in this long, so a
@@ -124,106 +126,106 @@ export class FeedbackStorageError extends Schema.TaggedError<FeedbackStorageErro
   }
 }
 
-/** The MCP client label `t3 feedback` signs in with, so its reports count as `cli`. */
-export const FEEDBACK_CLI_CLIENT_LABEL = "t3 feedback cli";
+/** The MCP client label `xcode-cli feedback` signs in with, so its reports count as `cli`. */
+export const FEEDBACK_CLI_CLIENT_LABEL = "xcode-cli feedback cli";
 
-/** Listed `t3` command paths a report may name. A CLI test keeps this in step with binCli. */
+/** Listed `xcode-cli` command paths a report may name. A CLI test keeps this in step with binCli. */
 export const T3_CLI_COMMANDS: ReadonlyArray<string> = [
-  "t3",
-  "t3 help",
-  "t3 serve",
-  "t3 app",
-  "t3 pair",
-  "t3 auth",
-  "t3 auth pairing",
-  "t3 auth pairing create",
-  "t3 auth pairing list",
-  "t3 auth pairing revoke",
-  "t3 auth session",
-  "t3 auth session issue",
-  "t3 auth session list",
-  "t3 auth session revoke",
-  "t3 environment",
-  "t3 environment link",
-  "t3 environment list",
-  "t3 environment lookup",
-  "t3 environment unlink",
-  "t3 browser",
-  "t3 browser setup",
-  "t3 project",
-  "t3 project add",
-  "t3 project remove",
-  "t3 project rename",
-  "t3 thread",
-  "t3 thread list",
-  "t3 thread start",
-  "t3 thread send",
-  "t3 thread show",
-  "t3 feedback",
-  "t3 feedback list",
-  "t3 workflow",
-  "t3 workflow start",
-  "t3 workflow list",
-  "t3 workflow show",
-  "t3 workflow resume",
-  "t3 workflow cancel",
-  "t3 workflow signal",
-  "t3 workflow withdraw",
-  "t3 workflow questions",
-  "t3 workflow hooks",
-  "t3 workflow store",
-  "t3 workflow store list",
-  "t3 workflow store set",
-  "t3 workflow store delete",
-  "t3 up",
-  "t3 status",
-  "t3 service",
-  "t3 service install",
-  "t3 service restart",
-  "t3 service uninstall",
-  "t3 service status",
-  "t3 service protect",
-  "t3 update",
-  "t3 install",
-  "t3 uninstall",
-  "t3 theme",
-  "t3 theme set",
-  "t3 theme clear",
-  "t3 theme show",
-  "t3 trace",
-  "t3 trace summary",
-  "t3 doctor",
-  "t3 policy",
-  "t3 policy show",
-  "t3 policy check",
-  "t3 policy templates",
-  "t3 policy settings",
-  "t3 triage",
-  "t3 relay",
-  "t3 relay bootstrap-owner",
-  "t3 relay export",
-  "t3 relay move",
-  "t3 relay move abort",
-  "t3 relay move activate",
-  "t3 relay move begin",
-  "t3 relay move finalize",
-  "t3 relay move stage",
-  "t3 relay origin",
-  "t3 relay origin init",
-  "t3 relay origin register",
-  "t3 relay origin retire",
-  "t3 relay recover-owner",
-  "t3 relay recovery",
-  "t3 relay recovery activate",
-  "t3 relay restore",
-  "t3 relay serve",
+  "xcode-cli",
+  "xcode-cli help",
+  "xcode-cli serve",
+  "xcode-cli app",
+  "xcode-cli pair",
+  "xcode-cli auth",
+  "xcode-cli auth pairing",
+  "xcode-cli auth pairing create",
+  "xcode-cli auth pairing list",
+  "xcode-cli auth pairing revoke",
+  "xcode-cli auth session",
+  "xcode-cli auth session issue",
+  "xcode-cli auth session list",
+  "xcode-cli auth session revoke",
+  "xcode-cli environment",
+  "xcode-cli environment link",
+  "xcode-cli environment list",
+  "xcode-cli environment lookup",
+  "xcode-cli environment unlink",
+  "xcode-cli browser",
+  "xcode-cli browser setup",
+  "xcode-cli project",
+  "xcode-cli project add",
+  "xcode-cli project remove",
+  "xcode-cli project rename",
+  "xcode-cli thread",
+  "xcode-cli thread list",
+  "xcode-cli thread start",
+  "xcode-cli thread send",
+  "xcode-cli thread show",
+  "xcode-cli feedback",
+  "xcode-cli feedback list",
+  "xcode-cli workflow",
+  "xcode-cli workflow start",
+  "xcode-cli workflow list",
+  "xcode-cli workflow show",
+  "xcode-cli workflow resume",
+  "xcode-cli workflow cancel",
+  "xcode-cli workflow signal",
+  "xcode-cli workflow withdraw",
+  "xcode-cli workflow questions",
+  "xcode-cli workflow hooks",
+  "xcode-cli workflow store",
+  "xcode-cli workflow store list",
+  "xcode-cli workflow store set",
+  "xcode-cli workflow store delete",
+  "xcode-cli up",
+  "xcode-cli status",
+  "xcode-cli service",
+  "xcode-cli service install",
+  "xcode-cli service restart",
+  "xcode-cli service uninstall",
+  "xcode-cli service status",
+  "xcode-cli service protect",
+  "xcode-cli update",
+  "xcode-cli install",
+  "xcode-cli uninstall",
+  "xcode-cli theme",
+  "xcode-cli theme set",
+  "xcode-cli theme clear",
+  "xcode-cli theme show",
+  "xcode-cli trace",
+  "xcode-cli trace summary",
+  "xcode-cli doctor",
+  "xcode-cli policy",
+  "xcode-cli policy show",
+  "xcode-cli policy check",
+  "xcode-cli policy templates",
+  "xcode-cli policy settings",
+  "xcode-cli triage",
+  "xcode-cli relay",
+  "xcode-cli relay bootstrap-owner",
+  "xcode-cli relay export",
+  "xcode-cli relay move",
+  "xcode-cli relay move abort",
+  "xcode-cli relay move activate",
+  "xcode-cli relay move begin",
+  "xcode-cli relay move finalize",
+  "xcode-cli relay move stage",
+  "xcode-cli relay origin",
+  "xcode-cli relay origin init",
+  "xcode-cli relay origin register",
+  "xcode-cli relay origin retire",
+  "xcode-cli relay recover-owner",
+  "xcode-cli relay recovery",
+  "xcode-cli relay recovery activate",
+  "xcode-cli relay restore",
+  "xcode-cli relay serve",
 ];
 
 export type FeedbackInput = typeof FeedbackInput.Type;
 export type FeedbackReport = typeof FeedbackReport.Type;
 
 export const FEEDBACK_SUBJECT_MESSAGE =
-  "Set subject to the exact T3 tool name, the t3 command, or `general`.";
+  "Set subject to the exact T3 tool name, the xcode-cli command, or `general`.";
 
 // The shared resolver knows the presented tools; the prefix covers the rest, such as these.
 // Codex also registers `t3-code-direct` for T3 tools it keeps out of Code Mode.
@@ -240,7 +242,7 @@ export const resolveT3ToolName = (name: string, toolNames: ReadonlyArray<string>
     .toSorted((a, b) => b.length - a.length)[0];
 };
 
-/** The stored subject, or undefined when the value names no T3 tool, `t3` command, or `general`. */
+/** The stored subject, or undefined when the value names no T3 tool, `xcode-cli` command, or `general`. */
 export const resolveFeedbackSubject = (value: string, toolNames: ReadonlyArray<string>) => {
   const subject = value.trim();
   if (subject === "general" || T3_CLI_COMMANDS.includes(subject)) return subject;

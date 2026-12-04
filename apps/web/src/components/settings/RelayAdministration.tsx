@@ -242,7 +242,7 @@ function LinkRelayForm({ environmentId, embedded }: Scoped & { readonly embedded
           gt("This connection lacks permission to change which relay this environment uses.")
         ) : embedded ? (
           gt(
-            "This environment runs a relay but holds no link to it. Paste a pairing link from `t3 relay` to administer it here.",
+            "This environment runs a relay but holds no link to it. Paste a pairing link from `xcode-cli relay` to administer it here.",
           )
         ) : (
           gt(
@@ -385,7 +385,7 @@ function useLifecycleLabels() {
     finalized: gt("Moved to another installation."),
     aborted: gt("A move was aborted; the relay accepts changes again."),
     arrived: gt("Activated here by a move."),
-    inactive: gt("Restored from a backup and waiting for `t3 relay recovery activate`."),
+    inactive: gt("Restored from a backup and waiting for `xcode-cli relay recovery activate`."),
   };
 }
 
@@ -1305,7 +1305,7 @@ function RelayBackupSection({
               )
             ) : (
               gt(
-                "Holds every grant, enrollment and destination credential. Restore it with `t3 relay restore`; keep the passphrase safe.",
+                "Holds every grant, enrollment and destination credential. Restore it with `xcode-cli relay restore`; keep the passphrase safe.",
               )
             )
           }
